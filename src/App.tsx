@@ -1,0 +1,1089 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import {
+  ArrowDown,
+  ArrowUpRight,
+  Building2,
+  Check,
+  Clock,
+  Lock,
+  MessageCircle,
+  Phone,
+  RotateCcw,
+  Search,
+  Send,
+  UserPlus,
+} from 'lucide-react';
+import { auth } from './firebase';
+import { AuroraBackground } from './components/AuroraBackground';
+import { FloatingVacancyCard } from './components/FloatingVacancyCard';
+import { VacancyDetailModal } from './components/VacancyDetailModal';
+import { ApplicationModal } from './components/ApplicationModal';
+import { AdminLoginModal } from './components/AdminLoginModal';
+import { AdminPanel } from './components/admin/AdminPanel';
+import { SalaryCalculatorAndFaq } from './components/SalaryCalculatorAndFaq';
+import { FloatingContactWidget } from './components/FloatingContactWidget';
+import { pickLocalized, translations } from './i18n/translations';
+import { createSeedDatabase } from './services/storageService';
+import {
+  checkIsAdminUser,
+  createCandidateInCloud,
+  deleteCandidateFromCloud,
+  deleteVacancyFromCloud,
+  replaceCloudDatabase,
+  savePrivateTelegramToCloud,
+  savePublicConfigToCloud,
+  saveVacancyToCloud,
+  seedCloudDatabaseIfEmpty,
+  subscribeCandidates,
+  subscribePrivateTelegram,
+  subscribePublicConfig,
+  subscribeVacancies,
+  updateCandidateInCloud,
+} from './services/firebaseService';
+import {
+  buildTelegramLink,
+  buildViberLink,
+  buildWhatsAppLink,
+  sanitizePhoneE164,
+  sendTelegramNotification,
+} from './services/telegramService';
+import {
+  AgencyContacts,
+  AppDatabase,
+  Candidate,
+  Category,
+  City,
+  Language,
+  TelegramSettings,
+  Vacancy,
+  VacancyTag,
+} from './types';
+
+const HERO_IMAGE_URL = '/src/assets/images/hero_warsaw_lilac_twilight_1796128695336.jpg';
+const QUICK_TAGS: VacancyTag[] = ['housing', 'noExperience', 'forCouples', 'urgent'];
+
+function syncVacancyUrlParam(vacancyId: string | null) {
+  try {
+    const url = new URL(window.location.href);
+    if (vacancyId) {
+      url.searchParams.set('vacancy', vacancyId);
+    } else {
+      url.searchParams.delete('vacancy');
+    }
+    window.history.replaceState({}, '', url.toString());
+  } catch {
+    // Ignore history API errors in restricted iframe environments
+  }
+}
+
+export default function App() {
+  const [db, setDb] = useState<AppDatabase>(() => createSeedDatabase());
+  const [lang, setLang] = useState<Language>(() => {
+    const saved = localStorage.getItem('polandwork_lang');
+    return saved === 'ua' || saved === 'pl' || saved === 'ru' ? saved : 'ru';
+  });
+
+  // Firebase auth & admin state
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const hasCloudConfigRef = useRef(false);
+  const seedAttemptedRef = useRef(false);
+
+  // Public filter state
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCityId, setSelectedCityId] = useState('');
+  const [selectedCategoryId, setSelectedCategoryId] = useState('');
+  const [selectedTags, setSelectedTags] = useState<VacancyTag[]>([]);
+
+  // Public modals state
+  const [detailVacancy, setDetailVacancy] = useState<Vacancy | null>(null);
+  const [applyModalOpen, setApplyModalOpen] = useState(false);
+  const [applyVacancy, setApplyVacancy] = useState<Vacancy | null>(null);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const deepLinkHandledRef = useRef<string | null>(null);
+
+  // Admin modal & view mode
+  const [adminLoginOpen, setAdminLoginOpen] = useState(false);
+  const [isAdminView, setIsAdminView] = useState(false);
+
+  // Toast
+  const [toast, setToast] = useState<string | null>(null);
+
+  const dict = translations[lang];
+
+  useEffect(() => {
+    localStorage.setItem('polandwork_lang', lang);
+    document.documentElement.lang = lang === 'ua' ? 'uk' : lang;
+  }, [lang]);
+
+  // 1. Firebase Auth listener
+  useEffect(() => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!active) return;
+      setCurrentUser(user);
+      if (user) {
+        const verifiedAdmin = await checkIsAdminUser(user.uid, user.email, user.emailVerified);
+        if (!active) return;
+        setIsAdmin(verifiedAdmin);
+      } else {
+        setIsAdmin(false);
+        setIsAdminView(false);
+      }
+      setAuthReady(true);
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, []);
+
+  // Auto-enter Admin CRM once verified inside login modal
+  useEffect(() => {
+    if (adminLoginOpen && isAdmin) {
+      setAdminLoginOpen(false);
+      setIsAdminView(true);
+    }
+  }, [adminLoginOpen, isAdmin]);
+
+  // 2. Public config Firestore listener (cities, categories, direct agency contacts)
+  useEffect(() => {
+    const unsub = subscribePublicConfig((config) => {
+      if (!config) return;
+      hasCloudConfigRef.current = true;
+      setDb((prev) => ({
+        ...prev,
+        cities: config.cities.length > 0 ? config.cities : prev.cities,
+        categories: config.categories.length > 0 ? config.categories : prev.categories,
+        contacts: config.contacts || prev.contacts,
+      }));
+    });
+    return () => unsub();
+  }, []);
+
+  // 3. Vacancies Firestore listener (active only for visitors, all for verified admin)
+  useEffect(() => {
+    if (!authReady) return;
+    const unsub = subscribeVacancies(isAdmin, (vacancies) => {
+      if (vacancies.length > 0 || hasCloudConfigRef.current || isAdmin) {
+        setDb((prev) => ({ ...prev, vacancies }));
+      }
+    });
+    return () => unsub();
+  }, [authReady, isAdmin]);
+
+  // 4. Admin-only listeners & automatic one-time cloud seed when admin signs in
+  useEffect(() => {
+    if (!authReady || !isAdmin) return;
+
+    if (!seedAttemptedRef.current) {
+      seedAttemptedRef.current = true;
+      seedCloudDatabaseIfEmpty().catch((err) => {
+        console.error('Initial cloud seed error:', err);
+      });
+    }
+
+    const unsubCandidates = subscribeCandidates((candidates) => {
+      setDb((prev) => ({ ...prev, candidates }));
+    });
+
+    const unsubTelegram = subscribePrivateTelegram((telegram) => {
+      setDb((prev) => ({
+        ...prev,
+        adminConfig: { ...prev.adminConfig, telegram },
+      }));
+    });
+
+    return () => {
+      unsubCandidates();
+      unsubTelegram();
+    };
+  }, [authReady, isAdmin]);
+
+  // 5. Direct Vacancy Deep Link (?vacancy=<id>)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const targetId = params.get('vacancy');
+    if (!targetId || deepLinkHandledRef.current === targetId) return;
+
+    const match = db.vacancies.find((v) => v.id === targetId && v.status === 'active');
+    if (match) {
+      setDetailVacancy(match);
+      deepLinkHandledRef.current = targetId;
+    }
+  }, [db.vacancies]);
+
+  const showToast = (message: string) => {
+    setToast(message);
+    window.setTimeout(() => {
+      setToast((prev) => (prev === message ? null : prev));
+    }, 2600);
+  };
+
+  const openDetailVacancy = (vacancy: Vacancy) => {
+    setDetailVacancy(vacancy);
+    deepLinkHandledRef.current = vacancy.id;
+    syncVacancyUrlParam(vacancy.id);
+  };
+
+  const closeDetailVacancy = () => {
+    setDetailVacancy(null);
+    syncVacancyUrlParam(null);
+  };
+
+  const activeVacancies = useMemo(
+    () => db.vacancies.filter((v) => v.status === 'active'),
+    [db.vacancies]
+  );
+
+  const filteredVacancies = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return activeVacancies.filter((v) => {
+      if (selectedCityId && v.cityId !== selectedCityId) return false;
+      if (selectedCategoryId && v.categoryId !== selectedCategoryId) return false;
+      if (selectedTags.length > 0 && !selectedTags.every((t) => v.tags.includes(t))) {
+        return false;
+      }
+      if (q) {
+        const city = db.cities.find((c) => c.id === v.cityId);
+        const category = db.categories.find((c) => c.id === v.categoryId);
+        const hay = [
+          v.title.ru,
+          v.title.ua,
+          v.title.pl,
+          v.shortDescription.ru,
+          v.shortDescription.ua,
+          v.shortDescription.pl,
+          v.fullDescription.ru,
+          v.salary.ru,
+          city?.name.ru,
+          city?.name.ua,
+          city?.name.pl,
+          category?.name.ru,
+          category?.name.ua,
+          category?.name.pl,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [
+    activeVacancies,
+    searchQuery,
+    selectedCityId,
+    selectedCategoryId,
+    selectedTags,
+    db.cities,
+    db.categories,
+  ]);
+
+  const hasActiveFilters =
+    Boolean(searchQuery.trim()) ||
+    Boolean(selectedCityId) ||
+    Boolean(selectedCategoryId) ||
+    selectedTags.length > 0;
+
+  const toggleQuickTag = (tag: VacancyTag) => {
+    setSelectedTags((prev) =>
+      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
+    );
+  };
+
+  const resetFilters = () => {
+    setSearchQuery('');
+    setSelectedCityId('');
+    setSelectedCategoryId('');
+    setSelectedTags([]);
+  };
+
+  const openApplication = (vacancy: Vacancy | null) => {
+    setApplyVacancy(vacancy);
+    setApplyModalOpen(true);
+  };
+
+  const handleCandidateSubmit = async (
+    payload: Omit<
+      Candidate,
+      | 'id'
+      | 'createdAt'
+      | 'status'
+      | 'recruiterNotes'
+      | 'documentExpiryDate'
+      | 'documentExpiryType'
+      | 'nextCallDate'
+      | 'contactLogs'
+    >
+  ) => {
+    const newCandidate: Candidate = {
+      ...payload,
+      id: `cand-${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      status: 'new',
+      recruiterNotes: '',
+      documentExpiryDate: '',
+      documentExpiryType:
+        payload.documentStatus === 'karta_pobytu'
+          ? 'karta_pobytu'
+          : payload.documentStatus === 'work_visa'
+            ? 'work_visa'
+            : payload.documentStatus === 'biometrics'
+              ? 'biometrics'
+              : 'pesel_ukr',
+      nextCallDate: '',
+      contactLogs: [],
+    };
+
+    await createCandidateInCloud(newCandidate);
+
+    const category = db.categories.find((c) => c.id === newCandidate.categoryId);
+    await sendTelegramNotification(db.adminConfig.telegram, newCandidate, category, lang);
+  };
+
+  // Cloud Admin mutation handlers
+  const handleSaveVacancy = async (vacancy: Vacancy) => {
+    await saveVacancyToCloud(vacancy);
+    showToast(dict.admin.settingsTab.saved);
+  };
+
+  const handleDuplicateVacancy = async (vacancy: Vacancy) => {
+    const copy: Vacancy = {
+      ...vacancy,
+      id: `vac-${Date.now()}`,
+      title: {
+        ru: `${vacancy.title.ru} (копия)`,
+        ua: `${vacancy.title.ua} (копія)`,
+        pl: `${vacancy.title.pl} (kopia)`,
+      },
+      createdAt: new Date().toISOString(),
+    };
+    await saveVacancyToCloud(copy);
+    showToast(dict.admin.vacanciesTab.duplicate);
+  };
+
+  const handleToggleArchive = async (vacancyId: string) => {
+    const target = db.vacancies.find((v) => v.id === vacancyId);
+    if (!target) return;
+    await saveVacancyToCloud({
+      ...target,
+      status: target.status === 'active' ? 'archived' : 'active',
+    });
+  };
+
+  const handleDeleteVacancy = async (vacancyId: string) => {
+    await deleteVacancyFromCloud(vacancyId);
+  };
+
+  const handleUpdateCandidate = async (candidate: Candidate) => {
+    await updateCandidateInCloud(candidate);
+  };
+
+  const handleDeleteCandidate = async (candidateId: string) => {
+    await deleteCandidateFromCloud(candidateId);
+  };
+
+  const handleSaveContacts = async (contacts: AgencyContacts) => {
+    await savePublicConfigToCloud({
+      cities: db.cities,
+      categories: db.categories,
+      contacts,
+    });
+  };
+
+  const handleSaveCities = async (cities: City[]) => {
+    await savePublicConfigToCloud({
+      cities,
+      categories: db.categories,
+      contacts: db.contacts,
+    });
+  };
+
+  const handleSaveCategories = async (categories: Category[]) => {
+    await savePublicConfigToCloud({
+      cities: db.cities,
+      categories,
+      contacts: db.contacts,
+    });
+  };
+
+  const handleUpdateTelegram = async (telegram: TelegramSettings) => {
+    await savePrivateTelegramToCloud(telegram);
+  };
+
+  const handleImportDatabase = async (newDb: AppDatabase) => {
+    await replaceCloudDatabase(newDb, true);
+  };
+
+  const handleResetDemo = async () => {
+    const fresh = createSeedDatabase();
+    await replaceCloudDatabase(fresh, true);
+    showToast(dict.admin.settingsTab.saved);
+  };
+
+  const handleOpenAdminClick = () => {
+    if (isAdmin) {
+      setIsAdminView(true);
+    } else {
+      setAdminLoginOpen(true);
+    }
+  };
+
+  const handleLogout = async () => {
+    await signOut(auth);
+    setIsAdminView(false);
+  };
+
+  // Agency direct contact links
+  const telHref = db.contacts.phone ? `tel:${sanitizePhoneE164(db.contacts.phone)}` : '';
+  const tgHref = buildTelegramLink(db.contacts.telegram, db.contacts.phone);
+  const waHref = buildWhatsAppLink(db.contacts.whatsapp || db.contacts.phone);
+  const viberHref = buildViberLink(db.contacts.viber || db.contacts.phone);
+  const workingHours = pickLocalized(db.contacts.workingHours, lang);
+
+  return (
+    <div className="relative min-h-screen text-[#2E1065]">
+      <AuroraBackground />
+
+      {isAdminView && isAdmin ? (
+        <AdminPanel
+          lang={lang}
+          onChangeLang={setLang}
+          adminEmail={currentUser?.email || ''}
+          db={db}
+          onExitToSite={() => setIsAdminView(false)}
+          onLogout={handleLogout}
+          onSaveVacancy={handleSaveVacancy}
+          onDuplicateVacancy={handleDuplicateVacancy}
+          onToggleArchive={handleToggleArchive}
+          onDeleteVacancy={handleDeleteVacancy}
+          onUpdateCandidate={handleUpdateCandidate}
+          onDeleteCandidate={handleDeleteCandidate}
+          onSaveContacts={handleSaveContacts}
+          onUpdateTelegram={handleUpdateTelegram}
+          onSaveCities={handleSaveCities}
+          onSaveCategories={handleSaveCategories}
+          onImportDatabase={handleImportDatabase}
+          onResetDemo={handleResetDemo}
+          onShowToast={showToast}
+        />
+      ) : (
+        <motion.div
+          key={lang}
+          initial={{ opacity: 0.7 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.2 }}
+        >
+          {/* Sticky Top Bar (compact, 3 clean zones) */}
+          <header className="sticky top-0 z-30 border-b border-purple-400/35 bg-[#F7EDD8]/84 backdrop-blur-md">
+            <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:gap-8 lg:px-8">
+              {/* Zone 1: Single-line Brand Wordmark */}
+              <a
+                href="#"
+                className="brand-mark text-xl font-extrabold tracking-tight text-[#2E1065] whitespace-nowrap shrink-0 sm:text-2xl"
+              >
+                Poland <span className="text-[#9333EA]">Work</span>
+              </a>
+
+              {/* Zone 2: Clean nav links + language switcher */}
+              <div className="flex items-center gap-5 lg:gap-7">
+                <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-[#5B3E82]">
+                  <a
+                    href="#vacancies"
+                    className="transition-colors hover:text-[#2E1065] whitespace-nowrap shrink-0"
+                  >
+                    {dict.nav.vacancies}
+                  </a>
+                  <a
+                    href="#how-it-works"
+                    className="transition-colors hover:text-[#2E1065] whitespace-nowrap shrink-0"
+                  >
+                    {dict.nav.howItWorks}
+                  </a>
+                  <a
+                    href="#calculator"
+                    className="transition-colors hover:text-[#2E1065] whitespace-nowrap shrink-0"
+                  >
+                    {dict.nav.calculator}
+                  </a>
+                  <a
+                    href="#faq"
+                    className="transition-colors hover:text-[#2E1065] whitespace-nowrap shrink-0"
+                  >
+                    {dict.nav.faq}
+                  </a>
+                </nav>
+
+                {/* Multilingual Switcher UA / PL / RU */}
+                <div
+                  role="group"
+                  aria-label="Language"
+                  className="inline-flex rounded-xl border border-purple-200/90 bg-white/85 p-0.5"
+                >
+                  {(['ua', 'pl', 'ru'] as Language[]).map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      onClick={() => setLang(code)}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-extrabold uppercase transition-all whitespace-nowrap ${
+                        lang === code
+                          ? 'bg-[#9333EA] text-white shadow-xs'
+                          : 'text-[#6B4C8A] hover:text-[#2E1065]'
+                      }`}
+                    >
+                      {code}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Zone 3: Single Primary Action */}
+              <div className="shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openApplication(null)}
+                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-3.5 py-2 text-xs font-bold text-white shadow-sm shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] sm:px-4 sm:text-sm whitespace-nowrap shrink-0"
+                >
+                  <UserPlus className="h-4 w-4 shrink-0" />
+                  <span className="hidden sm:inline">{dict.nav.leaveResume}</span>
+                  <span className="sm:hidden">{dict.vacancy.apply}</span>
+                </button>
+              </div>
+            </div>
+          </header>
+
+          {/* Hero Section */}
+          <main className="mx-auto max-w-[1240px] px-4 pt-8 pb-16 sm:px-6 sm:pt-12 lg:px-8">
+            <section className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12">
+              {/* Editorial Value Proposition */}
+              <div className="flex flex-col justify-between lg:col-span-7">
+                <div className="paper-ink-shadow">
+                  <p className="text-xs font-extrabold tracking-wide text-[#7E22CE] sm:text-sm">
+                    {dict.hero.kicker}
+                  </p>
+                  <h1
+                    className="mt-3 font-extrabold tracking-tight text-[#2E1065] leading-[1.12]"
+                    style={{
+                      fontSize: 'clamp(2rem, 3.8vw, 3.25rem)',
+                      textWrap: 'balance',
+                    }}
+                  >
+                    {dict.hero.title}
+                  </h1>
+                  <p className="mt-4 max-w-xl text-base leading-relaxed font-semibold text-[#2E1065]/90">
+                    {dict.hero.subtitle}
+                  </p>
+                </div>
+
+                <div className="mt-8 flex flex-wrap items-center gap-3">
+                  <a
+                    href="#vacancies"
+                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-purple-500/35 whitespace-nowrap"
+                  >
+                    <span>{dict.hero.primaryCta}</span>
+                    <ArrowDown className="h-4 w-4" />
+                  </a>
+
+                  <button
+                    type="button"
+                    onClick={() => openApplication(null)}
+                    className="glass-panel inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold text-[#2E1065] transition-colors hover:border-[#C084FC] hover:bg-white/95 whitespace-nowrap"
+                  >
+                    <span>{dict.hero.secondaryCta}</span>
+                    <ArrowUpRight className="h-4 w-4 text-[#9333EA]" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Editorial Visual Panel */}
+              <div className="lg:col-span-5">
+                <div className="glass-panel relative h-64 overflow-hidden rounded-3xl p-2 sm:h-80 lg:h-full lg:min-h-[320px]">
+                  {heroImgFailed ? (
+                    <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl bg-gradient-to-br from-[#E9D5FF] via-[#F3E8FF] to-[#DDD6FE] p-6 text-center">
+                      <Building2 className="h-12 w-12 text-[#7E22CE]" />
+                      <p className="mt-3 text-sm font-bold text-[#2E1065]">{dict.brandTagline}</p>
+                    </div>
+                  ) : (
+                    <div className="relative h-full w-full overflow-hidden rounded-2xl">
+                      <img
+                        src={HERO_IMAGE_URL}
+                        alt={dict.brandTagline}
+                        referrerPolicy="no-referrer"
+                        onError={() => setHeroImgFailed(true)}
+                        className="h-full w-full object-cover"
+                      />
+                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#2E1065]/70 via-[#2E1065]/15 to-transparent" />
+                      <div className="absolute right-4 bottom-4 left-4 flex items-center justify-between gap-3 text-white">
+                        <span className="text-xs font-semibold tracking-wide text-purple-100">
+                          {dict.footer.location}
+                        </span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            {/* Full-width 4-Column Trust & Quantitative Strip */}
+            <section className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+              <div className="glass-panel rounded-2xl px-5 py-4">
+                <div className="font-mono text-2xl font-extrabold text-[#9333EA] tabular-nums">
+                  {activeVacancies.length}
+                </div>
+                <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
+                  {dict.hero.statActive}
+                </div>
+              </div>
+              <div className="glass-panel rounded-2xl px-5 py-4">
+                <div className="font-mono text-2xl font-extrabold text-[#9333EA] tabular-nums">
+                  {db.cities.length}
+                </div>
+                <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
+                  {dict.hero.statCities}
+                </div>
+              </div>
+              <div className="glass-panel rounded-2xl px-5 py-4">
+                <div className="text-xl font-extrabold text-[#2E1065]">
+                  {dict.hero.statOfficialValue}
+                </div>
+                <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
+                  {dict.hero.statOfficial}
+                </div>
+              </div>
+              <div className="glass-panel rounded-2xl px-5 py-4">
+                <div className="text-xl font-extrabold text-[#2E1065]">
+                  {dict.hero.statSupportValue}
+                </div>
+                <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
+                  {dict.hero.statSupport}
+                </div>
+              </div>
+            </section>
+
+            {/* Vacancies Showcase & Filter Console */}
+            <section id="vacancies" className="mt-14 scroll-mt-20">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div className="paper-ink-shadow">
+                  <h2 className="text-2xl font-extrabold tracking-tight text-[#2E1065] sm:text-3xl">
+                    {dict.filters.sectionTitle}
+                  </h2>
+                  <p className="mt-1 text-sm font-semibold text-[#3B1F60]">
+                    {dict.filters.foundCount}:{' '}
+                    <strong className="font-mono text-[#7E22CE] tabular-nums">
+                      {filteredVacancies.length}
+                    </strong>
+                  </p>
+                </div>
+
+                {hasActiveFilters && (
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-200 bg-white/85 px-3.5 py-1.5 text-xs font-bold text-[#7E22CE] transition-colors hover:bg-[#F3E8FF]"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{dict.filters.resetFilters}</span>
+                  </button>
+                )}
+              </div>
+
+              {/* Glassmorphic Filter Panel */}
+              <div className="glass-panel mt-5 space-y-4 rounded-3xl p-4 sm:p-5">
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+                  {/* Keyword search */}
+                  <div className="relative md:col-span-6">
+                    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#8E73B0]" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={dict.filters.searchPlaceholder}
+                      className="min-h-[44px] w-full rounded-2xl border border-purple-200/90 bg-white/90 py-2.5 pr-4 pl-10 text-sm text-[#2E1065] placeholder:text-[#8E73B0] transition-colors focus:border-[#9333EA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
+                    />
+                  </div>
+
+                  {/* City Select */}
+                  <div className="md:col-span-3">
+                    <select
+                      aria-label={dict.filters.cityLabel}
+                      value={selectedCityId}
+                      onChange={(e) => setSelectedCityId(e.target.value)}
+                      className="min-h-[44px] w-full rounded-2xl border border-purple-200/90 bg-white/90 px-3.5 py-2.5 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
+                    >
+                      <option value="">{dict.filters.allCities}</option>
+                      {db.cities.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {pickLocalized(c.name, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Category Select */}
+                  <div className="md:col-span-3">
+                    <select
+                      aria-label={dict.filters.categoryLabel}
+                      value={selectedCategoryId}
+                      onChange={(e) => setSelectedCategoryId(e.target.value)}
+                      className="min-h-[44px] w-full rounded-2xl border border-purple-200/90 bg-white/90 px-3.5 py-2.5 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
+                    >
+                      <option value="">{dict.filters.allCategories}</option>
+                      {db.categories.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {pickLocalized(cat.name, lang)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                {/* Quick Filter Buttons */}
+                <div className="flex flex-wrap items-center gap-2">
+                  {QUICK_TAGS.map((tag) => {
+                    const active = selectedTags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => toggleQuickTag(tag)}
+                        className={`inline-flex min-h-[38px] items-center rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                          active
+                            ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                            : 'border-purple-200/90 bg-white/85 text-[#5B3E82] hover:border-[#C084FC] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
+                        }`}
+                      >
+                        {dict.tags[tag]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Floating Vacancy Grid */}
+              {filteredVacancies.length === 0 ? (
+                <div className="glass-panel mt-8 flex flex-col items-center rounded-3xl px-6 py-14 text-center">
+                  <h3 className="text-lg font-extrabold text-[#2E1065]">
+                    {dict.filters.emptyTitle}
+                  </h3>
+                  <p className="mt-2 max-w-md text-sm text-[#5B3E82]">
+                    {dict.filters.emptyDesc}
+                  </p>
+                  <div className="mt-6 flex flex-wrap justify-center gap-3">
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="min-h-[44px] rounded-xl border border-purple-200 bg-white px-5 py-2.5 text-sm font-bold text-[#5B3E82] hover:bg-[#F3E8FF]"
+                    >
+                      {dict.filters.resetFilters}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openApplication(null)}
+                      className="min-h-[44px] rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+                    >
+                      {dict.filters.leaveResumeAnyway}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <motion.div
+                  layout
+                  className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+                >
+                  <AnimatePresence mode="popLayout">
+                    {filteredVacancies.map((vacancy, idx) => (
+                      <FloatingVacancyCard
+                        key={vacancy.id}
+                        vacancy={vacancy}
+                        city={db.cities.find((c) => c.id === vacancy.cityId)}
+                        category={db.categories.find((c) => c.id === vacancy.categoryId)}
+                        lang={lang}
+                        index={idx}
+                        onOpenDetail={openDetailVacancy}
+                        onApply={(v) => openApplication(v)}
+                        onShareCopied={() => showToast(dict.vacancy.copied)}
+                      />
+                    ))}
+                  </AnimatePresence>
+                </motion.div>
+              )}
+            </section>
+
+            {/* How It Works — 4-Step Editorial Hiring Plan with Direct Agency Contacts */}
+            <section
+              id="how-it-works"
+              className="mt-20 scroll-mt-20 border-t border-purple-400/35 pt-14"
+            >
+              <h2 className="paper-ink-shadow text-2xl font-extrabold tracking-tight text-[#2E1065] sm:text-3xl">
+                {dict.howItWorks.title}
+              </h2>
+
+              <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="glass-panel space-y-2 rounded-2xl p-5">
+                  <h3 className="text-base font-extrabold text-[#2E1065]">
+                    {dict.howItWorks.step1Title}
+                  </h3>
+                  <p className="text-sm leading-relaxed font-medium text-[#3B1F60]">
+                    {dict.howItWorks.step1Desc}
+                  </p>
+                </div>
+
+                <div className="glass-panel space-y-2 rounded-2xl p-5">
+                  <h3 className="text-base font-extrabold text-[#2E1065]">
+                    {dict.howItWorks.step2Title}
+                  </h3>
+                  <p className="text-sm leading-relaxed font-medium text-[#3B1F60]">
+                    {dict.howItWorks.step2Desc}
+                  </p>
+
+                  {/* Direct Agency Contact Actions right under Step 2 */}
+                  <div className="flex flex-wrap gap-1.5 pt-2">
+                    {telHref && (
+                      <a
+                        href={telHref}
+                        className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#2E1065] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF]"
+                      >
+                        <Phone className="h-3 w-3 text-[#9333EA]" />
+                        <span className="font-mono tabular-nums">{db.contacts.phone}</span>
+                      </a>
+                    )}
+                    {tgHref && (
+                      <a
+                        href={tgHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50/95 px-2.5 py-1 text-[11px] font-bold text-[#6B21A8] transition-colors hover:bg-purple-100"
+                      >
+                        <Send className="h-3 w-3" />
+                        <span>Telegram</span>
+                      </a>
+                    )}
+                    {waHref && (
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50/95 px-2.5 py-1 text-[11px] font-bold text-[#166534] transition-colors hover:bg-emerald-100"
+                      >
+                        <MessageCircle className="h-3 w-3" />
+                        <span>WhatsApp</span>
+                      </a>
+                    )}
+                    {viberHref && (
+                      <a
+                        href={viberHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-200 bg-fuchsia-50/95 px-2.5 py-1 text-[11px] font-bold text-[#86198F] transition-colors hover:bg-fuchsia-100"
+                      >
+                        <Phone className="h-3 w-3" />
+                        <span>Viber</span>
+                      </a>
+                    )}
+                  </div>
+                </div>
+
+                <div className="glass-panel space-y-2 rounded-2xl p-5">
+                  <h3 className="text-base font-extrabold text-[#2E1065]">
+                    {dict.howItWorks.step3Title}
+                  </h3>
+                  <p className="text-sm leading-relaxed font-medium text-[#3B1F60]">
+                    {dict.howItWorks.step3Desc}
+                  </p>
+                </div>
+
+                <div className="glass-panel space-y-2 rounded-2xl p-5">
+                  <h3 className="text-base font-extrabold text-[#2E1065]">
+                    {dict.howItWorks.step4Title}
+                  </h3>
+                  <p className="text-sm leading-relaxed font-medium text-[#3B1F60]">
+                    {dict.howItWorks.step4Desc}
+                  </p>
+                </div>
+              </div>
+            </section>
+
+            {/* Net Salary Calculator & FAQ Accordion */}
+            <SalaryCalculatorAndFaq lang={lang} onOpenApplication={() => openApplication(null)} />
+
+            {/* Bottom General Resume CTA Banner */}
+            <section className="mt-20 overflow-hidden rounded-3xl bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#7E22CE] p-8 text-white shadow-xl shadow-purple-900/20 sm:p-10">
+              <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
+                <div className="max-w-2xl">
+                  <h2
+                    className="text-2xl font-extrabold tracking-tight sm:text-3xl"
+                    style={{ textWrap: 'balance' }}
+                  >
+                    {dict.ctaBanner.title}
+                  </h2>
+                  <p className="mt-3 text-sm leading-relaxed text-purple-100 sm:text-base">
+                    {dict.ctaBanner.subtitle}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => openApplication(null)}
+                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-white px-6 py-3 text-sm font-extrabold text-[#2E1065] shadow-md transition-transform hover:scale-[1.02] hover:bg-[#F3E8FF] whitespace-nowrap"
+                >
+                  <UserPlus className="h-4 w-4 text-[#9333EA]" />
+                  <span>{dict.ctaBanner.button}</span>
+                </button>
+              </div>
+            </section>
+          </main>
+
+          {/* Footer with Poland Work branding, Direct Contacts & Admin CRM Login */}
+          <footer className="border-t border-purple-400/35 bg-[#F7EDD8]/84 backdrop-blur-md">
+            <div className="mx-auto flex max-w-[1240px] flex-col justify-between gap-6 px-4 py-9 sm:px-6 lg:flex-row lg:items-center lg:px-8">
+              <div>
+                <div className="brand-mark text-xl font-extrabold tracking-tight text-[#2E1065]">
+                  Poland <span className="text-[#9333EA]">Work</span>
+                </div>
+                <p className="mt-1 text-xs font-semibold text-[#3B1F60]">{dict.footer.rights}</p>
+                <p className="mt-0.5 text-xs font-medium text-[#5B3E82]">{dict.footer.location}</p>
+              </div>
+
+              {/* Direct Contacts Column */}
+              <div className="flex flex-wrap items-center gap-2">
+                {telHref && (
+                  <a
+                    href={telHref}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-200 bg-white/90 px-3 py-1.5 font-mono text-xs font-bold text-[#2E1065] tabular-nums transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF]"
+                  >
+                    <Phone className="h-3.5 w-3.5 text-[#9333EA]" />
+                    <span>{db.contacts.phone}</span>
+                  </a>
+                )}
+                {tgHref && (
+                  <a
+                    href={tgHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/90 px-3 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:bg-purple-100"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Telegram</span>
+                  </a>
+                )}
+                {waHref && (
+                  <a
+                    href={waHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50/90 px-3 py-1.5 text-xs font-bold text-[#166534] transition-colors hover:bg-emerald-100"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    <span>WhatsApp</span>
+                  </a>
+                )}
+                {viberHref && (
+                  <a
+                    href={viberHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-fuchsia-200 bg-fuchsia-50/90 px-3 py-1.5 text-xs font-bold text-[#86198F] transition-colors hover:bg-fuchsia-100"
+                  >
+                    <Phone className="h-3.5 w-3.5" />
+                    <span>Viber</span>
+                  </a>
+                )}
+                {workingHours && (
+                  <span className="inline-flex items-center gap-1 text-xs text-[#6B4C8A]">
+                    <Clock className="h-3.5 w-3.5 text-[#9333EA]" />
+                    <span>{workingHours}</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Actions */}
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => openApplication(null)}
+                  className="text-xs font-bold text-[#7E22CE] hover:text-[#2E1065]"
+                >
+                  {dict.footer.leaveResume}
+                </button>
+                <span aria-hidden="true" className="text-purple-300">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={handleOpenAdminClick}
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-200 bg-white/90 px-3.5 py-1.5 text-xs font-bold text-[#5B3E82] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF] hover:text-[#2E1065]"
+                >
+                  <Lock className="h-3.5 w-3.5 text-[#9333EA]" />
+                  <span>{dict.footer.adminAccess}</span>
+                </button>
+              </div>
+            </div>
+          </footer>
+
+          {/* Compact Floating Direct Contact Widget */}
+          <FloatingContactWidget
+            contacts={db.contacts}
+            lang={lang}
+            onOpenApplication={() => openApplication(null)}
+          />
+        </motion.div>
+      )}
+
+      {/* Modals */}
+      <VacancyDetailModal
+        vacancy={detailVacancy}
+        city={detailVacancy ? db.cities.find((c) => c.id === detailVacancy.cityId) : undefined}
+        category={
+          detailVacancy ? db.categories.find((c) => c.id === detailVacancy.categoryId) : undefined
+        }
+        contacts={db.contacts}
+        lang={lang}
+        onClose={closeDetailVacancy}
+        onApply={(v) => openApplication(v)}
+        onShareCopied={() => showToast(dict.vacancy.copied)}
+      />
+
+      <ApplicationModal
+        isOpen={applyModalOpen}
+        vacancy={applyVacancy}
+        categories={db.categories}
+        lang={lang}
+        onClose={() => setApplyModalOpen(false)}
+        onSubmitCandidate={handleCandidateSubmit}
+      />
+
+      <AdminLoginModal
+        isOpen={adminLoginOpen}
+        lang={lang}
+        currentUser={currentUser}
+        isAdmin={isAdmin}
+        onClose={() => setAdminLoginOpen(false)}
+        onAuthenticated={() => {
+          if (isAdmin) {
+            setAdminLoginOpen(false);
+            setIsAdminView(true);
+          }
+        }}
+      />
+
+      {/* Toast Feedback */}
+      <AnimatePresence>
+        {toast && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 12 }}
+            className="fixed right-4 bottom-20 left-4 z-50 mx-auto flex w-fit max-w-md items-center gap-2 rounded-2xl bg-[#2E1065] px-4 py-3 text-xs font-bold text-white shadow-xl shadow-purple-900/30 sm:bottom-6"
+          >
+            <Check className="h-4 w-4 shrink-0 text-[#C084FC]" />
+            <span>{toast}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

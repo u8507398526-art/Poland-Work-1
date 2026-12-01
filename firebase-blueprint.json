@@ -1,0 +1,112 @@
+{
+  "entities": {
+    "Vacancy": {
+      "title": "Vacancy",
+      "description": "Job listing in Poland with multilingual UA/PL/RU localized fields.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "object", "description": "LocalizedText {ru, ua, pl}, each <= 200 chars" },
+        "cityId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "salary": { "type": "object", "description": "LocalizedText {ru, ua, pl}, each <= 120 chars" },
+        "tags": { "type": "array", "description": "Up to 4 condition tags: housing, noExperience, forCouples, urgent" },
+        "shortDescription": { "type": "object", "description": "LocalizedText {ru, ua, pl}, each <= 600 chars" },
+        "fullDescription": { "type": "object", "description": "LocalizedText {ru, ua, pl}, each <= 4000 chars" },
+        "status": { "type": "string", "enum": ["active", "archived"] },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "cityId", "categoryId", "salary", "tags", "shortDescription", "fullDescription", "status", "createdAt"]
+    },
+    "Candidate": {
+      "title": "Candidate",
+      "description": "Private candidate application and CRM dossier containing PII. Strictly admin-only read/update/delete; validated public create.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "vacancyId": { "type": "string", "maxLength": 128 },
+        "vacancyTitleSnapshot": { "type": "string", "maxLength": 240 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 40 },
+        "messengers": { "type": "object", "description": "{telegram, whatsapp, viber} booleans" },
+        "telegramUsername": { "type": "string", "maxLength": 80 },
+        "age": { "type": "number" },
+        "currentCity": { "type": "string", "maxLength": 100 },
+        "categoryId": { "type": "string", "maxLength": 64 },
+        "customSphere": { "type": "string", "maxLength": 120 },
+        "experience": { "type": "string", "maxLength": 2000 },
+        "documentStatus": { "type": "string", "enum": ["pesel_ukr", "karta_pobytu", "work_visa", "biometrics", "eu_citizen", "other"] },
+        "polishLevel": { "type": "string", "enum": ["none", "basic", "conversational", "fluent"] },
+        "sanepid": { "type": "string", "enum": ["has", "no", "willing"] },
+        "hasDriverLicense": { "type": "boolean" },
+        "driverCategories": { "type": "array", "description": "Up to 5 categories: B, C, C+E, D, UDT" },
+        "hasOwnCar": { "type": "boolean" },
+        "needsHousing": { "type": "boolean" },
+        "comment": { "type": "string", "maxLength": 1500 },
+        "rodoAccepted": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["new", "in_progress", "reserve", "employed", "rejected"] },
+        "recruiterNotes": { "type": "string", "maxLength": 3000 },
+        "documentExpiryDate": { "type": "string", "maxLength": 20 },
+        "documentExpiryType": { "type": "string", "enum": ["work_visa", "karta_pobytu", "biometrics", "pesel_ukr", "work_permit", "other"] },
+        "nextCallDate": { "type": "string", "maxLength": 20 },
+        "contactLogs": { "type": "array", "description": "Bounded contact history array (max 30 entries)" }
+      },
+      "required": ["id", "createdAt", "fullName", "phone", "messengers", "documentStatus", "polishLevel", "sanepid", "hasDriverLicense", "driverCategories", "hasOwnCar", "needsHousing", "rodoAccepted", "status"]
+    },
+    "AgencyPublicConfig": {
+      "title": "AgencyPublicConfig",
+      "description": "Public agency configuration: Polish cities, job categories, and direct contact links.",
+      "type": "object",
+      "properties": {
+        "cities": { "type": "array", "description": "Up to 60 Polish cities with UA/PL/RU names" },
+        "categories": { "type": "array", "description": "Up to 40 job categories with UA/PL/RU names" },
+        "contacts": { "type": "object", "description": "Agency direct contacts: phone, telegram, whatsapp, viber, workingHours" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["cities", "categories", "contacts", "updatedAt"]
+    },
+    "AgencyPrivateConfig": {
+      "title": "AgencyPrivateConfig",
+      "description": "Private admin-only settings such as Telegram bot credentials.",
+      "type": "object",
+      "properties": {
+        "telegram": { "type": "object", "description": "{botToken, chatId, enabled}" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["telegram", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authorized recruiter admin UID registry.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "addedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["email", "addedAt"]
+    }
+  },
+  "firestore": {
+    "/vacancies/{vacancyId}": {
+      "schema": { "$ref": "#/entities/Vacancy" },
+      "description": "Job vacancies in Poland. Public visitors read active vacancies; admins manage all vacancies."
+    },
+    "/candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/Candidate" },
+      "description": "Candidate applications and CRM dossiers. Public visitors can only create valid new applications; only verified admins can read, list, update, or delete."
+    },
+    "/public_config/{configId}": {
+      "schema": { "$ref": "#/entities/AgencyPublicConfig" },
+      "description": "Public agency dictionaries (cities, categories) and direct contact channels."
+    },
+    "/private_config/{configId}": {
+      "schema": { "$ref": "#/entities/AgencyPrivateConfig" },
+      "description": "Admin-only Telegram bot settings. Never readable or writable by non-admins."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Authorized admin UID registry managed exclusively by bootstrapped admin."
+    }
+  }
+}

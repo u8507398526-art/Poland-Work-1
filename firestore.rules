@@ -1,0 +1,259 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'u8507398526@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLocalizedText(obj, maxLen) {
+      return obj is map &&
+        obj.keys().hasAll(['ru', 'ua', 'pl']) &&
+        obj.keys().hasOnly(['ru', 'ua', 'pl']) &&
+        obj.ru is string && obj.ru.size() <= maxLen &&
+        obj.ua is string && obj.ua.size() <= maxLen &&
+        obj.pl is string && obj.pl.size() <= maxLen;
+    }
+
+    function isValidVacancy(data, vacancyId) {
+      return data.keys().hasAll([
+          'id', 'title', 'cityId', 'categoryId', 'salary', 'tags',
+          'shortDescription', 'fullDescription', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'title', 'cityId', 'categoryId', 'salary', 'tags',
+          'shortDescription', 'fullDescription', 'status', 'createdAt'
+        ]) &&
+        data.id == vacancyId &&
+        isValidId(data.id) &&
+        isValidLocalizedText(data.title, 200) &&
+        isValidId(data.cityId) &&
+        isValidId(data.categoryId) &&
+        isValidLocalizedText(data.salary, 120) &&
+        data.tags is list &&
+        data.tags.size() <= 4 &&
+        data.tags.hasOnly(['housing', 'noExperience', 'forCouples', 'urgent']) &&
+        isValidLocalizedText(data.shortDescription, 600) &&
+        isValidLocalizedText(data.fullDescription, 4000) &&
+        data.status in ['active', 'archived'] &&
+        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64;
+    }
+
+    function isValidMessengers(m) {
+      return m is map &&
+        m.keys().hasAll(['telegram', 'whatsapp', 'viber']) &&
+        m.keys().hasOnly(['telegram', 'whatsapp', 'viber']) &&
+        m.telegram is bool &&
+        m.whatsapp is bool &&
+        m.viber is bool;
+    }
+
+    function isValidCandidateBase(data, candidateId) {
+      return data.keys().hasAll([
+          'id', 'createdAt', 'vacancyId', 'vacancyTitleSnapshot', 'fullName', 'phone',
+          'messengers', 'telegramUsername', 'age', 'currentCity', 'categoryId',
+          'customSphere', 'experience', 'documentStatus', 'polishLevel', 'sanepid',
+          'hasDriverLicense', 'driverCategories', 'hasOwnCar', 'needsHousing',
+          'comment', 'rodoAccepted', 'status', 'recruiterNotes',
+          'documentExpiryDate', 'documentExpiryType', 'nextCallDate', 'contactLogs'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'createdAt', 'vacancyId', 'vacancyTitleSnapshot', 'fullName', 'phone',
+          'messengers', 'telegramUsername', 'age', 'currentCity', 'categoryId',
+          'customSphere', 'experience', 'documentStatus', 'polishLevel', 'sanepid',
+          'hasDriverLicense', 'driverCategories', 'hasOwnCar', 'needsHousing',
+          'comment', 'rodoAccepted', 'status', 'recruiterNotes',
+          'documentExpiryDate', 'documentExpiryType', 'nextCallDate', 'contactLogs'
+        ]) &&
+        data.id == candidateId &&
+        isValidId(data.id) &&
+        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64 &&
+        (data.vacancyId == null || (data.vacancyId is string && data.vacancyId.size() <= 128)) &&
+        data.vacancyTitleSnapshot is string && data.vacancyTitleSnapshot.size() <= 240 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 150 &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 40 &&
+        isValidMessengers(data.messengers) &&
+        data.telegramUsername is string && data.telegramUsername.size() <= 80 &&
+        (data.age == null || (data.age is number && data.age >= 16 && data.age <= 90)) &&
+        data.currentCity is string && data.currentCity.size() <= 100 &&
+        data.categoryId is string && data.categoryId.size() <= 64 &&
+        data.customSphere is string && data.customSphere.size() <= 120 &&
+        data.experience is string && data.experience.size() <= 2000 &&
+        data.documentStatus in ['pesel_ukr', 'karta_pobytu', 'work_visa', 'biometrics', 'eu_citizen', 'other'] &&
+        data.polishLevel in ['none', 'basic', 'conversational', 'fluent'] &&
+        data.sanepid in ['has', 'no', 'willing'] &&
+        data.hasDriverLicense is bool &&
+        data.driverCategories is list &&
+        data.driverCategories.size() <= 5 &&
+        data.driverCategories.hasOnly(['B', 'C', 'C+E', 'D', 'UDT']) &&
+        data.hasOwnCar is bool &&
+        data.needsHousing is bool &&
+        data.comment is string && data.comment.size() <= 1500 &&
+        data.rodoAccepted == true &&
+        data.status in ['new', 'in_progress', 'reserve', 'employed', 'rejected'] &&
+        data.recruiterNotes is string && data.recruiterNotes.size() <= 3000 &&
+        data.documentExpiryDate is string && data.documentExpiryDate.size() <= 20 &&
+        data.documentExpiryType in ['work_visa', 'karta_pobytu', 'biometrics', 'pesel_ukr', 'work_permit', 'other'] &&
+        data.nextCallDate is string && data.nextCallDate.size() <= 20 &&
+        data.contactLogs is list && data.contactLogs.size() <= 30 &&
+        (data.contactLogs.size() == 0 || data.contactLogs[0] is map);
+    }
+
+    function isValidPublicCandidateCreate(data, candidateId) {
+      return isValidCandidateBase(data, candidateId) &&
+        data.status == 'new' &&
+        data.recruiterNotes == '' &&
+        data.documentExpiryDate == '' &&
+        data.nextCallDate == '' &&
+        data.contactLogs.size() == 0;
+    }
+
+    function isValidAgencyContacts(c) {
+      return c is map &&
+        c.keys().hasAll(['phone', 'telegram', 'whatsapp', 'viber', 'workingHours']) &&
+        c.keys().hasOnly(['phone', 'telegram', 'whatsapp', 'viber', 'workingHours']) &&
+        c.phone is string && c.phone.size() <= 40 &&
+        c.telegram is string && c.telegram.size() <= 100 &&
+        c.whatsapp is string && c.whatsapp.size() <= 40 &&
+        c.viber is string && c.viber.size() <= 40 &&
+        isValidLocalizedText(c.workingHours, 120);
+    }
+
+    function isValidPublicConfig(data) {
+      return data.keys().hasAll(['cities', 'categories', 'contacts', 'updatedAt']) &&
+        data.keys().hasOnly(['cities', 'categories', 'contacts', 'updatedAt']) &&
+        data.cities is list && data.cities.size() <= 60 &&
+        (data.cities.size() == 0 || data.cities[0] is map) &&
+        data.categories is list && data.categories.size() <= 40 &&
+        (data.categories.size() == 0 || data.categories[0] is map) &&
+        isValidAgencyContacts(data.contacts) &&
+        data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPrivateConfig(data) {
+      return data.keys().hasAll(['telegram', 'updatedAt']) &&
+        data.keys().hasOnly(['telegram', 'updatedAt']) &&
+        data.telegram is map &&
+        data.telegram.keys().hasAll(['botToken', 'chatId', 'enabled']) &&
+        data.telegram.keys().hasOnly(['botToken', 'chatId', 'enabled']) &&
+        data.telegram.botToken is string && data.telegram.botToken.size() <= 200 &&
+        data.telegram.chatId is string && data.telegram.chatId.size() <= 80 &&
+        data.telegram.enabled is bool &&
+        data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['email', 'addedAt']) &&
+        data.keys().hasOnly(['email', 'addedAt']) &&
+        data.email is string && data.email.size() >= 5 && data.email.size() <= 160 &&
+        data.addedAt is string && data.addedAt.size() >= 10 && data.addedAt.size() <= 64;
+    }
+
+    // --- Collection 1: Vacancies ---
+    match /vacancies/{vacancyId} {
+      allow get: if isValidId(vacancyId) && (existing().status == 'active' || isAdmin());
+      allow list: if existing().status == 'active' || isBootstrappedAdmin();
+      allow create: if isValidId(vacancyId) && isValidVacancy(incoming(), vacancyId) && isAdmin();
+      allow update: if isValidVacancy(incoming(), vacancyId) &&
+        isValidId(vacancyId) &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'cityId', 'categoryId', 'salary', 'tags',
+          'shortDescription', 'fullDescription', 'status'
+        ]);
+      allow delete: if isValidId(vacancyId) && isAdmin();
+    }
+
+    // --- Collection 2: Candidates (Strict PII Isolation) ---
+    match /candidates/{candidateId} {
+      allow get: if isValidId(candidateId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(candidateId) && (
+        isValidPublicCandidateCreate(incoming(), candidateId) ||
+        (isAdmin() && isValidCandidateBase(incoming(), candidateId))
+      );
+      allow update: if isValidCandidateBase(incoming(), candidateId) &&
+        isValidId(candidateId) &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'recruiterNotes', 'documentExpiryDate',
+          'documentExpiryType', 'nextCallDate', 'contactLogs'
+        ]);
+      allow delete: if isValidId(candidateId) && isAdmin();
+    }
+
+    // --- Collection 3: Public Agency Config (cities, categories, contacts) ---
+    match /public_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'agency';
+      allow list: if false;
+      allow create: if isValidId(configId) && configId == 'agency' && isValidPublicConfig(incoming()) && isAdmin();
+      allow update: if isValidPublicConfig(incoming()) &&
+        isValidId(configId) &&
+        configId == 'agency' &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['cities', 'categories', 'contacts', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // --- Collection 4: Private Admin Config (Telegram bot credentials) ---
+    match /private_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'telegram' && isAdmin();
+      allow list: if false;
+      allow create: if isValidId(configId) && configId == 'telegram' && isValidPrivateConfig(incoming()) && isAdmin();
+      allow update: if isValidPrivateConfig(incoming()) &&
+        isValidId(configId) &&
+        configId == 'telegram' &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['telegram', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // --- Collection 5: Authorized Admins Registry ---
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isBootstrappedAdmin() || (isVerifiedUser() && request.auth.uid == adminUid));
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(adminUid) && isValidAdminRecord(incoming()) && isBootstrappedAdmin();
+      allow update: if isValidAdminRecord(incoming()) &&
+        isValidId(adminUid) &&
+        incoming().addedAt == existing().addedAt &&
+        isBootstrappedAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['email']);
+      allow delete: if isValidId(adminUid) && isBootstrappedAdmin();
+    }
+  }
+}

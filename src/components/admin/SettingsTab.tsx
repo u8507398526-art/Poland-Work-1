@@ -1,0 +1,772 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Check,
+  Database,
+  Download,
+  Edit3,
+  Phone,
+  Plus,
+  RotateCcw,
+  Send,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { translations } from '../../i18n/translations';
+import {
+  AgencyContacts,
+  AppDatabase,
+  Category,
+  City,
+  Language,
+  LocalizedText,
+  TelegramSettings,
+} from '../../types';
+import { storageService } from '../../services/storageService';
+import { sendTestTelegramMessage } from '../../services/telegramService';
+
+interface SettingsTabProps {
+  lang: Language;
+  db: AppDatabase;
+  onSaveContacts: (contacts: AgencyContacts) => void;
+  onUpdateTelegram: (telegram: TelegramSettings) => void;
+  onSaveCities: (cities: City[]) => void;
+  onSaveCategories: (categories: Category[]) => void;
+  onImportDatabase: (newDb: AppDatabase) => void;
+  onResetDemo: () => void;
+  onShowToast: (msg: string) => void;
+}
+
+export function SettingsTab({
+  lang,
+  db,
+  onSaveContacts,
+  onUpdateTelegram,
+  onSaveCities,
+  onSaveCategories,
+  onImportDatabase,
+  onResetDemo,
+  onShowToast,
+}: SettingsTabProps) {
+  const dict = translations[lang];
+  const st = dict.admin.settingsTab;
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Direct Agency Contacts state
+  const [phone, setPhone] = useState(db.contacts.phone);
+  const [tgHandle, setTgHandle] = useState(db.contacts.telegram);
+  const [waNumber, setWaNumber] = useState(db.contacts.whatsapp);
+  const [viberNumber, setViberNumber] = useState(db.contacts.viber);
+  const [hoursRu, setHoursRu] = useState(db.contacts.workingHours.ru);
+  const [hoursUa, setHoursUa] = useState(db.contacts.workingHours.ua);
+  const [hoursPl, setHoursPl] = useState(db.contacts.workingHours.pl);
+
+  // Telegram Bot settings state
+  const [botToken, setBotToken] = useState(db.adminConfig.telegram.botToken);
+  const [chatId, setChatId] = useState(db.adminConfig.telegram.chatId);
+  const [tgEnabled, setTgEnabled] = useState(db.adminConfig.telegram.enabled);
+  const [testingTg, setTestingTg] = useState(false);
+  const [tgStatus, setTgStatus] = useState<{ ok: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    setPhone(db.contacts.phone);
+    setTgHandle(db.contacts.telegram);
+    setWaNumber(db.contacts.whatsapp);
+    setViberNumber(db.contacts.viber);
+    setHoursRu(db.contacts.workingHours.ru);
+    setHoursUa(db.contacts.workingHours.ua);
+    setHoursPl(db.contacts.workingHours.pl);
+  }, [db.contacts]);
+
+  useEffect(() => {
+    setBotToken(db.adminConfig.telegram.botToken);
+    setChatId(db.adminConfig.telegram.chatId);
+    setTgEnabled(db.adminConfig.telegram.enabled);
+  }, [db.adminConfig.telegram]);
+
+  // Cities & Categories forms
+  const [newCity, setNewCity] = useState<LocalizedText>({ ru: '', ua: '', pl: '' });
+  const [editingCityId, setEditingCityId] = useState<string | null>(null);
+  const [editCityDraft, setEditCityDraft] = useState<LocalizedText>({ ru: '', ua: '', pl: '' });
+
+  const [newCategory, setNewCategory] = useState<LocalizedText>({ ru: '', ua: '', pl: '' });
+  const [editingCategoryId, setEditingCategoryId] = useState<string | null>(null);
+  const [editCategoryDraft, setEditCategoryDraft] = useState<LocalizedText>({
+    ru: '',
+    ua: '',
+    pl: '',
+  });
+
+  // Demo reset inline confirmation
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  const handleSaveContactsForm = (e: React.FormEvent) => {
+    e.preventDefault();
+    const fallbackHours = hoursRu.trim() || hoursUa.trim() || hoursPl.trim();
+    onSaveContacts({
+      phone: phone.trim(),
+      telegram: tgHandle.trim(),
+      whatsapp: waNumber.trim(),
+      viber: viberNumber.trim(),
+      workingHours: {
+        ru: hoursRu.trim() || fallbackHours,
+        ua: hoursUa.trim() || fallbackHours,
+        pl: hoursPl.trim() || fallbackHours,
+      },
+    });
+    onShowToast(st.saved);
+  };
+
+  const handleSaveTelegram = (e: React.FormEvent) => {
+    e.preventDefault();
+    onUpdateTelegram({
+      botToken: botToken.trim(),
+      chatId: chatId.trim(),
+      enabled: tgEnabled,
+    });
+    onShowToast(st.saved);
+  };
+
+  const handleTestTelegram = async () => {
+    setTestingTg(true);
+    setTgStatus(null);
+    const res = await sendTestTelegramMessage(botToken, chatId);
+    setTestingTg(false);
+    if (res.ok) {
+      setTgStatus({ ok: true, message: st.testSuccess });
+    } else {
+      setTgStatus({
+        ok: false,
+        message: `${st.testFailed} ${res.error ? `(${res.error})` : ''}`,
+      });
+    }
+  };
+
+  const handleAddCity = (e: React.FormEvent) => {
+    e.preventDefault();
+    const fallback = newCity.ru.trim() || newCity.ua.trim() || newCity.pl.trim();
+    if (!fallback) return;
+    const item: City = {
+      id: `city-${Date.now()}`,
+      name: {
+        ru: newCity.ru.trim() || fallback,
+        ua: newCity.ua.trim() || fallback,
+        pl: newCity.pl.trim() || fallback,
+      },
+    };
+    onSaveCities([...db.cities, item]);
+    setNewCity({ ru: '', ua: '', pl: '' });
+    onShowToast(st.saved);
+  };
+
+  const handleSaveCityEdit = (id: string) => {
+    const fallback = editCityDraft.ru.trim() || editCityDraft.ua.trim() || editCityDraft.pl.trim();
+    if (!fallback) return;
+    onSaveCities(
+      db.cities.map((c) =>
+        c.id === id
+          ? {
+              ...c,
+              name: {
+                ru: editCityDraft.ru.trim() || fallback,
+                ua: editCityDraft.ua.trim() || fallback,
+                pl: editCityDraft.pl.trim() || fallback,
+              },
+            }
+          : c
+      )
+    );
+    setEditingCityId(null);
+    onShowToast(st.saved);
+  };
+
+  const handleAddCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    const fallback = newCategory.ru.trim() || newCategory.ua.trim() || newCategory.pl.trim();
+    if (!fallback) return;
+    const item: Category = {
+      id: `cat-${Date.now()}`,
+      name: {
+        ru: newCategory.ru.trim() || fallback,
+        ua: newCategory.ua.trim() || fallback,
+        pl: newCategory.pl.trim() || fallback,
+      },
+    };
+    onSaveCategories([...db.categories, item]);
+    setNewCategory({ ru: '', ua: '', pl: '' });
+    onShowToast(st.saved);
+  };
+
+  const handleSaveCategoryEdit = (id: string) => {
+    const fallback =
+      editCategoryDraft.ru.trim() || editCategoryDraft.ua.trim() || editCategoryDraft.pl.trim();
+    if (!fallback) return;
+    onSaveCategories(
+      db.categories.map((cat) =>
+        cat.id === id
+          ? {
+              ...cat,
+              name: {
+                ru: editCategoryDraft.ru.trim() || fallback,
+                ua: editCategoryDraft.ua.trim() || fallback,
+                pl: editCategoryDraft.pl.trim() || fallback,
+              },
+            }
+          : cat
+      )
+    );
+    setEditingCategoryId(null);
+    onShowToast(st.saved);
+  };
+
+  const handleExportJson = () => {
+    const raw = storageService.exportBackupJson(db);
+    const blob = new Blob([raw], { type: 'application/json;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `polandwork_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = storageService.parseBackupJson(String(reader.result || ''));
+      if (parsed) {
+        onImportDatabase(parsed);
+        onShowToast(st.importSuccess);
+      } else {
+        onShowToast(st.importError);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const inputBase =
+    'w-full rounded-xl border border-purple-200 bg-white/95 px-3.5 py-2 text-sm text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]';
+
+  return (
+    <div className="space-y-6">
+      {/* Direct Public Agency Contacts */}
+      <section className="glass-panel rounded-3xl p-6">
+        <div className="flex items-start gap-3 border-b border-purple-200/80 pb-4">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#F3E8FF] text-[#9333EA]">
+            <Phone className="h-5 w-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-extrabold text-[#2E1065]">{st.contactsTitle}</h2>
+            <p className="mt-0.5 text-xs text-[#6B4C8A]">{st.contactsSubtitle}</p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveContactsForm} className="mt-5 space-y-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                {st.agencyPhone}
+              </label>
+              <input
+                type="text"
+                maxLength={40}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="+48 500 842 190"
+                className={`${inputBase} font-mono`}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                {st.agencyTelegram}
+              </label>
+              <input
+                type="text"
+                maxLength={100}
+                value={tgHandle}
+                onChange={(e) => setTgHandle(e.target.value)}
+                placeholder="@polandwork_hr"
+                className={inputBase}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                {st.agencyWhatsapp}
+              </label>
+              <input
+                type="text"
+                maxLength={40}
+                value={waNumber}
+                onChange={(e) => setWaNumber(e.target.value)}
+                placeholder="+48 500 842 190"
+                className={`${inputBase} font-mono`}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                {st.agencyViber}
+              </label>
+              <input
+                type="text"
+                maxLength={40}
+                value={viberNumber}
+                onChange={(e) => setViberNumber(e.target.value)}
+                placeholder="+48 500 842 190"
+                className={`${inputBase} font-mono`}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                {st.workingHoursRu}
+              </label>
+              <input
+                type="text"
+                maxLength={120}
+                value={hoursRu}
+                onChange={(e) => setHoursRu(e.target.value)}
+                className={inputBase}
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                {st.workingHoursUa}
+              </label>
+              <input
+                type="text"
+                maxLength={120}
+                value={hoursUa}
+                onChange={(e) => setHoursUa(e.target.value)}
+                className={inputBase}
+              />
+            </div>
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                {st.workingHoursPl}
+              </label>
+              <input
+                type="text"
+                maxLength={120}
+                value={hoursPl}
+                onChange={(e) => setHoursPl(e.target.value)}
+                className={inputBase}
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-xs font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+          >
+            <Check className="h-4 w-4" />
+            <span>{st.saveContacts}</span>
+          </button>
+        </form>
+      </section>
+
+      {/* Telegram Bot Integration */}
+      <section className="glass-panel rounded-3xl p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-purple-200/80 pb-4">
+          <div>
+            <h2 className="text-lg font-extrabold text-[#2E1065]">{st.telegramTitle}</h2>
+            <p className="mt-0.5 text-xs text-[#6B4C8A]">{st.telegramSubtitle}</p>
+          </div>
+          <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-purple-200 bg-white px-3.5 py-2 text-xs font-bold text-[#2E1065]">
+            <input
+              type="checkbox"
+              checked={tgEnabled}
+              onChange={(e) => setTgEnabled(e.target.checked)}
+              className="h-4 w-4 accent-[#9333EA]"
+            />
+            {st.enableNotifications}
+          </label>
+        </div>
+
+        <form onSubmit={handleSaveTelegram} className="mt-5 grid grid-cols-1 gap-6 lg:grid-cols-12">
+          <div className="space-y-4 lg:col-span-7">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                {st.botToken}
+              </label>
+              <input
+                type="text"
+                maxLength={200}
+                value={botToken}
+                onChange={(e) => setBotToken(e.target.value)}
+                placeholder="123456789:AAHxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                className={`${inputBase} font-mono text-xs`}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">{st.chatId}</label>
+              <input
+                type="text"
+                maxLength={80}
+                value={chatId}
+                onChange={(e) => setChatId(e.target.value)}
+                placeholder="-1001234567890"
+                className={`${inputBase} font-mono text-xs`}
+              />
+            </div>
+
+            {tgStatus && (
+              <div
+                className={`rounded-xl border px-4 py-3 text-xs font-semibold ${
+                  tgStatus.ok
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                    : 'border-rose-300 bg-rose-50 text-rose-800'
+                }`}
+              >
+                {tgStatus.message}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-3 pt-1">
+              <button
+                type="submit"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-xs font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+              >
+                <Check className="h-4 w-4" />
+                <span>{st.saveTelegram}</span>
+              </button>
+
+              <button
+                type="button"
+                disabled={testingTg}
+                onClick={handleTestTelegram}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-purple-300 bg-white px-4 py-2 text-xs font-bold text-[#7E22CE] hover:bg-[#F3E8FF] disabled:opacity-60"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>{testingTg ? st.sendingTest : st.sendTest}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-purple-200/80 bg-[#F8F4FF] p-4 lg:col-span-5">
+            <h3 className="text-xs font-extrabold text-[#2E1065]">{st.botGuideTitle}</h3>
+            <ol className="mt-2.5 list-decimal space-y-2 pl-4 text-xs leading-relaxed text-[#5B3E82]">
+              {st.botGuideSteps.map((step, i) => (
+                <li key={i}>{step}</li>
+              ))}
+            </ol>
+          </div>
+        </form>
+      </section>
+
+      {/* Dictionaries: Categories & Cities */}
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <section className="glass-panel rounded-3xl p-6">
+          <h2 className="text-base font-extrabold text-[#2E1065]">{st.categoriesTitle}</h2>
+
+          <form onSubmit={handleAddCategory} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <input
+              type="text"
+              value={newCategory.ru}
+              onChange={(e) => setNewCategory((p) => ({ ...p, ru: e.target.value }))}
+              placeholder={st.nameRu}
+              className={inputBase}
+            />
+            <input
+              type="text"
+              value={newCategory.ua}
+              onChange={(e) => setNewCategory((p) => ({ ...p, ua: e.target.value }))}
+              placeholder={st.nameUa}
+              className={inputBase}
+            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newCategory.pl}
+                onChange={(e) => setNewCategory((p) => ({ ...p, pl: e.target.value }))}
+                placeholder={st.namePl}
+                className={inputBase}
+              />
+              <button
+                type="submit"
+                aria-label={st.addItem}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#9333EA] text-white hover:bg-[#7E22CE]"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          </form>
+
+          <div className="mt-4 divide-y divide-purple-200/60">
+            {db.categories.map((cat) => (
+              <div key={cat.id} className="py-2.5">
+                {editingCategoryId === cat.id ? (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+                    <input
+                      type="text"
+                      value={editCategoryDraft.ru}
+                      onChange={(e) =>
+                        setEditCategoryDraft((p) => ({ ...p, ru: e.target.value }))
+                      }
+                      className={inputBase}
+                    />
+                    <input
+                      type="text"
+                      value={editCategoryDraft.ua}
+                      onChange={(e) =>
+                        setEditCategoryDraft((p) => ({ ...p, ua: e.target.value }))
+                      }
+                      className={inputBase}
+                    />
+                    <input
+                      type="text"
+                      value={editCategoryDraft.pl}
+                      onChange={(e) =>
+                        setEditCategoryDraft((p) => ({ ...p, pl: e.target.value }))
+                      }
+                      className={inputBase}
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveCategoryEdit(cat.id)}
+                        className="flex-1 rounded-xl bg-[#9333EA] px-3 py-2 text-xs font-bold text-white"
+                      >
+                        OK
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingCategoryId(null)}
+                        className="rounded-xl border border-purple-200 px-2.5 py-2 text-xs text-[#5B3E82]"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 text-xs">
+                      <span className="font-bold text-[#2E1065]">{cat.name.ru}</span>
+                      <span className="mx-1.5 text-[#A855F7]">·</span>
+                      <span className="text-[#5B3E82]">{cat.name.ua}</span>
+                      <span className="mx-1.5 text-[#A855F7]">·</span>
+                      <span className="text-[#5B3E82]">{cat.name.pl}</span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCategoryId(cat.id);
+                          setEditCategoryDraft({ ...cat.name });
+                        }}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5B3E82] hover:bg-[#F3E8FF]"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSaveCategories(db.categories.filter((item) => item.id !== cat.id))
+                        }
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="glass-panel rounded-3xl p-6">
+          <h2 className="text-base font-extrabold text-[#2E1065]">{st.citiesTitle}</h2>
+
+          <form onSubmit={handleAddCity} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <input
+              type="text"
+              value={newCity.ru}
+              onChange={(e) => setNewCity((p) => ({ ...p, ru: e.target.value }))}
+              placeholder={st.nameRu}
+              className={inputBase}
+            />
+            <input
+              type="text"
+              value={newCity.ua}
+              onChange={(e) => setNewCity((p) => ({ ...p, ua: e.target.value }))}
+              placeholder={st.nameUa}
+              className={inputBase}
+            />
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={newCity.pl}
+                onChange={(e) => setNewCity((p) => ({ ...p, pl: e.target.value }))}
+                placeholder={st.namePl}
+                className={inputBase}
+              />
+              <button
+                type="submit"
+                aria-label={st.addItem}
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#9333EA] text-white hover:bg-[#7E22CE]"
+              >
+                <Plus className="h-4 w-4" />
+              </button>
+            </div>
+          </form>
+
+          <div className="mt-4 divide-y divide-purple-200/60">
+            {db.cities.map((city) => (
+              <div key={city.id} className="py-2.5">
+                {editingCityId === city.id ? (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+                    <input
+                      type="text"
+                      value={editCityDraft.ru}
+                      onChange={(e) => setEditCityDraft((p) => ({ ...p, ru: e.target.value }))}
+                      className={inputBase}
+                    />
+                    <input
+                      type="text"
+                      value={editCityDraft.ua}
+                      onChange={(e) => setEditCityDraft((p) => ({ ...p, ua: e.target.value }))}
+                      className={inputBase}
+                    />
+                    <input
+                      type="text"
+                      value={editCityDraft.pl}
+                      onChange={(e) => setEditCityDraft((p) => ({ ...p, pl: e.target.value }))}
+                      className={inputBase}
+                    />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleSaveCityEdit(city.id)}
+                        className="flex-1 rounded-xl bg-[#9333EA] px-3 py-2 text-xs font-bold text-white"
+                      >
+                        OK
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEditingCityId(null)}
+                        className="rounded-xl border border-purple-200 px-2.5 py-2 text-xs text-[#5B3E82]"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0 text-xs">
+                      <span className="font-bold text-[#2E1065]">{city.name.ru}</span>
+                      <span className="mx-1.5 text-[#A855F7]">·</span>
+                      <span className="text-[#5B3E82]">{city.name.ua}</span>
+                      <span className="mx-1.5 text-[#A855F7]">·</span>
+                      <span className="text-[#5B3E82]">{city.name.pl}</span>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingCityId(city.id);
+                          setEditCityDraft({ ...city.name });
+                        }}
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5B3E82] hover:bg-[#F3E8FF]"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onSaveCities(db.cities.filter((item) => item.id !== city.id))
+                        }
+                        className="flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </section>
+      </div>
+
+      {/* Cloud Backup & Import */}
+      <section className="glass-panel rounded-3xl p-6">
+        <div className="flex items-center gap-2.5">
+          <Database className="h-5 w-5 text-[#9333EA]" />
+          <h2 className="text-base font-extrabold text-[#2E1065]">{st.backupTitle}</h2>
+        </div>
+        <p className="mt-2 max-w-2xl text-xs leading-relaxed text-[#5B3E82]">{st.backupDesc}</p>
+
+        <div className="mt-5 flex flex-wrap gap-2.5">
+          <button
+            type="button"
+            onClick={handleExportJson}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-xs font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+          >
+            <Download className="h-4 w-4" />
+            <span>{st.exportJson}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-purple-300 bg-white px-4 py-2 text-xs font-bold text-[#7E22CE] hover:bg-[#F3E8FF]"
+          >
+            <Upload className="h-4 w-4" />
+            <span>{st.importJson}</span>
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="application/json,.json"
+            onChange={handleImportFile}
+            className="hidden"
+          />
+        </div>
+
+        <div className="mt-5 border-t border-purple-200/70 pt-4">
+          {confirmReset ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-semibold text-rose-700">{st.resetConfirm}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  onResetDemo();
+                  setConfirmReset(false);
+                }}
+                className="rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white"
+              >
+                {dict.form.yes}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="rounded-lg border border-purple-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#5B3E82]"
+              >
+                {dict.form.no}
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#6B4C8A] hover:text-rose-700"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{st.resetDemo}</span>
+            </button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

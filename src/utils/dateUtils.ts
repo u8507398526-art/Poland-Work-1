@@ -1,0 +1,77 @@
+export type ExpirySeverity = 'none' | 'ok' | 'warning' | 'critical' | 'expired';
+
+export interface ExpiryInfo {
+  hasDate: boolean;
+  daysRemaining: number | null;
+  severity: ExpirySeverity;
+  needsAttention: boolean; // <= 30 days or expired
+}
+
+export function getExpiryInfo(isoDate: string | undefined | null): ExpiryInfo {
+  if (!isoDate || !isoDate.trim()) {
+    return {
+      hasDate: false,
+      daysRemaining: null,
+      severity: 'none',
+      needsAttention: false,
+    };
+  }
+
+  const parsed = new Date(`${isoDate.slice(0, 10)}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) {
+    return {
+      hasDate: false,
+      daysRemaining: null,
+      severity: 'none',
+      needsAttention: false,
+    };
+  }
+
+  const now = new Date();
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffMs = parsed.getTime() - todayMidnight.getTime();
+  const days = Math.round(diffMs / (1000 * 60 * 60 * 24));
+
+  if (days < 0) {
+    return { hasDate: true, daysRemaining: days, severity: 'expired', needsAttention: true };
+  }
+  if (days <= 7) {
+    return { hasDate: true, daysRemaining: days, severity: 'critical', needsAttention: true };
+  }
+  if (days <= 30) {
+    return { hasDate: true, daysRemaining: days, severity: 'warning', needsAttention: true };
+  }
+  return { hasDate: true, daysRemaining: days, severity: 'ok', needsAttention: false };
+}
+
+export function addDaysToIso(offsetDays: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+export function isIsoToday(isoDateTime: string): boolean {
+  const date = new Date(isoDateTime);
+  if (Number.isNaN(date.getTime())) return false;
+  const now = new Date();
+  return (
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate()
+  );
+}
+
+export function formatShortDate(iso: string, locale: 'ru' | 'ua' | 'pl'): string {
+  if (!iso) return '—';
+  const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const map = { ru: 'ru-RU', ua: 'uk-UA', pl: 'pl-PL' };
+  return new Intl.DateTimeFormat(map[locale], {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(d);
+}

@@ -1,0 +1,6 @@
+{
+  "name": "LilaWork — Рекрутинговое агентство в Польше",
+  "description": "Современная платформа подбора персонала в Польше с витриной вакансий, мультиязычной анкетой (UA/PL/RU), Telegram-уведомлениями и мини-CRM.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

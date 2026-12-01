@@ -1,0 +1,213 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-display: "Shantell Sans", "Manrope", cursive, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+
+:root {
+  --bg-paper: #F3E5C8;
+  --surface-glass: rgba(255, 253, 255, 0.9);
+  --surface-glass-strong: rgba(255, 254, 255, 0.96);
+  --border-lilac: rgba(126, 34, 206, 0.3);
+  --text-plum: #2E1065;
+  --text-plum-muted: #4A2B73;
+  --accent-violet: #9333EA;
+  --accent-orchid: #A855F7;
+  --accent-lilac: #C084FC;
+  --accent-soft: #E9D5FF;
+}
+
+html {
+  scroll-behavior: smooth;
+  font-family: var(--font-sans);
+  color: var(--text-plum);
+  background-color: var(--bg-paper);
+}
+
+/* Keep the BIGGEST headings & brand wild, bouncy, and alternative (Shantell Sans) */
+h1,
+h2:not(.font-sans),
+.font-display {
+  font-family: var(--font-display);
+  font-variation-settings: "BNCE" 94, "INFM" 100;
+}
+
+h1 {
+  font-variation-settings: "BNCE" 100, "INFM" 100;
+  letter-spacing: -0.015em;
+}
+
+/* Soft parchment halo so dark headings sitting directly on crumpled paper stay super legible */
+.paper-ink-shadow {
+  text-shadow:
+    0 1px 0 rgba(255, 251, 240, 0.85),
+    0 2px 12px rgba(255, 250, 236, 0.65);
+}
+
+.brand-mark {
+  font-family: var(--font-display);
+  font-variation-settings: "BNCE" 100, "INFM" 100;
+  display: inline-block;
+  transform: rotate(-1.5deg);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.brand-mark:hover {
+  transform: rotate(1deg) scale(1.03);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp high-legibility sheets pinned over deeply crumpled yellow-stained paper */
+.glass-panel {
+  background: var(--surface-glass);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1.5px solid var(--border-lilac);
+  box-shadow:
+    0 5px 0 -2px rgba(88, 28, 135, 0.16),
+    0 14px 30px -12px rgba(46, 16, 101, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+.glass-panel-strong {
+  background: var(--surface-glass-strong);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1.5px solid rgba(126, 34, 206, 0.38);
+  box-shadow:
+    0 6px 0 -2px rgba(88, 28, 135, 0.18),
+    0 20px 48px -14px rgba(46, 16, 101, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.98);
+}
+
+/* Smooth Aurora Blobs (compositor-only transforms & opacity) */
+@keyframes auroraDriftA {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 0.38;
+  }
+  33% {
+    transform: translate3d(4%, -3%, 0) scale(1.08) rotate(8deg);
+    opacity: 0.5;
+  }
+  66% {
+    transform: translate3d(-3%, 4%, 0) scale(0.96) rotate(-6deg);
+    opacity: 0.32;
+  }
+}
+
+@keyframes auroraDriftB {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+    opacity: 0.34;
+  }
+  40% {
+    transform: translate3d(-5%, 3%, 0) scale(1.1) rotate(-10deg);
+    opacity: 0.46;
+  }
+  75% {
+    transform: translate3d(3%, -4%, 0) scale(0.95) rotate(6deg);
+    opacity: 0.3;
+  }
+}
+
+@keyframes auroraDriftC {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.28;
+  }
+  50% {
+    transform: translate3d(4%, 4%, 0) scale(1.12);
+    opacity: 0.42;
+  }
+}
+
+.aurora-blob-a {
+  animation: auroraDriftA 22s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.aurora-blob-b {
+  animation: auroraDriftB 27s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+.aurora-blob-c {
+  animation: auroraDriftC 19s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Gentle levitation for floating vacancy cards */
+@keyframes cardLevitate {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0);
+  }
+}
+
+.vacancy-levitate {
+  animation: cardLevitate 7s ease-in-out infinite;
+  will-change: transform;
+}
+
+.vacancy-levitate:hover {
+  animation-play-state: paused;
+}
+
+/* High-contrast vacancy card surface with lilac halo on hover */
+.vacancy-card-surface {
+  background: rgba(255, 253, 255, 0.94);
+  transition:
+    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.vacancy-card-surface:hover {
+  border-color: rgba(147, 51, 234, 0.8);
+  background: rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 7px 0 -2px rgba(147, 51, 234, 0.28),
+    0 22px 46px -14px rgba(88, 28, 135, 0.3),
+    0 0 28px -4px rgba(168, 85, 247, 0.34);
+}
+
+/* Custom subtle lavender-plum scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #EFE2C6;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #A855F7;
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #7E22CE;
+}
+
+/* Reduced motion compliance */
+@media (prefers-reduced-motion: reduce) {
+  .aurora-blob-a,
+  .aurora-blob-b,
+  .aurora-blob-c,
+  .vacancy-levitate {
+    animation: none !important;
+  }
+  .brand-mark,
+  .brand-mark:hover {
+    transform: none;
+  }
+}

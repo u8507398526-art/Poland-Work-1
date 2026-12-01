@@ -1,0 +1,1165 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  AlertTriangle,
+  CalendarClock,
+  Car,
+  Download,
+  History,
+  Home,
+  Kanban,
+  List,
+  MessageCircle,
+  Phone,
+  PhoneCall,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  Send,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { pickLocalized, translations } from '../../i18n/translations';
+import {
+  Candidate,
+  CandidateStatus,
+  Category,
+  City,
+  ContactLogChannel,
+  ContactLogEntry,
+  DocumentExpiryType,
+  DocumentStatus,
+  DriverCategory,
+  Language,
+  PolishLevel,
+  SanepidStatus,
+  Vacancy,
+} from '../../types';
+import { storageService } from '../../services/storageService';
+import {
+  buildTelegramLink,
+  buildViberLink,
+  buildWhatsAppLink,
+  sanitizePhoneE164,
+} from '../../services/telegramService';
+import { formatShortDate, getExpiryInfo } from '../../utils/dateUtils';
+
+interface CandidatesTabProps {
+  lang: Language;
+  candidates: Candidate[];
+  vacancies: Vacancy[];
+  cities: City[];
+  categories: Category[];
+  initialSelectedCandidateId: string | null;
+  onClearInitialSelected: () => void;
+  onUpdateCandidate: (candidate: Candidate) => void;
+  onDeleteCandidate: (candidateId: string) => void;
+  onShowToast: (msg: string) => void;
+}
+
+const STATUS_STYLES: Record<CandidateStatus, string> = {
+  new: 'border-purple-300 bg-purple-100 text-purple-900',
+  in_progress: 'border-fuchsia-300 bg-fuchsia-100 text-fuchsia-900',
+  reserve: 'border-amber-300 bg-amber-100 text-amber-900',
+  employed: 'border-emerald-300 bg-emerald-100 text-emerald-900',
+  rejected: 'border-rose-300 bg-rose-100 text-rose-900',
+};
+
+const KANBAN_HEADER_STYLES: Record<CandidateStatus, string> = {
+  new: 'bg-purple-100/90 text-purple-900 border-purple-200',
+  in_progress: 'bg-fuchsia-100/90 text-fuchsia-900 border-fuchsia-200',
+  reserve: 'bg-amber-100/90 text-amber-900 border-amber-200',
+  employed: 'bg-emerald-100/90 text-emerald-900 border-emerald-200',
+  rejected: 'bg-rose-100/90 text-rose-900 border-rose-200',
+};
+
+const DOC_STATUSES: DocumentStatus[] = [
+  'pesel_ukr',
+  'karta_pobytu',
+  'work_visa',
+  'biometrics',
+  'eu_citizen',
+  'other',
+];
+const DOC_EXPIRY_TYPES: DocumentExpiryType[] = [
+  'work_visa',
+  'karta_pobytu',
+  'biometrics',
+  'pesel_ukr',
+  'work_permit',
+  'other',
+];
+const POLISH_LEVELS: PolishLevel[] = ['none', 'basic', 'conversational', 'fluent'];
+const SANEPID_LIST: SanepidStatus[] = ['has', 'no', 'willing'];
+const DRIVER_LIST: DriverCategory[] = ['B', 'C', 'C+E', 'D', 'UDT'];
+const CRM_STATUSES: CandidateStatus[] = ['new', 'in_progress', 'reserve', 'employed', 'rejected'];
+const CONTACT_CHANNELS: ContactLogChannel[] = ['phone', 'telegram', 'whatsapp', 'viber', 'note'];
+
+export function CandidatesTab({
+  lang,
+  candidates,
+  vacancies,
+  cities,
+  categories,
+  initialSelectedCandidateId,
+  onClearInitialSelected,
+  onUpdateCandidate,
+  onDeleteCandidate,
+  onShowToast,
+}: CandidatesTabProps) {
+  const dict = translations[lang];
+  const ct = dict.admin.candidatesTab;
+
+  // View mode: list vs kanban
+  const [viewMode, setViewMode] = useState<'list' | 'kanban'>('list');
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dragOverStatus, setDragOverStatus] = useState<CandidateStatus | null>(null);
+
+  // Filters
+  const [search, setSearch] = useState('');
+  const [sphereFilter, setSphereFilter] = useState('');
+  const [cityFilter, setCityFilter] = useState('');
+  const [docFilter, setDocFilter] = useState('');
+  const [polishFilter, setPolishFilter] = useState('');
+  const [sanepidFilter, setSanepidFilter] = useState('');
+  const [driverFilter, setDriverFilter] = useState('');
+  const [housingFilter, setHousingFilter] = useState('');
+  const [vacancyFilter, setVacancyFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [expiringOnly, setExpiringOnly] = useState(false);
+
+  // Selected candidate drawer state
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [draftStatus, setDraftStatus] = useState<CandidateStatus>('new');
+  const [draftNotes, setDraftNotes] = useState('');
+  const [draftExpiryDate, setDraftExpiryDate] = useState('');
+  const [draftExpiryType, setDraftExpiryType] = useState<DocumentExpiryType>('work_visa');
+  const [draftNextCallDate, setDraftNextCallDate] = useState('');
+  const [draftContactLogs, setDraftContactLogs] = useState<ContactLogEntry[]>([]);
+  const [newLogChannel, setNewLogChannel] = useState<ContactLogChannel>('phone');
+  const [newLogText, setNewLogText] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    if (initialSelectedCandidateId) {
+      setSelectedId(initialSelectedCandidateId);
+      onClearInitialSelected();
+    }
+  }, [initialSelectedCandidateId, onClearInitialSelected]);
+
+  const selectedCandidate = useMemo(
+    () => candidates.find((c) => c.id === selectedId) || null,
+    [candidates, selectedId]
+  );
+
+  useEffect(() => {
+    if (selectedCandidate) {
+      setDraftStatus(selectedCandidate.status);
+      setDraftNotes(selectedCandidate.recruiterNotes);
+      setDraftExpiryDate(selectedCandidate.documentExpiryDate);
+      setDraftExpiryType(selectedCandidate.documentExpiryType || 'work_visa');
+      setDraftNextCallDate(selectedCandidate.nextCallDate || '');
+      setDraftContactLogs(selectedCandidate.contactLogs || []);
+      setNewLogText('');
+      setConfirmDelete(false);
+    }
+  }, [selectedCandidate]);
+
+  const cityOptions = useMemo(() => {
+    const unique = new Set<string>();
+    cities.forEach((c) => unique.add(pickLocalized(c.name, lang)));
+    candidates.forEach((c) => {
+      if (c.currentCity.trim()) unique.add(c.currentCity.trim());
+    });
+    return Array.from(unique);
+  }, [cities, candidates, lang]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return candidates
+      .filter((c) => {
+        if (sphereFilter && c.categoryId !== sphereFilter) return false;
+        if (cityFilter) {
+          const matchCity =
+            c.currentCity.toLowerCase().includes(cityFilter.toLowerCase()) ||
+            cities.some(
+              (cty) =>
+                pickLocalized(cty.name, lang).toLowerCase() === cityFilter.toLowerCase() &&
+                (c.currentCity.toLowerCase().includes(cty.name.ru.toLowerCase()) ||
+                  c.currentCity.toLowerCase().includes(cty.name.ua.toLowerCase()) ||
+                  c.currentCity.toLowerCase().includes(cty.name.pl.toLowerCase()))
+            );
+          if (!matchCity) return false;
+        }
+        if (docFilter && c.documentStatus !== docFilter) return false;
+        if (polishFilter && c.polishLevel !== polishFilter) return false;
+        if (sanepidFilter && c.sanepid !== sanepidFilter) return false;
+        if (driverFilter) {
+          if (driverFilter === 'own_car') {
+            if (!c.hasOwnCar) return false;
+          } else if (!c.driverCategories.includes(driverFilter as DriverCategory)) {
+            return false;
+          }
+        }
+        if (housingFilter === 'yes' && !c.needsHousing) return false;
+        if (housingFilter === 'no' && c.needsHousing) return false;
+        if (vacancyFilter === '__general__' && c.vacancyId !== null) return false;
+        if (vacancyFilter && vacancyFilter !== '__general__' && c.vacancyId !== vacancyFilter) {
+          return false;
+        }
+        if (statusFilter && c.status !== statusFilter) return false;
+        if (expiringOnly && !getExpiryInfo(c.documentExpiryDate).needsAttention) return false;
+
+        if (q) {
+          const hay = [
+            c.fullName,
+            c.phone,
+            c.telegramUsername,
+            c.currentCity,
+            c.experience,
+            c.comment,
+            c.recruiterNotes,
+            c.customSphere,
+          ]
+            .join(' ')
+            .toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }, [
+    candidates,
+    search,
+    sphereFilter,
+    cityFilter,
+    docFilter,
+    polishFilter,
+    sanepidFilter,
+    driverFilter,
+    housingFilter,
+    vacancyFilter,
+    statusFilter,
+    expiringOnly,
+    cities,
+    lang,
+  ]);
+
+  const resetAllFilters = () => {
+    setSearch('');
+    setSphereFilter('');
+    setCityFilter('');
+    setDocFilter('');
+    setPolishFilter('');
+    setSanepidFilter('');
+    setDriverFilter('');
+    setHousingFilter('');
+    setVacancyFilter('');
+    setStatusFilter('');
+    setExpiringOnly(false);
+  };
+
+  const handleExportCsv = () => {
+    const csv = storageService.exportCandidatesCsv(filtered, categories, lang);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `polandwork_candidates_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleAddContactLog = () => {
+    const text = newLogText.trim();
+    if (!text) return;
+    const entry: ContactLogEntry = {
+      id: `log-${Date.now()}`,
+      date: new Date().toISOString(),
+      channel: newLogChannel,
+      text: text.slice(0, 500),
+    };
+    const nextLogs = [entry, ...draftContactLogs].slice(0, 30);
+    setDraftContactLogs(nextLogs);
+    setNewLogText('');
+    if (selectedCandidate) {
+      onUpdateCandidate({
+        ...selectedCandidate,
+        status: draftStatus,
+        recruiterNotes: draftNotes,
+        documentExpiryDate: draftExpiryDate,
+        documentExpiryType: draftExpiryType,
+        nextCallDate: draftNextCallDate,
+        contactLogs: nextLogs,
+      });
+      onShowToast(ct.savedToast);
+    }
+  };
+
+  const handleSaveSelected = () => {
+    if (!selectedCandidate) return;
+    onUpdateCandidate({
+      ...selectedCandidate,
+      status: draftStatus,
+      recruiterNotes: draftNotes,
+      documentExpiryDate: draftExpiryDate,
+      documentExpiryType: draftExpiryType,
+      nextCallDate: draftNextCallDate,
+      contactLogs: draftContactLogs,
+    });
+    onShowToast(ct.savedToast);
+  };
+
+  const handleKanbanDrop = (targetStatus: CandidateStatus, e: React.DragEvent) => {
+    e.preventDefault();
+    const candId = e.dataTransfer.getData('text/plain') || draggingId;
+    setDraggingId(null);
+    setDragOverStatus(null);
+    if (!candId) return;
+    const target = candidates.find((c) => c.id === candId);
+    if (!target || target.status === targetStatus) return;
+    onUpdateCandidate({ ...target, status: targetStatus });
+    onShowToast(`${target.fullName} → ${dict.candidateStatuses[targetStatus]}`);
+  };
+
+  const renderExpiryBadge = (isoDate: string) => {
+    const info = getExpiryInfo(isoDate);
+    if (!info.needsAttention || info.daysRemaining === null) return null;
+
+    if (info.severity === 'expired') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-100 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-800 tabular-nums">
+          <AlertTriangle className="h-3 w-3 shrink-0" />
+          {ct.expiredLabel.replace('{n}', String(Math.abs(info.daysRemaining)))}
+        </span>
+      );
+    }
+
+    if (info.severity === 'critical') {
+      return (
+        <span className="inline-flex items-center gap-1 rounded-lg border border-rose-300 bg-rose-100 px-2 py-0.5 font-mono text-[11px] font-bold text-rose-800 tabular-nums">
+          <AlertTriangle className="h-3 w-3 shrink-0" />
+          {info.daysRemaining === 0
+            ? dict.admin.dashboard.expiresToday
+            : ct.urgentExpiry.replace('{n}', String(info.daysRemaining))}
+        </span>
+      );
+    }
+
+    return (
+      <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-100 px-2 py-0.5 font-mono text-[11px] font-bold text-amber-900 tabular-nums">
+        <CalendarClock className="h-3 w-3 shrink-0" />
+        {ct.renewalSoon.replace('{n}', String(info.daysRemaining))}
+      </span>
+    );
+  };
+
+  const selectClass =
+    'rounded-xl border border-purple-200 bg-white/95 px-3 py-2 text-xs font-medium text-[#2E1065] focus:border-[#9333EA] focus:outline-none';
+
+  return (
+    <div className="space-y-5">
+      {/* Multi-facet CRM Filter Bar + View Mode Switch */}
+      <div className="glass-panel space-y-3 rounded-2xl p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#8E73B0]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder={ct.searchPlaceholder}
+              className="w-full rounded-xl border border-purple-200 bg-white/95 py-2.5 pr-3.5 pl-10 text-sm text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:outline-none"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* List vs Kanban segmented toggle */}
+            <div className="inline-flex rounded-xl border border-purple-200 bg-white/90 p-0.5">
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                  viewMode === 'list'
+                    ? 'bg-[#9333EA] text-white'
+                    : 'text-[#5B3E82] hover:text-[#2E1065]'
+                }`}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span>{ct.viewList}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('kanban')}
+                className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                  viewMode === 'kanban'
+                    ? 'bg-[#9333EA] text-white'
+                    : 'text-[#5B3E82] hover:text-[#2E1065]'
+                }`}
+              >
+                <Kanban className="h-3.5 w-3.5" />
+                <span>{ct.viewKanban}</span>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setExpiringOnly((prev) => !prev)}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition-colors whitespace-nowrap ${
+                expiringOnly
+                  ? 'border-rose-400 bg-rose-600 text-white shadow-sm'
+                  : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+              }`}
+            >
+              <CalendarClock className="h-4 w-4" />
+              <span>{ct.expiringOnly}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-xs font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+            >
+              <Download className="h-4 w-4" />
+              <span>{ct.exportCsv}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Select Grid */}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={selectClass}>
+            <option value="">{ct.allStatuses}</option>
+            {CRM_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {dict.candidateStatuses[s]}
+              </option>
+            ))}
+          </select>
+
+          <select value={sphereFilter} onChange={(e) => setSphereFilter(e.target.value)} className={selectClass}>
+            <option value="">{ct.allSpheres}</option>
+            {categories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {pickLocalized(cat.name, lang)}
+              </option>
+            ))}
+          </select>
+
+          <select value={cityFilter} onChange={(e) => setCityFilter(e.target.value)} className={selectClass}>
+            <option value="">{ct.allCities}</option>
+            {cityOptions.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+
+          <select value={docFilter} onChange={(e) => setDocFilter(e.target.value)} className={selectClass}>
+            <option value="">{ct.allDocs}</option>
+            {DOC_STATUSES.map((ds) => (
+              <option key={ds} value={ds}>
+                {dict.documentStatuses[ds]}
+              </option>
+            ))}
+          </select>
+
+          <select value={polishFilter} onChange={(e) => setPolishFilter(e.target.value)} className={selectClass}>
+            <option value="">{ct.allPolish}</option>
+            {POLISH_LEVELS.map((pl) => (
+              <option key={pl} value={pl}>
+                {dict.polishLevels[pl]}
+              </option>
+            ))}
+          </select>
+
+          <select value={sanepidFilter} onChange={(e) => setSanepidFilter(e.target.value)} className={selectClass}>
+            <option value="">{ct.allSanepid}</option>
+            {SANEPID_LIST.map((sn) => (
+              <option key={sn} value={sn}>
+                {dict.sanepidStatuses[sn]}
+              </option>
+            ))}
+          </select>
+
+          <select value={driverFilter} onChange={(e) => setDriverFilter(e.target.value)} className={selectClass}>
+            <option value="">{ct.allDrivers}</option>
+            {DRIVER_LIST.map((dr) => (
+              <option key={dr} value={dr}>
+                {dict.driverCategories[dr]}
+              </option>
+            ))}
+            <option value="own_car">{ct.ownCarYes}</option>
+          </select>
+
+          <select value={housingFilter} onChange={(e) => setHousingFilter(e.target.value)} className={selectClass}>
+            <option value="">{ct.allHousing}</option>
+            <option value="yes">{ct.housingNeeded}</option>
+            <option value="no">{ct.housingNotNeeded}</option>
+          </select>
+
+          <select value={vacancyFilter} onChange={(e) => setVacancyFilter(e.target.value)} className={selectClass}>
+            <option value="">{ct.allVacancies}</option>
+            <option value="__general__">{ct.generalBase}</option>
+            {vacancies.map((v) => (
+              <option key={v.id} value={v.id}>
+                {pickLocalized(v.title, lang)}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            onClick={resetAllFilters}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-[#F8F4FF] px-3 py-2 text-xs font-bold text-[#7E22CE] hover:bg-[#F3E8FF]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>{ct.resetFilters}</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs font-semibold text-[#6B4C8A]">
+          <span>
+            {ct.countLabel}:{' '}
+            <strong className="font-mono text-[#2E1065] tabular-nums">{filtered.length}</strong> /{' '}
+            <span className="font-mono tabular-nums">{candidates.length}</span>
+          </span>
+          {viewMode === 'kanban' && <span className="text-[11px] text-[#7E22CE]">{ct.dragHint}</span>}
+        </div>
+      </div>
+
+      {/* Kanban Pipeline View */}
+      {viewMode === 'kanban' ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-5">
+          {CRM_STATUSES.map((colStatus) => {
+            const colItems = filtered.filter((c) => c.status === colStatus);
+            const isOver = dragOverStatus === colStatus;
+
+            return (
+              <div
+                key={colStatus}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDragOverStatus(colStatus);
+                }}
+                onDragLeave={() => setDragOverStatus((prev) => (prev === colStatus ? null : prev))}
+                onDrop={(e) => handleKanbanDrop(colStatus, e)}
+                className={`glass-panel flex min-h-[340px] flex-col rounded-2xl p-3 transition-all ${
+                  isOver ? 'border-[#9333EA] ring-2 ring-[#E9D5FF] bg-white/95' : ''
+                }`}
+              >
+                <div
+                  className={`mb-3 flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-extrabold ${KANBAN_HEADER_STYLES[colStatus]}`}
+                >
+                  <span className="truncate">{dict.candidateStatuses[colStatus]}</span>
+                  <span className="font-mono tabular-nums">{colItems.length}</span>
+                </div>
+
+                <div className="flex-1 space-y-2.5">
+                  {colItems.map((c) => {
+                    const cat = categories.find((item) => item.id === c.categoryId);
+                    const sphere = c.customSphere || (cat ? pickLocalized(cat.name, lang) : '—');
+                    return (
+                      <div
+                        key={c.id}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.setData('text/plain', c.id);
+                          setDraggingId(c.id);
+                        }}
+                        onDragEnd={() => {
+                          setDraggingId(null);
+                          setDragOverStatus(null);
+                        }}
+                        onClick={() => setSelectedId(c.id)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            setSelectedId(c.id);
+                          }
+                        }}
+                        className={`cursor-grab rounded-xl border border-purple-200/80 bg-white/95 p-3 shadow-xs transition-all hover:border-[#C084FC] active:cursor-grabbing ${
+                          draggingId === c.id ? 'opacity-50' : ''
+                        }`}
+                      >
+                        <div className="text-sm font-extrabold text-[#2E1065]">{c.fullName}</div>
+                        <div className="mt-0.5 text-[11px] font-semibold text-[#7E22CE]">
+                          {sphere}
+                        </div>
+                        <div className="mt-1 font-mono text-[11px] text-[#6B4C8A] tabular-nums">
+                          {c.currentCity || '—'} · {c.phone}
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {renderExpiryBadge(c.documentExpiryDate)}
+                          {c.nextCallDate && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-[#F8F4FF] px-2 py-0.5 font-mono text-[10px] font-bold text-[#7E22CE] tabular-nums">
+                              <PhoneCall className="h-3 w-3" />
+                              {formatShortDate(c.nextCallDate, lang)}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Mobile/quick status switcher without drag */}
+                        <div className="mt-2.5 border-t border-purple-100 pt-2" onClick={(e) => e.stopPropagation()}>
+                          <select
+                            aria-label="Status"
+                            value={c.status}
+                            onChange={(e) => {
+                              const next = e.target.value as CandidateStatus;
+                              onUpdateCandidate({ ...c, status: next });
+                              onShowToast(`${c.fullName} → ${dict.candidateStatuses[next]}`);
+                            }}
+                            className="w-full rounded-lg border border-purple-200 bg-[#F8F4FF] px-2 py-1 text-[11px] font-semibold text-[#2E1065]"
+                          >
+                            {CRM_STATUSES.map((s) => (
+                              <option key={s} value={s}>
+                                {dict.candidateStatuses[s]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="glass-panel rounded-2xl p-10 text-center text-sm font-medium text-[#5B3E82]">
+          {ct.emptyState}
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((c) => {
+            const cat = categories.find((item) => item.id === c.categoryId);
+            const sphere = c.customSphere || (cat ? pickLocalized(cat.name, lang) : '—');
+            const telHref = `tel:${sanitizePhoneE164(c.phone)}`;
+            const waHref = buildWhatsAppLink(c.phone);
+            const tgHref = buildTelegramLink(c.telegramUsername, c.phone);
+            const viberHref = buildViberLink(c.phone);
+
+            return (
+              <div
+                key={c.id}
+                onClick={() => setSelectedId(c.id)}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setSelectedId(c.id);
+                  }
+                }}
+                className="glass-panel group cursor-pointer rounded-2xl p-5 transition-all hover:border-[#C084FC] hover:bg-white/90"
+              >
+                <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-extrabold text-[#2E1065] group-hover:text-[#7E22CE]">
+                        {c.fullName}
+                      </h3>
+                      {c.age && (
+                        <span className="font-mono text-xs text-[#6B4C8A] tabular-nums">
+                          {c.age} {ct.ageYears}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-md border px-2.5 py-0.5 text-[11px] font-bold ${
+                          STATUS_STYLES[c.status]
+                        }`}
+                      >
+                        {dict.candidateStatuses[c.status]}
+                      </span>
+                      {renderExpiryBadge(c.documentExpiryDate)}
+                      {c.nextCallDate && (
+                        <span className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-[#F3E8FF] px-2 py-0.5 font-mono text-[11px] font-bold text-[#7E22CE] tabular-nums">
+                          <PhoneCall className="h-3 w-3" />
+                          {formatShortDate(c.nextCallDate, lang)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[#5B3E82]">
+                      <span className="font-semibold text-[#7E22CE]">{sphere}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{c.currentCity || '—'}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{dict.documentStatuses[c.documentStatus]}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>PL: {dict.polishLevels[c.polishLevel]}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>Sanepid: {dict.sanepidStatuses[c.sanepid]}</span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#6B4C8A]">
+                      <span>
+                        {ct.appliedFor}:{' '}
+                        <strong className="font-semibold text-[#2E1065]">
+                          {c.vacancyTitleSnapshot || ct.generalBase}
+                        </strong>
+                      </span>
+                      {c.hasDriverLicense && (
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#7E22CE]">
+                          <Car className="h-3.5 w-3.5" />
+                          {c.driverCategories.join(', ') || dict.form.yes}
+                          {c.hasOwnCar ? ` (${ct.ownCarYes})` : ''}
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1">
+                        <Home className="h-3.5 w-3.5" />
+                        {c.needsHousing ? ct.housingNeeded : ct.housingNotNeeded}
+                      </span>
+                    </div>
+
+                    {c.recruiterNotes && (
+                      <p className="line-clamp-1 rounded-lg bg-[#F8F4FF] px-3 py-1.5 text-xs text-[#5B3E82]">
+                        <strong className="text-[#7E22CE]">Note:</strong> {c.recruiterNotes}
+                      </p>
+                    )}
+                  </div>
+
+                  <div
+                    className="flex flex-col items-start gap-2.5 lg:items-end shrink-0"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <span className="font-mono text-xs text-[#6B4C8A] tabular-nums">
+                      {c.phone} · {formatShortDate(c.createdAt, lang)}
+                    </span>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <a
+                        href={telHref}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#4C1D95] px-2.5 py-1 text-xs font-bold text-white transition-opacity hover:opacity-90 whitespace-nowrap"
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        <span>{ct.call}</span>
+                      </a>
+                      {waHref && (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#166534] px-2.5 py-1 text-xs font-bold text-white transition-opacity hover:opacity-90 whitespace-nowrap"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span>WhatsApp</span>
+                        </a>
+                      )}
+                      {tgHref && (
+                        <a
+                          href={tgHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#7E22CE] px-2.5 py-1 text-xs font-bold text-white transition-opacity hover:opacity-90 whitespace-nowrap"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          <span>Telegram</span>
+                        </a>
+                      )}
+                      {viberHref && (
+                        <a
+                          href={viberHref}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#9333EA] px-2.5 py-1 text-xs font-bold text-white transition-opacity hover:opacity-90 whitespace-nowrap"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span>Viber</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Candidate Detail & CRM Editor Drawer */}
+      <AnimatePresence>
+        {selectedCandidate && (
+          <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setSelectedId(null)}
+              className="fixed inset-0 bg-[#2E1065]/40 backdrop-blur-sm"
+            />
+
+            <motion.div
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              className="glass-panel-strong relative z-10 flex h-full w-full max-w-xl flex-col overflow-hidden bg-white/95 sm:rounded-l-3xl"
+            >
+              {/* Drawer Header */}
+              <div className="flex items-start justify-between gap-4 border-b border-purple-200/80 px-6 py-5">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-xl font-extrabold text-[#2E1065]">
+                      {selectedCandidate.fullName}
+                    </h2>
+                    {selectedCandidate.age && (
+                      <span className="font-mono text-sm text-[#6B4C8A] tabular-nums">
+                        ({selectedCandidate.age} {ct.ageYears})
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-1 font-mono text-xs text-[#6B4C8A] tabular-nums">
+                    {selectedCandidate.phone}
+                    {selectedCandidate.telegramUsername
+                      ? ` · ${selectedCandidate.telegramUsername}`
+                      : ''}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(null)}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-white text-[#5B3E82] hover:bg-[#F3E8FF]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Drawer Body */}
+              <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+                {/* Quick Contact Panel */}
+                <div>
+                  <span className="mb-2 block text-xs font-bold text-[#6B4C8A]">
+                    {ct.quickContact}
+                  </span>
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                    <a
+                      href={`tel:${sanitizePhoneE164(selectedCandidate.phone)}`}
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#4C1D95] px-3 py-2 text-xs font-bold text-white hover:opacity-90"
+                    >
+                      <Phone className="h-3.5 w-3.5" />
+                      {ct.call}
+                    </a>
+                    <a
+                      href={buildWhatsAppLink(selectedCandidate.phone)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#166534] px-3 py-2 text-xs font-bold text-white hover:opacity-90"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      WhatsApp
+                    </a>
+                    <a
+                      href={buildTelegramLink(
+                        selectedCandidate.telegramUsername,
+                        selectedCandidate.phone
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#7E22CE] px-3 py-2 text-xs font-bold text-white hover:opacity-90"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      Telegram
+                    </a>
+                    <a
+                      href={buildViberLink(selectedCandidate.phone)}
+                      className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl bg-[#9333EA] px-3 py-2 text-xs font-bold text-white hover:opacity-90"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      Viber
+                    </a>
+                  </div>
+                </div>
+
+                {/* CRM Status Selector */}
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                    Status CRM
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CRM_STATUSES.map((st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setDraftStatus(st)}
+                        className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
+                          draftStatus === st
+                            ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-sm'
+                            : 'border-purple-200 bg-white text-[#5B3E82] hover:bg-[#F3E8FF]'
+                        }`}
+                      >
+                        {dict.candidateStatuses[st]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Next Call Scheduling */}
+                <div className="rounded-2xl border border-purple-200/90 bg-[#F8F4FF] p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#2E1065]">
+                    <PhoneCall className="h-4 w-4 text-[#9333EA]" />
+                    <span>{ct.nextCallSection}</span>
+                  </div>
+                  <div className="mt-2.5 flex items-center gap-2">
+                    <input
+                      type="date"
+                      aria-label={ct.nextCallDate}
+                      value={draftNextCallDate}
+                      onChange={(e) => setDraftNextCallDate(e.target.value)}
+                      className="flex-1 rounded-xl border border-purple-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                    />
+                    {draftNextCallDate && (
+                      <button
+                        type="button"
+                        onClick={() => setDraftNextCallDate('')}
+                        className="rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-semibold text-[#6B4C8A] hover:bg-[#F3E8FF]"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Document Expiry Reminder Editor */}
+                <div className="space-y-3 rounded-2xl border border-purple-200/90 bg-[#F8F4FF] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#2E1065]">
+                      {ct.docExpirySection}
+                    </span>
+                    {renderExpiryBadge(draftExpiryDate)}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#5B3E82]">
+                        {ct.docExpiryType}
+                      </label>
+                      <select
+                        value={draftExpiryType}
+                        onChange={(e) => setDraftExpiryType(e.target.value as DocumentExpiryType)}
+                        className="w-full rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                      >
+                        {DOC_EXPIRY_TYPES.map((dt) => (
+                          <option key={dt} value={dt}>
+                            {dict.documentExpiryTypes[dt]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-xs font-semibold text-[#5B3E82]">
+                        {ct.docExpiryDate}
+                      </label>
+                      <input
+                        type="date"
+                        value={draftExpiryDate}
+                        onChange={(e) => setDraftExpiryDate(e.target.value)}
+                        className="w-full rounded-xl border border-purple-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Contact History Timeline */}
+                <div className="space-y-3 rounded-2xl border border-purple-200/90 bg-white p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#2E1065]">
+                    <History className="h-4 w-4 text-[#9333EA]" />
+                    <span>{ct.contactHistoryTitle}</span>
+                  </div>
+
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <select
+                      value={newLogChannel}
+                      onChange={(e) => setNewLogChannel(e.target.value as ContactLogChannel)}
+                      className="rounded-xl border border-purple-200 bg-[#F8F4FF] px-3 py-2 text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                    >
+                      {CONTACT_CHANNELS.map((ch) => (
+                        <option key={ch} value={ch}>
+                          {dict.contactChannels[ch]}
+                        </option>
+                      ))}
+                    </select>
+
+                    <input
+                      type="text"
+                      maxLength={500}
+                      value={newLogText}
+                      onChange={(e) => setNewLogText(e.target.value)}
+                      placeholder={ct.addLogPlaceholder}
+                      className="flex-1 rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:outline-none"
+                    />
+
+                    <button
+                      type="button"
+                      onClick={handleAddContactLog}
+                      className="inline-flex min-h-[36px] shrink-0 items-center justify-center gap-1 rounded-xl bg-[#9333EA] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#7E22CE]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>{ct.addLogButton}</span>
+                    </button>
+                  </div>
+
+                  {draftContactLogs.length === 0 ? (
+                    <p className="text-xs text-[#8E73B0]">{ct.contactHistoryEmpty}</p>
+                  ) : (
+                    <div className="max-h-48 space-y-2 overflow-y-auto pt-1">
+                      {draftContactLogs.map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="rounded-xl border border-purple-100 bg-[#F8F4FF]/80 px-3 py-2 text-xs"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-[11px] font-bold text-[#7E22CE]">
+                            <span>{dict.contactChannels[entry.channel]}</span>
+                            <span className="font-mono text-[#8E73B0] tabular-nums">
+                              {formatShortDate(entry.date, lang)}
+                            </span>
+                          </div>
+                          <p className="mt-1 leading-relaxed text-[#2E1065]">{entry.text}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Recruiter Private Notes */}
+                <div>
+                  <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                    {ct.recruiterNotes}
+                  </label>
+                  <textarea
+                    rows={3}
+                    maxLength={3000}
+                    value={draftNotes}
+                    onChange={(e) => setDraftNotes(e.target.value)}
+                    placeholder={ct.recruiterNotesPlaceholder}
+                    className="w-full rounded-xl border border-purple-200 bg-white px-3.5 py-2.5 text-sm text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
+                  />
+                </div>
+
+                {/* Full Candidate Dossier */}
+                <div className="space-y-3 border-t border-purple-200/80 pt-4 text-sm">
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <span className="text-[#6B4C8A]">{ct.appliedFor}</span>
+                      <p className="mt-0.5 font-bold text-[#2E1065]">
+                        {selectedCandidate.vacancyTitleSnapshot || ct.generalBase}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[#6B4C8A]">{dict.form.currentCity}</span>
+                      <p className="mt-0.5 font-bold text-[#2E1065]">
+                        {selectedCandidate.currentCity || '—'}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[#6B4C8A]">{dict.form.documentStatus}</span>
+                      <p className="mt-0.5 font-bold text-[#2E1065]">
+                        {dict.documentStatuses[selectedCandidate.documentStatus]}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[#6B4C8A]">{dict.form.polishLevel}</span>
+                      <p className="mt-0.5 font-bold text-[#2E1065]">
+                        {dict.polishLevels[selectedCandidate.polishLevel]}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[#6B4C8A]">{dict.form.sanepid}</span>
+                      <p className="mt-0.5 font-bold text-[#2E1065]">
+                        {dict.sanepidStatuses[selectedCandidate.sanepid]}
+                      </p>
+                    </div>
+                    <div>
+                      <span className="text-[#6B4C8A]">{dict.form.needsHousing}</span>
+                      <p className="mt-0.5 font-bold text-[#2E1065]">
+                        {selectedCandidate.needsHousing ? dict.form.yes : dict.form.no}
+                      </p>
+                    </div>
+                    <div className="col-span-2">
+                      <span className="text-[#6B4C8A]">{dict.form.hasDriverLicense}</span>
+                      <p className="mt-0.5 font-bold text-[#2E1065]">
+                        {selectedCandidate.hasDriverLicense
+                          ? `${selectedCandidate.driverCategories.join(', ') || dict.form.yes}${
+                              selectedCandidate.hasOwnCar ? ` · ${ct.ownCarYes}` : ''
+                            }`
+                          : dict.form.no}
+                      </p>
+                    </div>
+                  </div>
+
+                  {selectedCandidate.experience && (
+                    <div className="rounded-xl bg-[#F8F4FF] p-3.5 text-xs">
+                      <span className="font-bold text-[#6B4C8A]">{ct.experienceLabel}</span>
+                      <p className="mt-1 leading-relaxed text-[#2E1065]">
+                        {selectedCandidate.experience}
+                      </p>
+                    </div>
+                  )}
+
+                  {selectedCandidate.comment && (
+                    <div className="rounded-xl bg-[#F8F4FF] p-3.5 text-xs">
+                      <span className="font-bold text-[#6B4C8A]">{ct.commentLabel}</span>
+                      <p className="mt-1 leading-relaxed text-[#2E1065]">
+                        {selectedCandidate.comment}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Drawer Footer */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-purple-200/80 bg-white/80 px-6 py-4">
+                {confirmDelete ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onDeleteCandidate(selectedCandidate.id);
+                        setSelectedId(null);
+                      }}
+                      className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white"
+                    >
+                      {ct.deleteCandidate}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(false)}
+                      className="rounded-xl border border-purple-200 px-3 py-2 text-xs font-semibold text-[#5B3E82]"
+                    >
+                      {dict.admin.vacanciesTab.cancel}
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>{ct.deleteCandidate}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={handleSaveSelected}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-sm font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+                >
+                  <Save className="h-4 w-4" />
+                  <span>{ct.saveChanges}</span>
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

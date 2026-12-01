@@ -1,0 +1,199 @@
+import React, { useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { ArrowUpRight, Check, MapPin, Share2 } from 'lucide-react';
+import { pickLocalized, translations } from '../i18n/translations';
+import { Category, City, Language, Vacancy, VacancyTag } from '../types';
+import { buildShareableVacancyText } from '../utils/postGenerator';
+
+interface FloatingVacancyCardProps {
+  vacancy: Vacancy;
+  city?: City;
+  category?: Category;
+  lang: Language;
+  index: number;
+  onOpenDetail: (vacancy: Vacancy) => void;
+  onApply: (vacancy: Vacancy) => void;
+  onShareCopied: () => void;
+}
+
+const TAG_STYLES: Record<VacancyTag, string> = {
+  urgent: 'bg-fuchsia-100/90 text-fuchsia-900 border-fuchsia-300/80',
+  housing: 'bg-purple-100/90 text-purple-900 border-purple-300/75',
+  noExperience: 'bg-violet-100/90 text-violet-900 border-violet-300/75',
+  forCouples: 'bg-pink-100/85 text-pink-900 border-pink-300/75',
+};
+
+export function FloatingVacancyCard({
+  vacancy,
+  city,
+  category,
+  lang,
+  index,
+  onOpenDetail,
+  onApply,
+  onShareCopied,
+}: FloatingVacancyCardProps) {
+  const dict = translations[lang];
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [tilt, setTilt] = useState({ rotateX: 0, rotateY: 0, scale: 1 });
+  const [copied, setCopied] = useState(false);
+
+  const title = pickLocalized(vacancy.title, lang);
+  const cityName = city ? pickLocalized(city.name, lang) : '';
+  const categoryName = category ? pickLocalized(category.name, lang) : '';
+  const salary = pickLocalized(vacancy.salary, lang);
+  const shortDesc = pickLocalized(vacancy.shortDescription, lang);
+
+  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = cardRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x = (e.clientX - rect.left) / rect.width - 0.5;
+    const y = (e.clientY - rect.top) / rect.height - 0.5;
+    setTilt({
+      rotateX: Number((-y * 7).toFixed(2)),
+      rotateY: Number((x * 7).toFixed(2)),
+      scale: 1.015,
+    });
+  };
+
+  const handleMouseLeave = () => {
+    setTilt({ rotateX: 0, rotateY: 0, scale: 1 });
+  };
+
+  const handleShareClick = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const text = buildShareableVacancyText(vacancy, city, category, lang);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const textarea = document.createElement('textarea');
+      textarea.value = text;
+      textarea.style.position = 'fixed';
+      textarea.style.opacity = '0';
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textarea);
+    }
+    setCopied(true);
+    onShareCopied();
+    window.setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleApplyClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onApply(vacancy);
+  };
+
+  return (
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 18 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.96 }}
+      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+      className="vacancy-levitate h-full"
+      style={{
+        animationDelay: `${(index % 4) * -1.4}s`,
+        perspective: '1100px',
+      }}
+    >
+      <div
+        ref={cardRef}
+        role="button"
+        tabIndex={0}
+        onClick={() => onOpenDetail(vacancy)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpenDetail(vacancy);
+          }
+        }}
+        onMouseMove={handleMouseMove}
+        onMouseLeave={handleMouseLeave}
+        style={{
+          transform: `rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg) scale3d(${tilt.scale}, ${tilt.scale}, 1)`,
+          transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
+        }}
+        className="glass-panel vacancy-card-surface group flex h-full cursor-pointer flex-col justify-between rounded-2xl p-6 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9333EA]"
+      >
+        <div>
+          {/* Clean unboxed top location & category metadata */}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-bold text-[#4A2B73]">
+            <span className="inline-flex items-center gap-1 text-[#7E22CE]">
+              <MapPin className="h-3.5 w-3.5 shrink-0" />
+              {cityName}
+            </span>
+            {categoryName && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{categoryName}</span>
+              </>
+            )}
+          </div>
+
+          {/* Vacancy Title — crisp Manrope for effortless scanning */}
+          <h3 className="mt-2.5 font-sans text-[18px] leading-snug font-extrabold tracking-tight text-[#2E1065] transition-colors group-hover:text-[#7E22CE]">
+            {title}
+          </h3>
+
+          {/* Salary highlight */}
+          <div className="mt-2.5 font-mono text-base font-bold text-[#7E22CE] tabular-nums">
+            {salary}
+          </div>
+
+          {/* Condition tags */}
+          {vacancy.tags.length > 0 && (
+            <div className="mt-3.5 flex flex-wrap gap-1.5">
+              {vacancy.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-bold whitespace-nowrap ${TAG_STYLES[tag]}`}
+                >
+                  {dict.tags[tag]}
+                </span>
+              ))}
+            </div>
+          )}
+
+          {/* Short Description — crisp high-contrast ink */}
+          <p className="mt-4 line-clamp-3 font-sans text-[14.5px] leading-relaxed font-medium text-[#3B1F60]">
+            {shortDesc}
+          </p>
+        </div>
+
+        {/* Footer actions */}
+        <div className="mt-6 flex items-center gap-2.5 border-t border-purple-200/70 pt-4">
+          <button
+            type="button"
+            onClick={handleApplyClick}
+            className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-purple-500/25 transition-all duration-150 hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-md hover:shadow-purple-500/35 active:scale-[0.98] whitespace-nowrap"
+          >
+            <span>{dict.vacancy.apply}</span>
+            <ArrowUpRight className="h-4 w-4 shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleShareClick}
+            title={dict.vacancy.share}
+            aria-label={dict.vacancy.share}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-purple-200/90 bg-white/80 px-3.5 py-2 text-xs font-semibold text-[#5B3E82] transition-colors duration-150 hover:border-[#C084FC] hover:bg-[#F3E8FF] hover:text-[#2E1065] whitespace-nowrap shrink-0"
+          >
+            {copied ? (
+              <>
+                <Check className="h-4 w-4 text-[#9333EA]" />
+                <span className="hidden sm:inline">{dict.vacancy.copied.split(' ')[0]}</span>
+              </>
+            ) : (
+              <>
+                <Share2 className="h-4 w-4" />
+                <span className="hidden sm:inline">{dict.vacancy.share}</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </motion.div>
+  );
+}

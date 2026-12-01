@@ -1,0 +1,346 @@
+import {
+  AlertTriangle,
+  ArrowRight,
+  Briefcase,
+  CalendarClock,
+  PhoneCall,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { pickLocalized, translations } from '../../i18n/translations';
+import { Candidate, CandidateStatus, Category, Language, Vacancy } from '../../types';
+import { formatShortDate, getExpiryInfo, isIsoToday } from '../../utils/dateUtils';
+
+interface DashboardTabProps {
+  lang: Language;
+  vacancies: Vacancy[];
+  candidates: Candidate[];
+  categories: Category[];
+  onOpenCandidate: (candidateId: string) => void;
+  onGoToCandidates: () => void;
+}
+
+const STATUS_ORDER: CandidateStatus[] = ['new', 'in_progress', 'reserve', 'employed', 'rejected'];
+
+const STATUS_BAR_STYLES: Record<CandidateStatus, string> = {
+  new: 'bg-[#9333EA]',
+  in_progress: 'bg-[#C084FC]',
+  reserve: 'bg-amber-500',
+  employed: 'bg-emerald-600',
+  rejected: 'bg-rose-500',
+};
+
+const STATUS_CHIP_STYLES: Record<CandidateStatus, string> = {
+  new: 'bg-purple-100 text-purple-900 border-purple-300',
+  in_progress: 'bg-fuchsia-100 text-fuchsia-900 border-fuchsia-300',
+  reserve: 'bg-amber-100 text-amber-900 border-amber-300',
+  employed: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+  rejected: 'bg-rose-100 text-rose-900 border-rose-300',
+};
+
+export function DashboardTab({
+  lang,
+  vacancies,
+  candidates,
+  categories,
+  onOpenCandidate,
+  onGoToCandidates,
+}: DashboardTabProps) {
+  const dict = translations[lang];
+  const d = dict.admin.dashboard;
+
+  const activeVacanciesCount = vacancies.filter((v) => v.status === 'active').length;
+  const totalCandidatesCount = candidates.length;
+  const newTodayCount = candidates.filter((c) => isIsoToday(c.createdAt)).length;
+
+  const expiringCandidates = candidates
+    .map((c) => ({ candidate: c, expiry: getExpiryInfo(c.documentExpiryDate) }))
+    .filter((item) => item.expiry.needsAttention)
+    .sort((a, b) => (a.expiry.daysRemaining ?? 9999) - (b.expiry.daysRemaining ?? 9999));
+
+  const upcomingCalls = candidates
+    .filter((c) => Boolean(c.nextCallDate) && c.status !== 'rejected')
+    .map((c) => ({ candidate: c, callInfo: getExpiryInfo(c.nextCallDate) }))
+    .sort((a, b) => (a.callInfo.daysRemaining ?? 9999) - (b.callInfo.daysRemaining ?? 9999))
+    .slice(0, 6);
+
+  const statusCounts = STATUS_ORDER.map((status) => {
+    const count = candidates.filter((c) => c.status === status).length;
+    const pct = totalCandidatesCount > 0 ? Math.round((count / totalCandidatesCount) * 100) : 0;
+    return { status, count, pct };
+  });
+
+  const recentCandidates = [...candidates]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 5);
+
+  const formatDaysBadge = (days: number) => {
+    if (days < 0) return d.expiredDays.replace('{n}', String(Math.abs(days)));
+    if (days === 0) return d.expiresToday;
+    return d.daysLeft.replace('{n}', String(days));
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* KPI Stat Strip */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="glass-panel rounded-2xl p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#6B4C8A]">{d.activeVacancies}</span>
+            <Briefcase className="h-4 w-4 text-[#9333EA]" />
+          </div>
+          <div className="mt-3 font-mono text-3xl font-extrabold text-[#2E1065] tabular-nums">
+            {activeVacanciesCount}
+          </div>
+        </div>
+
+        <div className="glass-panel rounded-2xl p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#6B4C8A]">{d.totalCandidates}</span>
+            <Users className="h-4 w-4 text-[#9333EA]" />
+          </div>
+          <div className="mt-3 font-mono text-3xl font-extrabold text-[#2E1065] tabular-nums">
+            {totalCandidatesCount}
+          </div>
+        </div>
+
+        <div className="glass-panel rounded-2xl p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#6B4C8A]">{d.newToday}</span>
+            <UserPlus className="h-4 w-4 text-[#A855F7]" />
+          </div>
+          <div className="mt-3 font-mono text-3xl font-extrabold text-[#9333EA] tabular-nums">
+            {newTodayCount}
+          </div>
+        </div>
+
+        <div className="glass-panel rounded-2xl p-5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-[#6B4C8A]">{d.expiringDocs}</span>
+            <CalendarClock
+              className={`h-4 w-4 ${expiringCandidates.length > 0 ? 'text-rose-600' : 'text-[#9333EA]'}`}
+            />
+          </div>
+          <div
+            className={`mt-3 font-mono text-3xl font-extrabold tabular-nums ${
+              expiringCandidates.length > 0 ? 'text-rose-700' : 'text-[#2E1065]'
+            }`}
+          >
+            {expiringCandidates.length}
+          </div>
+        </div>
+      </div>
+
+      {/* Prominent Document Expiry Reminder Widget */}
+      <section className="glass-panel-strong rounded-3xl p-6">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-purple-200/80 pb-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-extrabold text-[#2E1065]">{d.reminderTitle}</h2>
+              <p className="mt-0.5 text-xs text-[#6B4C8A]">{d.reminderSubtitle}</p>
+            </div>
+          </div>
+          <span className="rounded-lg border border-purple-200 bg-white/80 px-3 py-1 font-mono text-xs font-bold text-[#7E22CE] tabular-nums">
+            {expiringCandidates.length}
+          </span>
+        </div>
+
+        {expiringCandidates.length === 0 ? (
+          <p className="py-6 text-sm text-[#5B3E82]">{d.reminderEmpty}</p>
+        ) : (
+          <div className="mt-4 divide-y divide-purple-200/60">
+            {expiringCandidates.map(({ candidate, expiry }) => {
+              const isCritical = expiry.severity === 'critical' || expiry.severity === 'expired';
+              const days = expiry.daysRemaining ?? 0;
+
+              return (
+                <div
+                  key={candidate.id}
+                  className="flex flex-col justify-between gap-3 py-3.5 sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-[#2E1065]">{candidate.fullName}</span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                          STATUS_CHIP_STYLES[candidate.status]
+                        }`}
+                      >
+                        {dict.candidateStatuses[candidate.status]}
+                      </span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                          isCritical
+                            ? 'border-rose-300 bg-rose-100 text-rose-800'
+                            : 'border-amber-300 bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        {formatDaysBadge(days)}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#6B4C8A]">
+                      <span>{dict.documentExpiryTypes[candidate.documentExpiryType]}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="font-mono tabular-nums">
+                        {formatShortDate(candidate.documentExpiryDate, lang)}
+                      </span>
+                      {candidate.currentCity && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{candidate.currentCity}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onOpenCandidate(candidate.id)}
+                    className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-purple-200 bg-white px-3.5 py-1.5 text-xs font-bold text-[#7E22CE] transition-colors hover:border-[#9333EA] hover:bg-[#F3E8FF] whitespace-nowrap"
+                  >
+                    <span>{d.openCard}</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Scheduled Follow-up Calls Widget */}
+      <section className="glass-panel rounded-3xl p-6">
+        <div className="flex items-center justify-between gap-3 border-b border-purple-200/75 pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <PhoneCall className="h-5 w-5 text-[#9333EA]" />
+            <h3 className="text-base font-extrabold text-[#2E1065]">{d.upcomingCallsTitle}</h3>
+          </div>
+          <span className="font-mono text-xs font-bold text-[#7E22CE] tabular-nums">
+            {upcomingCalls.length}
+          </span>
+        </div>
+
+        {upcomingCalls.length === 0 ? (
+          <p className="pt-4 text-xs text-[#5B3E82]">{d.upcomingCallsEmpty}</p>
+        ) : (
+          <div className="mt-3 divide-y divide-purple-200/60">
+            {upcomingCalls.map(({ candidate, callInfo }) => {
+              const days = callInfo.daysRemaining ?? 0;
+              const isDueOrOverdue = days <= 0;
+              return (
+                <div
+                  key={candidate.id}
+                  className="flex flex-col justify-between gap-2 py-3 sm:flex-row sm:items-center"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-bold text-[#2E1065]">{candidate.fullName}</span>
+                      <span className="font-mono text-xs text-[#6B4C8A] tabular-nums">
+                        {candidate.phone}
+                      </span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                          isDueOrOverdue
+                            ? 'border-rose-300 bg-rose-100 text-rose-800'
+                            : 'border-purple-200 bg-[#F3E8FF] text-[#7E22CE]'
+                        }`}
+                      >
+                        {formatShortDate(candidate.nextCallDate, lang)}
+                      </span>
+                    </div>
+                    {candidate.recruiterNotes && (
+                      <p className="mt-1 truncate text-xs text-[#5B3E82]">
+                        {candidate.recruiterNotes}
+                      </p>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenCandidate(candidate.id)}
+                    className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-[#9333EA] hover:text-[#7E22CE]"
+                  >
+                    <span>{d.openCard}</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Bottom 2-column split: Status distribution + Recent applications */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <section className="glass-panel rounded-3xl p-6">
+          <h3 className="text-base font-extrabold text-[#2E1065]">{d.statusBreakdown}</h3>
+          <div className="mt-5 space-y-4">
+            {statusCounts.map(({ status, count, pct }) => (
+              <div key={status}>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">
+                  <span className="text-[#2E1065]">{dict.candidateStatuses[status]}</span>
+                  <span className="font-mono text-[#6B4C8A] tabular-nums">
+                    {count} ({pct}%)
+                  </span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-purple-100">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${STATUS_BAR_STYLES[status]}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="glass-panel rounded-3xl p-6">
+          <div className="flex items-center justify-between">
+            <h3 className="text-base font-extrabold text-[#2E1065]">{d.recentCandidates}</h3>
+            <button
+              type="button"
+              onClick={onGoToCandidates}
+              className="text-xs font-bold text-[#9333EA] hover:text-[#7E22CE]"
+            >
+              {dict.admin.tabs.candidates} →
+            </button>
+          </div>
+
+          <div className="mt-4 divide-y divide-purple-200/60">
+            {recentCandidates.map((c) => {
+              const cat = categories.find((item) => item.id === c.categoryId);
+              const sphere = c.customSphere || (cat ? pickLocalized(cat.name, lang) : '—');
+              return (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => onOpenCandidate(c.id)}
+                  className="-mx-2 flex w-full items-center justify-between gap-3 rounded-lg px-2 py-3 text-left transition-colors hover:bg-[#F3E8FF]/50"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold text-[#2E1065]">{c.fullName}</div>
+                    <div className="mt-0.5 truncate text-xs text-[#6B4C8A]">
+                      {sphere} · {c.currentCity || '—'} ·{' '}
+                      <span className="font-mono tabular-nums">
+                        {formatShortDate(c.createdAt, lang)}
+                      </span>
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                      STATUS_CHIP_STYLES[c.status]
+                    }`}
+                  >
+                    {dict.candidateStatuses[c.status]}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

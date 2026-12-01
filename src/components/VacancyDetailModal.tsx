@@ -1,0 +1,249 @@
+import { useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  ArrowUpRight,
+  Briefcase,
+  Check,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Send,
+  Share2,
+  X,
+} from 'lucide-react';
+import { pickLocalized, translations } from '../i18n/translations';
+import { AgencyContacts, Category, City, Language, Vacancy, VacancyTag } from '../types';
+import { buildShareableVacancyText } from '../utils/postGenerator';
+import {
+  buildTelegramLink,
+  buildViberLink,
+  buildWhatsAppLink,
+  sanitizePhoneE164,
+} from '../services/telegramService';
+
+interface VacancyDetailModalProps {
+  vacancy: Vacancy | null;
+  city?: City;
+  category?: Category;
+  contacts: AgencyContacts;
+  lang: Language;
+  onClose: () => void;
+  onApply: (vacancy: Vacancy) => void;
+  onShareCopied: () => void;
+}
+
+const TAG_STYLES: Record<VacancyTag, string> = {
+  urgent: 'bg-fuchsia-100 text-fuchsia-900 border-fuchsia-300/80',
+  housing: 'bg-purple-100 text-purple-900 border-purple-300/80',
+  noExperience: 'bg-violet-100 text-violet-900 border-violet-300/80',
+  forCouples: 'bg-pink-100 text-pink-900 border-pink-300/80',
+};
+
+export function VacancyDetailModal({
+  vacancy,
+  city,
+  category,
+  contacts,
+  lang,
+  onClose,
+  onApply,
+  onShareCopied,
+}: VacancyDetailModalProps) {
+  const dict = translations[lang];
+  const [copied, setCopied] = useState(false);
+
+  const telHref = contacts.phone ? `tel:${sanitizePhoneE164(contacts.phone)}` : '';
+  const tgHref = buildTelegramLink(contacts.telegram, contacts.phone);
+  const waHref = buildWhatsAppLink(contacts.whatsapp || contacts.phone);
+  const viberHref = buildViberLink(contacts.viber || contacts.phone);
+
+  const handleShare = async () => {
+    if (!vacancy) return;
+    const text = buildShareableVacancyText(vacancy, city, category, lang);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const el = document.createElement('textarea');
+      el.value = text;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+    }
+    setCopied(true);
+    onShareCopied();
+    window.setTimeout(() => setCopied(false), 2000);
+  };
+
+  return (
+    <AnimatePresence>
+      {vacancy && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-6"
+          role="dialog"
+          aria-modal="true"
+        >
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-[#2E1065]/40 backdrop-blur-sm"
+          />
+
+          <motion.div
+            initial={{ opacity: 0, y: 24, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 18, scale: 0.97 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="glass-panel-strong relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl"
+          >
+            {/* Header */}
+            <div className="flex items-start justify-between gap-4 border-b border-purple-200/80 px-6 py-5 sm:px-8">
+              <div>
+                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-[#6B4C8A]">
+                  {city && (
+                    <span className="inline-flex items-center gap-1 text-[#7E22CE]">
+                      <MapPin className="h-3.5 w-3.5" />
+                      {pickLocalized(city.name, lang)}
+                    </span>
+                  )}
+                  {category && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-1">
+                        <Briefcase className="h-3.5 w-3.5" />
+                        {pickLocalized(category.name, lang)}
+                      </span>
+                    </>
+                  )}
+                </div>
+                <h2 className="mt-2 font-sans text-xl leading-snug font-extrabold tracking-tight text-[#2E1065] sm:text-2xl">
+                  {pickLocalized(vacancy.title, lang)}
+                </h2>
+                <div className="mt-2 font-mono text-lg font-bold text-[#7E22CE] tabular-nums">
+                  {pickLocalized(vacancy.salary, lang)}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={dict.vacancy.close}
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-white/80 text-[#5B3E82] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Scrollable Body */}
+            <div className="space-y-6 overflow-y-auto px-6 py-6 sm:px-8">
+              {vacancy.tags.length > 0 && (
+                <div>
+                  <p className="mb-2 text-xs font-bold text-[#4A2B73]">
+                    {dict.vacancy.conditionsTitle}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {vacancy.tags.map((tag) => (
+                      <span
+                        key={tag}
+                        className={`inline-flex items-center rounded-lg border px-3 py-1.5 text-xs font-bold ${TAG_STYLES[tag]}`}
+                      >
+                        {dict.tags[tag]}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <h3 className="font-sans text-sm font-extrabold text-[#2E1065]">
+                  {dict.vacancy.fullDescription}
+                </h3>
+                <div className="mt-3 space-y-2 whitespace-pre-line font-sans text-[15px] leading-relaxed font-medium text-[#3B1F60]">
+                  {pickLocalized(vacancy.fullDescription, lang) ||
+                    pickLocalized(vacancy.shortDescription, lang)}
+                </div>
+              </div>
+
+              {/* Direct Recruiter Contact Strip */}
+              <div className="rounded-2xl border border-purple-200/80 bg-[#F8F4FF] p-4">
+                <p className="text-xs font-bold text-[#2E1065]">
+                  {dict.vacancy.directContactTitle}
+                </p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {telHref && (
+                    <a
+                      href={telHref}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#4C1D95] px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
+                    >
+                      <Phone className="h-3.5 w-3.5" />
+                      <span className="font-mono tabular-nums">{contacts.phone}</span>
+                    </a>
+                  )}
+                  {tgHref && (
+                    <a
+                      href={tgHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#7E22CE] px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
+                    >
+                      <Send className="h-3.5 w-3.5" />
+                      <span>Telegram</span>
+                    </a>
+                  )}
+                  {waHref && (
+                    <a
+                      href={waHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#166534] px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>WhatsApp</span>
+                    </a>
+                  )}
+                  {viberHref && (
+                    <a
+                      href={viberHref}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#9333EA] px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>Viber</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="flex flex-col-reverse gap-3 border-t border-purple-200/80 bg-white/60 px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+              <button
+                type="button"
+                onClick={handleShare}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-purple-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#5B3E82] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF] hover:text-[#2E1065] whitespace-nowrap"
+              >
+                {copied ? <Check className="h-4 w-4 text-[#9333EA]" /> : <Share2 className="h-4 w-4" />}
+                <span>{copied ? dict.vacancy.copied : dict.vacancy.share}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  const chosen = vacancy;
+                  onClose();
+                  onApply(chosen);
+                }}
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+              >
+                <span>{dict.vacancy.apply}</span>
+                <ArrowUpRight className="h-4 w-4" />
+              </button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+}

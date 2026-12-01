@@ -1,0 +1,169 @@
+import { pickLocalized, translations } from '../i18n/translations';
+import { Candidate, Category, Language, TelegramSettings } from '../types';
+
+export function sanitizePhoneDigits(phone: string): string {
+  return phone.replace(/[^\d]/g, '');
+}
+
+export function sanitizePhoneE164(phone: string): string {
+  const digits = sanitizePhoneDigits(phone);
+  if (!digits) return '';
+  return `+${digits}`;
+}
+
+export function buildWhatsAppLink(phone: string): string {
+  const digits = sanitizePhoneDigits(phone);
+  return digits ? `https://wa.me/${digits}` : '';
+}
+
+export function buildViberLink(phone: string): string {
+  const digits = sanitizePhoneDigits(phone);
+  return digits ? `viber://chat?number=%2B${digits}` : '';
+}
+
+export function buildTelegramLink(username: string, phone: string): string {
+  const cleanedUser = username.trim().replace(/^@+/, '').replace(/^https?:\/\/t\.me\//i, '');
+  if (cleanedUser) {
+    return `https://t.me/${encodeURIComponent(cleanedUser)}`;
+  }
+  const digits = sanitizePhoneDigits(phone);
+  return digits ? `https://t.me/+${digits}` : '';
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+export function formatCandidateTelegramMessage(
+  candidate: Candidate,
+  category: Category | undefined,
+  lang: Language = 'ru'
+): string {
+  const dict = translations[lang];
+  const vacancyLabel = candidate.vacancyTitleSnapshot || dict.admin.candidatesTab.generalBase;
+  const sphereLabel = candidate.customSphere
+    ? candidate.customSphere
+    : category
+      ? pickLocalized(category.name, lang)
+      : '—';
+
+  const waUrl = buildWhatsAppLink(candidate.phone);
+  const viberUrl = buildViberLink(candidate.phone);
+  const tgUrl = buildTelegramLink(candidate.telegramUsername, candidate.phone);
+
+  const activeMessengers = [
+    candidate.messengers.telegram ? 'Telegram' : '',
+    candidate.messengers.whatsapp ? 'WhatsApp' : '',
+    candidate.messengers.viber ? 'Viber' : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+
+  const driverLine = candidate.hasDriverLicense
+    ? `${dict.form.yes} (${candidate.driverCategories.join(', ') || '—'})${candidate.hasOwnCar ? ` · 🚗 ${dict.admin.candidatesTab.ownCarYes}` : ''}`
+    : dict.form.no;
+
+  const lines = [
+    `💜 <b>Новая заявка Poland Work</b>`,
+    `📌 <b>Вакансия:</b> ${escapeHtml(vacancyLabel)}`,
+    ``,
+    `👤 <b>Кандидат:</b> ${escapeHtml(candidate.fullName)}`,
+    candidate.age ? `🎂 <b>Возраст:</b> ${candidate.age}` : '',
+    `📍 <b>Город сейчас:</b> ${escapeHtml(candidate.currentCity || '—')}`,
+    `💼 <b>Сфера:</b> ${escapeHtml(sphereLabel)}`,
+    `📄 <b>Документы:</b> ${escapeHtml(dict.documentStatuses[candidate.documentStatus])}`,
+    `🗣 <b>Польский:</b> ${escapeHtml(dict.polishLevels[candidate.polishLevel])}`,
+    `🩺 <b>Санкнижка:</b> ${escapeHtml(dict.sanepidStatuses[candidate.sanepid])}`,
+    `🚘 <b>Права:</b> ${escapeHtml(driverLine)}`,
+    `🏠 <b>Нужно жильё:</b> ${candidate.needsHousing ? dict.form.yes : dict.form.no}`,
+    candidate.experience ? `🛠 <b>Опыт:</b> ${escapeHtml(candidate.experience)}` : '',
+    candidate.comment ? `💬 <b>Комментарий:</b> ${escapeHtml(candidate.comment)}` : '',
+    ``,
+    `📞 <b>Телефон:</b> <code>${escapeHtml(candidate.phone)}</code>`,
+    activeMessengers ? `📲 <b>Мессенджеры:</b> ${escapeHtml(activeMessengers)}` : '',
+    candidate.telegramUsername
+      ? `✈️ <b>Telegram:</b> ${escapeHtml(candidate.telegramUsername.startsWith('@') ? candidate.telegramUsername : `@${candidate.telegramUsername}`)}`
+      : '',
+    ``,
+    `⚡️ <b>Быстрая связь:</b>`,
+    waUrl ? `• <a href="${waUrl}">Написать в WhatsApp</a>` : '',
+    tgUrl ? `• <a href="${tgUrl}">Открыть Telegram</a>` : '',
+    viberUrl ? `• Viber: <code>${viberUrl}</code>` : '',
+  ].filter(Boolean);
+
+  return lines.join('\n');
+}
+
+export async function sendTelegramNotification(
+  settings: TelegramSettings,
+  candidate: Candidate,
+  category: Category | undefined,
+  lang: Language = 'ru'
+): Promise<{ sent: boolean; reason?: string }> {
+  if (!settings.enabled || !settings.botToken.trim() || !settings.chatId.trim()) {
+    return { sent: false, reason: 'not_configured' };
+  }
+
+  const text = formatCandidateTelegramMessage(candidate, category, lang);
+  const url = `https://api.telegram.org/bot${encodeURIComponent(settings.botToken.trim())}/sendMessage`;
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: settings.chatId.trim(),
+        text,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+      }),
+    });
+
+    if (!response.ok) {
+      return { sent: false, reason: `HTTP ${response.status}` };
+    }
+    const data = (await response.json()) as { ok?: boolean; description?: string };
+    return { sent: Boolean(data.ok), reason: data.description };
+  } catch (err) {
+    return { sent: false, reason: err instanceof Error ? err.message : 'network_error' };
+  }
+}
+
+export async function sendTestTelegramMessage(
+  botToken: string,
+  chatId: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!botToken.trim() || !chatId.trim()) {
+    return { ok: false, error: 'Missing token or chat ID' };
+  }
+
+  const url = `https://api.telegram.org/bot${encodeURIComponent(botToken.trim())}/sendMessage`;
+  const text = [
+    `💜 <b>Poland Work CRM — Тестовое уведомление</b>`,
+    `✅ Связь с Telegram-ботом успешно настроена!`,
+    `Новые анкеты кандидатов будут автоматически приходить в этот чат.`,
+  ].join('\n');
+
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId.trim(),
+        text,
+        parse_mode: 'HTML',
+      }),
+    });
+
+    const data = (await response.json()) as { ok?: boolean; description?: string };
+    if (!response.ok || !data.ok) {
+      return { ok: false, error: data.description || `HTTP ${response.status}` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error' };
+  }
+}
