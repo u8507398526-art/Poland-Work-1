@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, Send, X } from 'lucide-react';
+import { Camera, CheckCircle2, FileCheck2, Send, X } from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
 import {
   Candidate,
@@ -231,26 +231,49 @@ export function ApplicationModal({
                 initial={{ opacity: 0, scale: 0.94 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                className="flex flex-col items-center px-6 py-12 text-center sm:px-10"
+                className="flex flex-col items-center overflow-y-auto px-6 py-8 text-center sm:px-8"
               >
                 <motion.div
                   initial={{ scale: 0.5, rotate: -12 }}
                   animate={{ scale: 1, rotate: 0 }}
                   transition={{ type: 'spring', stiffness: 260, damping: 18 }}
-                  className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-[#9333EA] to-[#C084FC] text-white shadow-lg shadow-purple-500/30"
+                  className="flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-[#9333EA] to-[#C084FC] text-white shadow-lg shadow-purple-500/30"
                 >
-                  <CheckCircle2 className="h-10 w-10" />
+                  <CheckCircle2 className="h-8 w-8" />
                 </motion.div>
-                <h3 className="mt-6 text-2xl font-extrabold text-[#2E1065]">
+                <h3 className="mt-4 text-2xl font-extrabold text-[#2E1065]">
                   {dict.form.successTitle}
                 </h3>
-                <p className="mt-3 max-w-md text-sm leading-relaxed text-[#5B3E82]">
+                <p className="mt-2 max-w-md text-sm leading-relaxed text-[#5B3E82]">
                   {dict.form.successSubtitle}
                 </p>
+
+                {/* Documents to prepare next */}
+                <div className="mt-6 w-full rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/95 p-4 text-left">
+                  <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-[#7E22CE]">
+                    <FileCheck2 className="h-4 w-4 shrink-0" />
+                    <span>{dict.documentsChecklist.title}</span>
+                  </div>
+                  <ul className="mt-3 space-y-2 text-xs leading-relaxed font-semibold text-[#2E1065]">
+                    {dict.documentsChecklist.items.map((item, idx) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span className="font-mono font-extrabold text-[#9333EA]">
+                          {idx + 1}.
+                        </span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="mt-3 flex items-start gap-2 rounded-xl border border-amber-700/25 bg-amber-100/80 px-3 py-2 text-xs font-bold text-[#2E1065]">
+                    <Camera className="mt-0.5 h-4 w-4 shrink-0 text-[#9333EA]" />
+                    <span>{dict.documentsChecklist.photoRule}</span>
+                  </div>
+                </div>
+
                 <button
                   type="button"
                   onClick={onClose}
-                  className="mt-8 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA]"
+                  className="mt-6 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA]"
                 >
                   {dict.form.successClose}
                 </button>

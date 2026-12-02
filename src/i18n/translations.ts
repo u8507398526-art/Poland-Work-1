@@ -123,6 +123,15 @@ export interface TranslationDict {
     step4Title: string;
     step4Desc: string;
   };
+  documentsChecklist: {
+    title: string;
+    subtitle: string;
+    items: string[];
+    photoRule: string;
+    sendHint: string;
+    copyList: string;
+    copied: string;
+  };
   footer: {
     rights: string;
     location: string;
@@ -468,6 +477,20 @@ export const translations: Record<Language, TranslationDict> = {
       step3Desc: 'Рекрутер уточнит график, документы и ответит на все вопросы в Telegram, WhatsApp или Viber.',
       step4Title: '04. Подписать договор',
       step4Desc: 'Оформляем официальный договор (Umowa zlecenie / o pracę) и сопровождаем при выходе на работу.',
+    },
+    documentsChecklist: {
+      title: 'Что нужно подготовить для оформления',
+      subtitle: 'Подготовьте данные и фото документов заранее — это ускорит оформление договора и выход на работу.',
+      items: [
+        'ФИО, вакансию, номер Viber, польский номер телефона, e-mail.',
+        'Паспорт (страницы с данными, визами, штампами въезда/выезда).',
+        'Карту побыту (обе стороны), децизию, PESEL и другие документы, подтверждающие легальность пребывания и право на работу.',
+        'SANEPID — если требуется по вакансии.',
+      ],
+      photoRule: 'Фото документов — чёткие, ровные, без бликов, пальцев и посторонних предметов!',
+      sendHint: 'Отправить данные и фото документов:',
+      copyList: 'Скопировать список',
+      copied: 'Список документов скопирован',
     },
     footer: {
       rights: 'Официальное агентство по трудоустройству в Польше',
@@ -861,6 +884,20 @@ export const translations: Record<Language, TranslationDict> = {
       step4Title: '04. Підписати договір',
       step4Desc: 'Оформлюємо офіційний договір (Umowa zlecenie / o pracę) та супроводжуємо під час виходу на роботу.',
     },
+    documentsChecklist: {
+      title: 'Що потрібно підготувати для оформлення',
+      subtitle: 'Підготуйте дані та фото документів заздалегідь — це прискорить оформлення договору та вихід на роботу.',
+      items: [
+        'ПІБ, вакансію, номер Viber, польський номер телефону, e-mail.',
+        'Паспорт (сторінки з даними, візами, штампами в’їзду/виїзду).',
+        'Карту побиту (обидві сторони), децизію, PESEL та інші документи, що підтверджують легальність перебування і право на роботу.',
+        'SANEPID — якщо вимагається за вакансією.',
+      ],
+      photoRule: 'Фото документів — чіткі, рівні, без відблисків, пальців і сторонніх предметів!',
+      sendHint: 'Надіслати дані та фото документів:',
+      copyList: 'Скопіювати список',
+      copied: 'Список документів скопійовано',
+    },
     footer: {
       rights: 'Офіційне агентство працевлаштування в Польщі',
       location: 'Варшава · Краків · Вроцлав · Познань · Гданськ',
@@ -1252,6 +1289,20 @@ export const translations: Record<Language, TranslationDict> = {
       step3Desc: 'Rekruter ustali grafik, dokumenty i odpowie na pytania w Telegram, WhatsApp lub Viber.',
       step4Title: '04. Podpisz umowę',
       step4Desc: 'Podpisujemy legalną umowę (Umowa zlecenie / o pracę) i wspieramy Cię od pierwszego dnia pracy.',
+    },
+    documentsChecklist: {
+      title: 'Co przygotować do rejestracji i umowy',
+      subtitle: 'Przygotuj dane i zdjęcia dokumentów wcześniej — to przyspieszy podpisanie umowy i start w pracy.',
+      items: [
+        'Imię i nazwisko, nazwę oferty, numer Viber, polski numer telefonu, e-mail.',
+        'Paszport (strony z danymi, wizami, pieczątkami wjazdu/wyjazdu).',
+        'Kartę pobytu (obie strony), decyzję, PESEL oraz inne dokumenty potwierdzające legalny pobyt i prawo do pracy.',
+        'Książeczkę SANEPID — jeśli jest wymagana na danym stanowisku.',
+      ],
+      photoRule: 'Zdjęcia dokumentów — wyraźne, równe, bez odblasków, palców i zbędnych przedmiotów!',
+      sendHint: 'Wyślij dane i zdjęcia dokumentów:',
+      copyList: 'Kopiuj listę',
+      copied: 'Skopiowano listę dokumentów',
     },
     footer: {
       rights: 'Oficjalna agencja zatrudnienia w Polsce',

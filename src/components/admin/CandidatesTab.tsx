@@ -231,6 +231,11 @@ export function CandidatesTab({
   const buildQuickTemplates = (candidate: Candidate) => {
     const firstName = candidate.fullName.trim().split(/\s+/)[0] || candidate.fullName;
     const vacancyPart = candidate.vacancyTitleSnapshot ? ` (${candidate.vacancyTitleSnapshot})` : '';
+    const formattedDocsList = [
+      ...dict.documentsChecklist.items.map((item) => `📌 ${item}`),
+      `📸 ${dict.documentsChecklist.photoRule}`,
+    ].join('\n');
+
     if (lang === 'pl') {
       return [
         {
@@ -241,7 +246,7 @@ export function CandidatesTab({
         {
           id: 'docs',
           label: 'Lista dokumentów',
-          text: `Cześć, ${firstName}! Abyśmy mogli przygotować umowę i dokumenty do startu, prześlij proszę zdjęcie dokumentu pobytowego (PESEL UKR / wiza / karta pobytu) oraz paszportu.`,
+          text: `Cześć, ${firstName}! Abyśmy mogli przygotować umowę i dokumenty do startu${vacancyPart}, prześlij proszę:\n\n${formattedDocsList}`,
         },
         {
           id: 'arrival',
@@ -260,7 +265,7 @@ export function CandidatesTab({
         {
           id: 'docs',
           label: 'Список документів',
-          text: `Вітаємо, ${firstName}! Для підготовки договору та оформлення на роботу надішліть, будь ласка, фото документа (PESEL UKR / віза / карта побиту) та першої сторінки закордонного паспорта.`,
+          text: `Вітаємо, ${firstName}! Для оформлення на роботу${vacancyPart} надішліть, будь ласка:\n\n${formattedDocsList}`,
         },
         {
           id: 'arrival',
@@ -278,7 +283,7 @@ export function CandidatesTab({
       {
         id: 'docs',
         label: 'Список документов',
-        text: `Здравствуйте, ${firstName}! Для оформления договора и записи на выход пришлите, пожалуйста, фото документа о пребывании (PESEL UKR / виза / карта побыту) и первой страницы загранпаспорта.`,
+        text: `Здравствуйте, ${firstName}! Для оформления на работу${vacancyPart} пришлите, пожалуйста:\n\n${formattedDocsList}`,
       },
       {
         id: 'arrival',

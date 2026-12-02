@@ -5,8 +5,11 @@ import {
   ArrowDown,
   ArrowUpRight,
   Building2,
+  Camera,
   Check,
   Clock,
+  Copy,
+  FileCheck2,
   Lock,
   MessageCircle,
   Phone,
@@ -514,6 +517,24 @@ export default function App() {
   const viberHref = buildViberLink(db.contacts.viber || db.contacts.phone);
   const workingHours = pickLocalized(db.contacts.workingHours, lang);
 
+  const handleCopyDocumentsChecklist = async () => {
+    const checklistText = [
+      ...dict.documentsChecklist.items.map((item) => `📌 ${item}`),
+      `📸 ${dict.documentsChecklist.photoRule}`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(checklistText);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = checklistText;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+    showToast(dict.documentsChecklist.copied);
+  };
+
   return (
     <div className="relative min-h-screen text-[#2E1065]">
       <AuroraBackground />
@@ -990,6 +1011,94 @@ export default function App() {
                   <p className="text-sm leading-relaxed font-medium text-[#3B1F60]">
                     {dict.howItWorks.step4Desc}
                   </p>
+                </div>
+              </div>
+
+              {/* Official Onboarding Documents Checklist */}
+              <div className="glass-panel mt-6 rounded-3xl p-6 sm:p-7">
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex items-start gap-3.5">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25">
+                      <FileCheck2 className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-extrabold tracking-tight text-[#2E1065] sm:text-xl">
+                        {dict.documentsChecklist.title}
+                      </h3>
+                      <p className="mt-1 text-xs font-medium text-[#5B3E82] sm:text-sm">
+                        {dict.documentsChecklist.subtitle}
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleCopyDocumentsChecklist}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2 text-xs font-bold text-[#3B1F60] transition-colors hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065]"
+                  >
+                    <Copy className="h-3.5 w-3.5 text-[#9333EA]" />
+                    <span>{dict.documentsChecklist.copyList}</span>
+                  </button>
+                </div>
+
+                <ul className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {dict.documentsChecklist.items.map((item, idx) => (
+                    <li
+                      key={idx}
+                      className="flex items-start gap-3 rounded-2xl border border-amber-900/15 bg-[#FAF0D7]/90 px-4 py-3 text-sm leading-relaxed font-semibold text-[#2E1065]"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#9333EA]/12 font-mono text-xs font-extrabold text-[#7E22CE]"
+                      >
+                        {idx + 1}
+                      </span>
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="mt-4 flex flex-col justify-between gap-4 rounded-2xl border border-amber-700/25 bg-amber-100/75 px-4 py-3.5 sm:flex-row sm:items-center">
+                  <div className="flex items-start gap-2.5 text-sm font-bold text-[#2E1065]">
+                    <Camera className="mt-0.5 h-5 w-5 shrink-0 text-[#9333EA]" />
+                    <span>{dict.documentsChecklist.photoRule}</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {viberHref && (
+                      <a
+                        href={viberHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-fuchsia-300 bg-fuchsia-50 px-3 py-1.5 text-xs font-bold text-[#86198F] transition-colors hover:bg-fuchsia-100"
+                      >
+                        <Phone className="h-3.5 w-3.5" />
+                        <span>Viber</span>
+                      </a>
+                    )}
+                    {waHref && (
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-[#166534] transition-colors hover:bg-emerald-100"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        <span>WhatsApp</span>
+                      </a>
+                    )}
+                    {tgHref && (
+                      <a
+                        href={tgHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:bg-purple-100"
+                      >
+                        <Send className="h-3.5 w-3.5" />
+                        <span>Telegram</span>
+                      </a>
+                    )}
+                  </div>
                 </div>
               </div>
             </section>
