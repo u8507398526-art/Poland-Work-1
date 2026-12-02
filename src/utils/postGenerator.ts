@@ -59,8 +59,26 @@ export function generateSocialPost(
   const hasHousing = vacancy.tags.includes('housing');
   const hasUrgent = vacancy.tags.includes('urgent');
   const hasNoExp = vacancy.tags.includes('noExperience');
+  const hasMen = vacancy.tags.includes('forMen');
+  const hasWomen = vacancy.tags.includes('forWomen');
   const hasCouples = vacancy.tags.includes('forCouples');
   const directUrl = buildVacancyDirectUrl(vacancy.id);
+
+  const audiencePartsRu = [
+    hasMen ? 'мужчины' : '',
+    hasWomen ? 'женщины' : '',
+    hasCouples ? 'семейные пары' : '',
+  ].filter(Boolean);
+  const audiencePartsUa = [
+    hasMen ? 'чоловіки' : '',
+    hasWomen ? 'жінки' : '',
+    hasCouples ? 'сімейні пари' : '',
+  ].filter(Boolean);
+  const audiencePartsPl = [
+    hasMen ? 'mężczyźni' : '',
+    hasWomen ? 'kobiety' : '',
+    hasCouples ? 'pary' : '',
+  ].filter(Boolean);
 
   const copy = {
     ru: {
@@ -73,8 +91,8 @@ export function generateSocialPost(
       housingNo: 'Жильё: самостоятельно / поможем с подбором',
       conditions: 'Условия и детали:',
       extras: [
+        audiencePartsRu.length > 0 ? `👥 Подходит для: ${audiencePartsRu.join(', ')}` : '',
         hasNoExp ? '✅ Можно без опыта — проводим обучение на месте' : '',
-        hasCouples ? '💑 Принимаем семейные пары' : '',
         '📄 Полностью официальное трудоустройство (Umowa)',
       ].filter(Boolean),
       ctaFb: `📩 Подробнее и быстрая анкета по ссылке: ${directUrl}\nИли напишите "+" в комментариях — свяжемся в Telegram / WhatsApp / Viber!`,
@@ -91,8 +109,8 @@ export function generateSocialPost(
       housingNo: 'Житло: самостійно / допоможемо з пошуком',
       conditions: 'Умови та деталі:',
       extras: [
+        audiencePartsUa.length > 0 ? `👥 Підходить для: ${audiencePartsUa.join(', ')}` : '',
         hasNoExp ? '✅ Можна без досвіду — навчаємо на місці' : '',
-        hasCouples ? '💑 Приймаємо сімейні пари' : '',
         '📄 Повністю офіційне працевлаштування (Umowa)',
       ].filter(Boolean),
       ctaFb: `📩 Деталі та швидка анкета за посиланням: ${directUrl}\nАбо ставте "+" у коментарях — зв’яжемося у Telegram / WhatsApp / Viber!`,
@@ -109,8 +127,8 @@ export function generateSocialPost(
       housingNo: 'Zakwaterowanie: we własnym zakresie / pomoc w znalezieniu',
       conditions: 'Szczegóły i warunki:',
       extras: [
+        audiencePartsPl.length > 0 ? `👥 Dla kogo: ${audiencePartsPl.join(', ')}` : '',
         hasNoExp ? '✅ Bez doświadczenia — pełne szkolenie na miejscu' : '',
-        hasCouples ? '💑 Mile widziane pary' : '',
         '📄 W 100% legalne zatrudnienie na podstawie umowy',
       ].filter(Boolean),
       ctaFb: `📩 Szczegóły i szybka aplikacja tutaj: ${directUrl}\nLub zostaw "+" w komentarzu — skontaktujemy się przez Telegram / WhatsApp / Viber!`,

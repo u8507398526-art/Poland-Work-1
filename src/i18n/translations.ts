@@ -60,6 +60,11 @@ export interface TranslationDict {
     emptyTitle: string;
     emptyDesc: string;
     leaveResumeAnyway: string;
+    audienceLabel: string;
+    audienceAll: string;
+    audienceMen: string;
+    audienceWomen: string;
+    audienceCouples: string;
   };
   tags: Record<VacancyTag, string>;
   vacancy: {
@@ -71,6 +76,9 @@ export interface TranslationDict {
     fullDescription: string;
     conditionsTitle: string;
     directContactTitle: string;
+    checkAvailabilityNote: string;
+    checkAvailabilityShort: string;
+    checkAvailabilityPrefill: string;
     close: string;
     archived: string;
     active: string;
@@ -384,10 +392,17 @@ export const translations: Record<Language, TranslationDict> = {
       emptyTitle: 'По выбранным параметрам вакансий пока нет',
       emptyDesc: 'Попробуйте изменить фильтры или оставьте анкету в базу — мы подберём предложение индивидуально.',
       leaveResumeAnyway: 'Оставить анкету в базу',
+      audienceLabel: 'Для кого',
+      audienceAll: 'Все',
+      audienceMen: 'Мужчины',
+      audienceWomen: 'Женщины',
+      audienceCouples: 'Пары',
     },
     tags: {
       housing: 'С жильём',
       noExperience: 'Без опыта',
+      forMen: 'Для мужчин',
+      forWomen: 'Для женщин',
       forCouples: 'Для пар',
       urgent: 'Срочно',
     },
@@ -400,6 +415,9 @@ export const translations: Record<Language, TranslationDict> = {
       fullDescription: 'Описание и условия работы',
       conditionsTitle: 'Преимущества вакансии',
       directContactTitle: 'Быстрая связь с координатором',
+      checkAvailabilityNote: 'Напишите нам, чтобы уточнить, актуальна ли эта вакансия.',
+      checkAvailabilityShort: 'Напишите, чтобы уточнить, актуальна ли эта вакансия',
+      checkAvailabilityPrefill: 'Здравствуйте! Подскажите, пожалуйста, актуальна ли эта вакансия:',
       close: 'Закрыть',
       archived: 'В архиве',
       active: 'Активна',
@@ -790,10 +808,17 @@ export const translations: Record<Language, TranslationDict> = {
       emptyTitle: 'За обраними параметрами вакансій поки немає',
       emptyDesc: 'Спробуйте змінити фільтри або залиште анкету в базу — ми підберемо пропозицію індивідуально.',
       leaveResumeAnyway: 'Залишити анкету в базу',
+      audienceLabel: 'Для кого',
+      audienceAll: 'Усі',
+      audienceMen: 'Чоловіки',
+      audienceWomen: 'Жінки',
+      audienceCouples: 'Пари',
     },
     tags: {
       housing: 'З житлом',
       noExperience: 'Без досвіду',
+      forMen: 'Для чоловіків',
+      forWomen: 'Для жінок',
       forCouples: 'Для пар',
       urgent: 'Терміново',
     },
@@ -806,6 +831,9 @@ export const translations: Record<Language, TranslationDict> = {
       fullDescription: 'Опис та умови роботи',
       conditionsTitle: 'Переваги вакансії',
       directContactTitle: 'Швидкий зв’язок із координатором',
+      checkAvailabilityNote: 'Напишіть нам, щоб уточнити, чи актуальна ця вакансія.',
+      checkAvailabilityShort: 'Напишіть, щоб уточнити, чи актуальна ця вакансія',
+      checkAvailabilityPrefill: 'Доброго дня! Підкажіть, будь ласка, чи актуальна ця вакансія:',
       close: 'Закрити',
       archived: 'В архіві',
       active: 'Активна',
@@ -1196,10 +1224,17 @@ export const translations: Record<Language, TranslationDict> = {
       emptyTitle: 'Brak ofert spełniających wybrane kryteria',
       emptyDesc: 'Zmień parametry wyszukiwania lub zostaw swoje zgłoszenie — dobierzemy ofertę indywidualnie.',
       leaveResumeAnyway: 'Zostaw zgłoszenie w bazie',
+      audienceLabel: 'Dla kogo',
+      audienceAll: 'Wszyscy',
+      audienceMen: 'Mężczyźni',
+      audienceWomen: 'Kobiety',
+      audienceCouples: 'Pary',
     },
     tags: {
       housing: 'Zakwaterowanie',
       noExperience: 'Bez doświadczenia',
+      forMen: 'Dla mężczyzn',
+      forWomen: 'Dla kobiet',
       forCouples: 'Dla par',
       urgent: 'Pilne',
     },
@@ -1212,6 +1247,9 @@ export const translations: Record<Language, TranslationDict> = {
       fullDescription: 'Opis stanowiska i warunki',
       conditionsTitle: 'Atuty oferty',
       directContactTitle: 'Szybki kontakt z koordynatorem',
+      checkAvailabilityNote: 'Napisz do nas, aby upewnić się, czy ta oferta jest aktualna.',
+      checkAvailabilityShort: 'Napisz, aby sprawdzić, czy ta oferta jest aktualna',
+      checkAvailabilityPrefill: 'Dzień dobry! Proszę o informację, czy ta oferta jest nadal aktualna:',
       close: 'Zamknij',
       archived: 'Zarchiwizowana',
       active: 'Aktywna',

@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowUpRight, Calculator, Check, MapPin, Share2 } from 'lucide-react';
+import { ArrowUpRight, Calculator, Check, MapPin, MessageCircle, Share2 } from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
 import { Category, City, Language, Vacancy, VacancyTag } from '../types';
 import { buildShareableVacancyText } from '../utils/postGenerator';
@@ -21,6 +21,8 @@ const TAG_STYLES: Record<VacancyTag, string> = {
   urgent: 'bg-fuchsia-100/90 text-fuchsia-900 border-fuchsia-300/80',
   housing: 'bg-purple-100/90 text-purple-900 border-purple-300/75',
   noExperience: 'bg-violet-100/90 text-violet-900 border-violet-300/75',
+  forMen: 'bg-amber-100/90 text-amber-950 border-amber-400/75',
+  forWomen: 'bg-rose-100/90 text-rose-900 border-rose-300/80',
   forCouples: 'bg-pink-100/85 text-pink-900 border-pink-300/75',
 };
 
@@ -166,6 +168,12 @@ export function FloatingVacancyCard({
           {/* Short Description — crisp high-contrast ink */}
           <p className="mt-4 line-clamp-3 font-sans text-[14.5px] leading-relaxed font-medium text-[#3B1F60]">
             {shortDesc}
+          </p>
+
+          {/* Availability inquiry reminder */}
+          <p className="mt-3.5 inline-flex items-start gap-1.5 text-xs font-bold text-[#7E22CE]">
+            <MessageCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>{dict.vacancy.checkAvailabilityShort}</span>
           </p>
         </div>
 

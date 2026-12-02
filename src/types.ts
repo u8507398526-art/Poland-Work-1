@@ -24,7 +24,13 @@ export interface AgencyContacts {
   workingHours: LocalizedText;
 }
 
-export type VacancyTag = 'housing' | 'noExperience' | 'forCouples' | 'urgent';
+export type VacancyTag =
+  | 'housing'
+  | 'noExperience'
+  | 'forMen'
+  | 'forWomen'
+  | 'forCouples'
+  | 'urgent';
 
 export type VacancyStatus = 'active' | 'archived';
 

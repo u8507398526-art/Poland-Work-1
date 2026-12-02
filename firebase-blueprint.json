@@ -10,7 +10,7 @@
         "cityId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "categoryId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "salary": { "type": "object", "description": "LocalizedText {ru, ua, pl}, each <= 120 chars" },
-        "tags": { "type": "array", "description": "Up to 4 condition tags: housing, noExperience, forCouples, urgent" },
+        "tags": { "type": "array", "description": "Up to 6 condition tags: housing, noExperience, forMen, forWomen, forCouples, urgent" },
         "shortDescription": { "type": "object", "description": "LocalizedText {ru, ua, pl}, each <= 600 chars" },
         "fullDescription": { "type": "object", "description": "LocalizedText {ru, ua, pl}, each <= 4000 chars" },
         "status": { "type": "string", "enum": ["active", "archived"] },

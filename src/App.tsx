@@ -71,7 +71,8 @@ import {
 } from './types';
 import heroWarsawImg from './assets/images/hero_warsaw_lilac_twilight_1796128695336.jpg';
 
-const QUICK_TAGS: VacancyTag[] = ['housing', 'noExperience', 'forCouples', 'urgent'];
+const CONDITION_TAGS: VacancyTag[] = ['housing', 'noExperience', 'urgent'];
+type AudienceFilter = '' | 'forMen' | 'forWomen' | 'forCouples';
 
 function syncVacancyUrlParam(vacancyId: string | null) {
   try {
@@ -105,6 +106,7 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCityId, setSelectedCityId] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
+  const [selectedAudience, setSelectedAudience] = useState<AudienceFilter>('');
   const [selectedTags, setSelectedTags] = useState<VacancyTag[]>([]);
 
   // Public modals state
@@ -302,6 +304,13 @@ export default function App() {
     return activeVacancies.filter((v) => {
       if (selectedCityId && v.cityId !== selectedCityId) return false;
       if (selectedCategoryId && v.categoryId !== selectedCategoryId) return false;
+      if (selectedAudience === 'forMen') {
+        if (!v.tags.includes('forMen') && !v.tags.includes('forCouples')) return false;
+      } else if (selectedAudience === 'forWomen') {
+        if (!v.tags.includes('forWomen') && !v.tags.includes('forCouples')) return false;
+      } else if (selectedAudience === 'forCouples') {
+        if (!v.tags.includes('forCouples')) return false;
+      }
       if (selectedTags.length > 0 && !selectedTags.every((t) => v.tags.includes(t))) {
         return false;
       }
@@ -336,6 +345,7 @@ export default function App() {
     searchQuery,
     selectedCityId,
     selectedCategoryId,
+    selectedAudience,
     selectedTags,
     db.cities,
     db.categories,
@@ -345,6 +355,7 @@ export default function App() {
     Boolean(searchQuery.trim()) ||
     Boolean(selectedCityId) ||
     Boolean(selectedCategoryId) ||
+    Boolean(selectedAudience) ||
     selectedTags.length > 0;
 
   const toggleQuickTag = (tag: VacancyTag) => {
@@ -357,6 +368,7 @@ export default function App() {
     setSearchQuery('');
     setSelectedCityId('');
     setSelectedCategoryId('');
+    setSelectedAudience('');
     setSelectedTags([]);
   };
 
@@ -848,25 +860,71 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Quick Filter Buttons */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {QUICK_TAGS.map((tag) => {
-                    const active = selectedTags.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => toggleQuickTag(tag)}
-                        className={`inline-flex min-h-[38px] items-center rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
-                          active
-                            ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
-                            : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
-                        }`}
-                      >
-                        {dict.tags[tag]}
-                      </button>
-                    );
-                  })}
+                {/* Dedicated Audience Filter (Men / Women / Couples) + Condition Quick Filters */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-xs font-extrabold text-[#4A2B73]">
+                      {dict.filters.audienceLabel}:
+                    </span>
+                    <div
+                      role="group"
+                      aria-label={dict.filters.audienceLabel}
+                      className="inline-flex flex-wrap items-center gap-1 rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/95 p-1"
+                    >
+                      {(
+                        [
+                          { value: '' as AudienceFilter, label: dict.filters.audienceAll },
+                          { value: 'forMen' as AudienceFilter, label: dict.filters.audienceMen },
+                          { value: 'forWomen' as AudienceFilter, label: dict.filters.audienceWomen },
+                          {
+                            value: 'forCouples' as AudienceFilter,
+                            label: dict.filters.audienceCouples,
+                          },
+                        ] as const
+                      ).map((opt) => {
+                        const active = selectedAudience === opt.value;
+                        return (
+                          <button
+                            key={opt.value || 'all'}
+                            type="button"
+                            onClick={() =>
+                              setSelectedAudience((prev) =>
+                                opt.value !== '' && prev === opt.value ? '' : opt.value
+                              )
+                            }
+                            className={`min-h-[34px] rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                              active
+                                ? 'bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                                : 'text-[#3B1F60] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Condition Quick Filter Buttons */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {CONDITION_TAGS.map((tag) => {
+                      const active = selectedTags.includes(tag);
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => toggleQuickTag(tag)}
+                          className={`inline-flex min-h-[38px] items-center rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                            active
+                              ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                              : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
+                          }`}
+                        >
+                          {dict.tags[tag]}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 

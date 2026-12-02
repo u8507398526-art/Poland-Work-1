@@ -67,7 +67,7 @@ export function createSeedDatabase(): AppDatabase {
         ua: '28–31 зл/год нетто',
         pl: '28–31 zł/h netto',
       },
-      tags: ['housing', 'noExperience', 'forCouples', 'urgent'],
+      tags: ['housing', 'noExperience', 'forMen', 'forWomen', 'forCouples', 'urgent'],
       shortDescription: {
         ru: 'Комплектация интернет-заказов со сканером, упаковка и маркировка. Чистый тёплый склад, бесплатный транспорт от жилья.',
         ua: 'Комплектація інтернет-замовлень зі сканером, пакування та маркування. Чистий теплий склад, безкоштовний доїзд від житла.',
@@ -95,7 +95,7 @@ export function createSeedDatabase(): AppDatabase {
         ua: '9 500–11 500 зл/міс нетто',
         pl: '9 500–11 500 zł/mies. netto',
       },
-      tags: ['housing', 'urgent'],
+      tags: ['housing', 'forMen', 'urgent'],
       shortDescription: {
         ru: 'Современный автопарк Euro 6 (штора/рефрижератор). Работа в системе 2/1 или 3/1, база в Познани, полная поддержка диспетчера.',
         ua: 'Сучасний автопарк Euro 6 (штора/рефрижератор). Робота у системі 2/1 або 3/1, база в Познані, підтримка диспетчера.',
@@ -123,7 +123,7 @@ export function createSeedDatabase(): AppDatabase {
         ua: '27–29 зл/год нетто + премії',
         pl: '27–29 zł/h netto + premie',
       },
-      tags: ['housing', 'noExperience'],
+      tags: ['housing', 'noExperience', 'forWomen'],
       shortDescription: {
         ru: 'Уборка гостиничных номеров в утреннюю смену (08:00–16:00). Предоставляем форму, питание на смене и помощь с санкнижкой.',
         ua: 'Прибирання готельних номерів у ранкову зміну (08:00–16:00). Надаємо форму, харчування на зміні та допомогу із санкнижкою.',
@@ -151,7 +151,7 @@ export function createSeedDatabase(): AppDatabase {
         ua: '29–33 зл/год нетто',
         pl: '29–33 zł/h netto',
       },
-      tags: ['housing', 'noExperience', 'forCouples'],
+      tags: ['housing', 'noExperience', 'forMen', 'forWomen', 'forCouples'],
       shortDescription: {
         ru: 'Сборка и контроль качества электронных модулей на современном чистом заводе. Подходит для женщин, мужчин и семейных пар.',
         ua: 'Збірка та контроль якості електронних модулів на сучасному чистому заводі. Підходить для жінок, чоловіків та сімейних пар.',
@@ -179,7 +179,7 @@ export function createSeedDatabase(): AppDatabase {
         ua: '32–36 зл/год нетто',
         pl: '32–36 zł/h netto',
       },
-      tags: ['housing', 'urgent'],
+      tags: ['housing', 'forMen', 'urgent'],
       shortDescription: {
         ru: 'Разгрузка и размещение паллет на высотном складе (Reach Truck). Требуются права UDT, помогаем с их продлением.',
         ua: 'Розвантаження та розміщення палет на висотному складі (Reach Truck). Потрібні права UDT, допомагаємо з продовженням.',
@@ -207,7 +207,7 @@ export function createSeedDatabase(): AppDatabase {
         ua: '34–40 зл/год нетто',
         pl: '34–40 zł/h netto',
       },
-      tags: ['housing'],
+      tags: ['housing', 'forMen'],
       shortDescription: {
         ru: 'Внутренняя отделка новых жилых комплексов в Катовице и Силезии. Предоставляем весь инструмент, транспорт и жильё.',
         ua: 'Внутрішнє оздоблення нових житлових комплексів у Катовіце та Сілезії. Надаємо весь інструмент, транспорт і житло.',

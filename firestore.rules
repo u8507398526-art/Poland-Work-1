@@ -66,8 +66,8 @@ service cloud.firestore {
         isValidId(data.categoryId) &&
         isValidLocalizedText(data.salary, 120) &&
         data.tags is list &&
-        data.tags.size() <= 4 &&
-        (data.tags.size() == 0 || data.tags.hasOnly(['housing', 'noExperience', 'forCouples', 'urgent'])) &&
+        data.tags.size() <= 6 &&
+        (data.tags.size() == 0 || data.tags.hasOnly(['housing', 'noExperience', 'forMen', 'forWomen', 'forCouples', 'urgent'])) &&
         isValidLocalizedText(data.shortDescription, 600) &&
         isValidLocalizedText(data.fullDescription, 4000) &&
         data.status in ['active', 'archived'] &&

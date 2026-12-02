@@ -58,7 +58,7 @@ export function sanitizeVacancyPayload(v: Vacancy): Vacancy {
     cityId: sanitizeId(v.cityId || 'warszawa', 'city').slice(0, 64),
     categoryId: sanitizeId(v.categoryId || 'warehouse', 'cat').slice(0, 64),
     salary: sanitizeLocalized(v.salary, 120),
-    tags: v.tags.slice(0, 4),
+    tags: v.tags.slice(0, 6),
     shortDescription: sanitizeLocalized(v.shortDescription, 600),
     fullDescription: sanitizeLocalized(v.fullDescription, 4000),
     status: v.status === 'archived' ? 'archived' : 'active',

@@ -43,7 +43,14 @@ interface VacanciesTabProps {
   onShowToast: (msg: string) => void;
 }
 
-const ALL_TAGS: VacancyTag[] = ['housing', 'noExperience', 'forCouples', 'urgent'];
+const ALL_TAGS: VacancyTag[] = [
+  'housing',
+  'noExperience',
+  'forMen',
+  'forWomen',
+  'forCouples',
+  'urgent',
+];
 
 function emptyLocalized(): LocalizedText {
   return { ru: '', ua: '', pl: '' };

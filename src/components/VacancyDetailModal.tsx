@@ -38,6 +38,8 @@ const TAG_STYLES: Record<VacancyTag, string> = {
   urgent: 'bg-fuchsia-100 text-fuchsia-900 border-fuchsia-300/80',
   housing: 'bg-purple-100 text-purple-900 border-purple-300/80',
   noExperience: 'bg-violet-100 text-violet-900 border-violet-300/80',
+  forMen: 'bg-amber-100 text-amber-950 border-amber-400/80',
+  forWomen: 'bg-rose-100 text-rose-900 border-rose-300/80',
   forCouples: 'bg-pink-100 text-pink-900 border-pink-300/80',
 };
 
@@ -57,7 +59,12 @@ export function VacancyDetailModal({
 
   const telHref = contacts.phone ? `tel:${sanitizePhoneE164(contacts.phone)}` : '';
   const tgHref = buildTelegramLink(contacts.telegram, contacts.phone);
-  const waHref = buildWhatsAppLink(contacts.whatsapp || contacts.phone);
+  const waBaseHref = buildWhatsAppLink(contacts.whatsapp || contacts.phone);
+  const vacancyTitle = vacancy ? pickLocalized(vacancy.title, lang) : '';
+  const waHref =
+    waBaseHref && vacancyTitle
+      ? `${waBaseHref}?text=${encodeURIComponent(`${dict.vacancy.checkAvailabilityPrefill} «${vacancyTitle}»`)}`
+      : waBaseHref;
   const viberHref = buildViberLink(contacts.viber || contacts.phone);
 
   const handleShare = async () => {
@@ -172,8 +179,11 @@ export function VacancyDetailModal({
 
               {/* Direct Recruiter Contact Strip */}
               <div className="rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/75 p-4">
-                <p className="text-xs font-bold text-[#2E1065]">
+                <p className="text-xs font-extrabold text-[#2E1065]">
                   {dict.vacancy.directContactTitle}
+                </p>
+                <p className="mt-1 text-xs font-bold text-[#7E22CE]">
+                  {dict.vacancy.checkAvailabilityNote}
                 </p>
                 <div className="mt-3 flex flex-wrap gap-2">
                   {telHref && (

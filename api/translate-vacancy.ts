@@ -101,41 +101,84 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       ),
     ].join('\n');
 
-    const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        systemInstruction: [
-          'You are a professional recruitment translator for a Polish staffing agency (Poland Work).',
-          'Translate job vacancy fields accurately and idiomatically into Ukrainian (ua), Polish (pl), and Russian (ru).',
-          'Rules:',
-          '- Automatically detect the input language; keep the original language version accurate and polished.',
-          '- Preserve all numbers, salary figures, currency amounts, schedules, bullet points, emojis, and line breaks.',
-          '- Adapt currency/unit labels naturally: e.g. "зл/год нетто" (ua), "zł/h netto" (pl), "зл/час нетто" (ru).',
-          '- Keep standard Polish legal/work terms recognizable (Umowa zlecenie, Umowa o pracę, PESEL UKR, UDT, BHP, Sanepid).',
-          '- If an input field is empty, return empty strings for all three languages of that field.',
-          '- Strictly respect maximum lengths: title <= 200 chars, salary <= 120 chars, shortDescription <= 600 chars, fullDescription <= 4000 chars.',
-        ].join('\n'),
-        responseMimeType: 'application/json',
-        thinkingConfig: {
-          thinkingLevel: ThinkingLevel.LOW,
-        },
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            title: LOCALIZED_OBJECT_SCHEMA,
-            salary: LOCALIZED_OBJECT_SCHEMA,
-            shortDescription: LOCALIZED_OBJECT_SCHEMA,
-            fullDescription: LOCALIZED_OBJECT_SCHEMA,
-          },
-          required: ['title', 'salary', 'shortDescription', 'fullDescription'],
-        },
-      },
-    });
+    const systemInstruction = [
+      'You are a professional recruitment translator for a Polish staffing agency (Poland Work).',
+      'Translate job vacancy fields accurately and idiomatically into Ukrainian (ua), Polish (pl), and Russian (ru).',
+      'Rules:',
+      '- Automatically detect the input language; keep the original language version accurate and polished.',
+      '- Preserve all numbers, salary figures, currency amounts, schedules, bullet points, emojis, and line breaks.',
+      '- Adapt currency/unit labels naturally: e.g. "зл/год нетто" (ua), "zł/h netto" (pl), "зл/час нетто" (ru).',
+      '- Keep standard Polish legal/work terms recognizable (Umowa zlecenie, Umowa o pracę, PESEL UKR, UDT, BHP, Sanepid).',
+      '- If an input field is empty, return empty strings for all three languages of that field.',
+      '- Strictly respect maximum lengths: title <= 200 chars, salary <= 120 chars, shortDescription <= 600 chars, fullDescription <= 4000 chars.',
+    ].join('\n');
 
-    const rawText = (response.text ?? '').trim();
+    const responseSchema = {
+      type: Type.OBJECT,
+      properties: {
+        title: LOCALIZED_OBJECT_SCHEMA,
+        salary: LOCALIZED_OBJECT_SCHEMA,
+        shortDescription: LOCALIZED_OBJECT_SCHEMA,
+        fullDescription: LOCALIZED_OBJECT_SCHEMA,
+      },
+      required: ['title', 'salary', 'shortDescription', 'fullDescription'],
+    };
+
+    const attempts: Array<{ model: string; useThinking: boolean; delayMs: number }> = [
+      { model: 'gemini-4-hydrogen', useThinking: true, delayMs: 0 },
+      { model: 'gemini-3.1-flash-lite', useThinking: false, delayMs: 400 },
+      { model: 'gemini-3.1-flash-lite', useThinking: false, delayMs: 1200 },
+    ];
+
+    let rawText = '';
+    let lastError: unknown = null;
+
+    for (const attempt of attempts) {
+      if (attempt.delayMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, attempt.delayMs));
+      }
+      try {
+        const response = await ai.models.generateContent({
+          model: attempt.model,
+          contents: prompt,
+          config: {
+            systemInstruction,
+            responseMimeType: 'application/json',
+            ...(attempt.useThinking
+              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+              : {}),
+            responseSchema,
+          },
+        });
+        const candidateText = (response.text ?? '').trim();
+        if (candidateText) {
+          rawText = candidateText;
+          break;
+        }
+        lastError = new Error('Empty translation response');
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        const isTransient =
+          /503|429|500|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|temporarily/i.test(
+            msg
+          );
+        if (!isTransient && attempt.model === 'gemini-3.1-flash-lite') {
+          break;
+        }
+      }
+    }
+
     if (!rawText) {
-      res.status(502).json({ error: 'Translation model returned an empty response.' });
+      const errMsg = lastError instanceof Error ? lastError.message : '';
+      const isOverloaded = /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded/i.test(
+        errMsg
+      );
+      res.status(isOverloaded ? 503 : 502).json({
+        error: isOverloaded
+          ? 'Сервис перевода временно перегружен — попробуйте нажать «Перевести» ещё раз через пару секунд.'
+          : 'Не удалось выполнить автоперевод. Попробуйте ещё раз.',
+      });
       return;
     }
 
@@ -158,8 +201,15 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       fullDescription: sanitizeLocalized(parsed.fullDescription, fullDescription, 4000),
     });
   } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : 'Translation failed.';
+    const rawMsg = err instanceof Error ? err.message : 'Translation failed.';
     console.error('[/api/translate-vacancy] error:', err);
-    res.status(500).json({ error: message });
+    const isOverloaded = /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded/i.test(
+      rawMsg
+    );
+    res.status(isOverloaded ? 503 : 500).json({
+      error: isOverloaded
+        ? 'Сервис перевода временно перегружен — попробуйте нажать «Перевести» ещё раз через пару секунд.'
+        : rawMsg,
+    });
   }
 }
