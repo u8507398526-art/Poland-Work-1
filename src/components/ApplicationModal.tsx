@@ -281,6 +281,12 @@ export function ApplicationModal({
             ) : (
               <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
                 <div className="space-y-5 overflow-y-auto px-6 py-5">
+                  {!vacancy && (
+                    <div className="rounded-2xl border border-purple-300/70 bg-[#F3E8FF]/85 px-4 py-3 text-xs leading-relaxed font-semibold text-[#3B1F60]">
+                      {dict.form.reserveHint}
+                    </div>
+                  )}
+
                   {error && (
                     <div className="rounded-xl border border-rose-300 bg-rose-50 px-4 py-3 text-sm font-semibold text-rose-800">
                       {error}

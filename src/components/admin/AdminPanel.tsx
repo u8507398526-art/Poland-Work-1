@@ -17,6 +17,7 @@ import {
   Language,
   TelegramSettings,
   Vacancy,
+  VacancyPrivateNote,
 } from '../../types';
 import { getExpiryInfo } from '../../utils/dateUtils';
 import { DashboardTab } from './DashboardTab';
@@ -32,11 +33,16 @@ interface AdminPanelProps {
   onChangeLang: (lang: Language) => void;
   adminEmail: string;
   db: AppDatabase;
+  vacancyNotes: Record<string, VacancyPrivateNote>;
   currencyRates: CurrencyRates;
   onSaveCurrencyRates: (rates: CurrencyRates) => void;
   onExitToSite: () => void;
   onLogout: () => void;
-  onSaveVacancy: (vacancy: Vacancy) => void;
+  onSaveVacancy: (
+    vacancy: Vacancy,
+    privateNote?: { factoryName: string; note: string }
+  ) => void;
+  onSaveVacancyNote: (vacancyId: string, factoryName: string, note: string) => void;
   onDuplicateVacancy: (vacancy: Vacancy) => void;
   onToggleArchive: (vacancyId: string) => void;
   onDeleteVacancy: (vacancyId: string) => void;
@@ -57,11 +63,13 @@ export function AdminPanel({
   onChangeLang,
   adminEmail,
   db,
+  vacancyNotes,
   currencyRates,
   onSaveCurrencyRates,
   onExitToSite,
   onLogout,
   onSaveVacancy,
+  onSaveVacancyNote,
   onDuplicateVacancy,
   onToggleArchive,
   onDeleteVacancy,
@@ -242,11 +250,13 @@ export function AdminPanel({
             <VacanciesTab
               lang={lang}
               vacancies={db.vacancies}
+              vacancyNotes={vacancyNotes}
               cities={db.cities}
               categories={db.categories}
               autoOpenCreate={autoOpenCreateVacancy}
               onConsumeAutoOpenCreate={() => setAutoOpenCreateVacancy(false)}
               onSaveVacancy={onSaveVacancy}
+              onSaveVacancyNote={onSaveVacancyNote}
               onDuplicateVacancy={onDuplicateVacancy}
               onToggleArchive={onToggleArchive}
               onDeleteVacancy={onDeleteVacancy}

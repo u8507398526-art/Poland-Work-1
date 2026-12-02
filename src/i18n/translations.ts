@@ -150,6 +150,7 @@ export interface TranslationDict {
   form: {
     titleApply: string;
     titleReserve: string;
+    reserveHint: string;
     selectedVacancy: string;
     fullName: string;
     fullNamePlaceholder: string;
@@ -390,7 +391,8 @@ export const translations: Record<Language, TranslationDict> = {
       resetFilters: 'Сбросить фильтры',
       foundCount: 'Найдено вакансий',
       emptyTitle: 'По выбранным параметрам вакансий пока нет',
-      emptyDesc: 'Попробуйте изменить фильтры или оставьте анкету в базу — мы подберём предложение индивидуально.',
+      emptyDesc:
+        'Заполняйте анкету и указывайте город — вышлю вам все актуальные вакансии на сегодняшний день. Если нужны вакансии вблизи Варшавы или в другом регионе, напишите об этом — скину все актуальные предложения в данном регионе.',
       leaveResumeAnyway: 'Оставить анкету в базу',
       audienceLabel: 'Для кого',
       audienceAll: 'Все',
@@ -482,7 +484,7 @@ export const translations: Record<Language, TranslationDict> = {
     ctaBanner: {
       title: 'Не нашли подходящую вакансию сегодня?',
       subtitle:
-        'Оставьте анкету в нашей базе кандидатов. Как только откроется подходящее место в нужном городе, координатор свяжется с вами в Telegram, WhatsApp или Viber.',
+        'Заполняйте анкету, указывайте город — вышлю вам все актуальные вакансии на сегодняшний день. Если вам нужны вакансии вблизи Варшавы или в другом регионе, напишите об этом — скину все актуальные вакансии в данном регионе.',
       button: 'Оставить анкету в базу',
     },
     howItWorks: {
@@ -520,6 +522,8 @@ export const translations: Record<Language, TranslationDict> = {
     form: {
       titleApply: 'Отклик на вакансию',
       titleReserve: 'Анкета кандидата в базу',
+      reserveHint:
+        'Заполняйте анкету, указывайте город — вышлю вам все актуальные вакансии на сегодняшний день. Если вам нужны вакансии вблизи Варшавы или в другом регионе, напишите об этом — скину все актуальные вакансии в данном регионе.',
       selectedVacancy: 'Выбранная вакансия',
       fullName: 'Имя и фамилия',
       fullNamePlaceholder: 'Например: Александр Коваленко',
@@ -547,7 +551,8 @@ export const translations: Record<Language, TranslationDict> = {
       yes: 'Да',
       no: 'Нет',
       comment: 'Комментарий',
-      commentPlaceholder: 'Когда готовы приступить, пожелания по графику или городу...',
+      commentPlaceholder:
+        'Укажите нужный регион (например: вблизи Варшавы), когда готовы приступить, пожелания по графику...',
       rodoText:
         'Я даю согласие на обработку моих персональных данных в целях подбора персонала согласно регламенту RODO (GDPR).',
       readRodo: 'Читать политику конфиденциальности (RODO)',
@@ -806,7 +811,8 @@ export const translations: Record<Language, TranslationDict> = {
       resetFilters: 'Скинути фільтри',
       foundCount: 'Знайдено вакансій',
       emptyTitle: 'За обраними параметрами вакансій поки немає',
-      emptyDesc: 'Спробуйте змінити фільтри або залиште анкету в базу — ми підберемо пропозицію індивідуально.',
+      emptyDesc:
+        'Заповнюйте анкету та вказуйте місто — надішлю вам усі актуальні вакансії на сьогодні. Якщо потрібні вакансії поблизу Варшави або в іншому регіоні, напишіть про це — скину всі актуальні пропозиції в цьому регіоні.',
       leaveResumeAnyway: 'Залишити анкету в базу',
       audienceLabel: 'Для кого',
       audienceAll: 'Усі',
@@ -898,7 +904,7 @@ export const translations: Record<Language, TranslationDict> = {
     ctaBanner: {
       title: 'Не знайшли підходящу вакансію сьогодні?',
       subtitle:
-        'Залиште анкету в нашій базі кандидатів. Щойно відкриється відповідне місце в потрібному місті, координатор зв’яжеться з вами у Telegram, WhatsApp або Viber.',
+        'Заповнюйте анкету, вказуйте місто — надішлю вам усі актуальні вакансії на сьогодні. Якщо вам потрібні вакансії поблизу Варшави або в іншому регіоні, напишіть про це — скину всі актуальні вакансії в цьому регіоні.',
       button: 'Залишити анкету в базу',
     },
     howItWorks: {
@@ -936,6 +942,8 @@ export const translations: Record<Language, TranslationDict> = {
     form: {
       titleApply: 'Відгук на вакансію',
       titleReserve: 'Анкета кандидата в базу',
+      reserveHint:
+        'Заповнюйте анкету, вказуйте місто — надішлю вам усі актуальні вакансії на сьогодні. Якщо вам потрібні вакансії поблизу Варшави або в іншому регіоні, напишіть про це — скину всі актуальні вакансії в цьому регіоні.',
       selectedVacancy: 'Обрана вакансія',
       fullName: 'Ім’я та прізвище',
       fullNamePlaceholder: 'Наприклад: Олександр Коваленко',
@@ -963,7 +971,8 @@ export const translations: Record<Language, TranslationDict> = {
       yes: 'Так',
       no: 'Ні',
       comment: 'Коментар',
-      commentPlaceholder: 'Коли готові приступити, побажання щодо графіка або міста...',
+      commentPlaceholder:
+        'Вкажіть потрібний регіон (наприклад: поблизу Варшави), коли готові розпочати, побажання щодо графіка...',
       rodoText:
         'Я надаю згоду на обробку моїх персональних даних з метою підбору персоналу згідно з регламентом RODO (GDPR).',
       readRodo: 'Читати політику конфіденційності (RODO)',
@@ -1222,7 +1231,8 @@ export const translations: Record<Language, TranslationDict> = {
       resetFilters: 'Wyczyść filtry',
       foundCount: 'Znaleziono ofert',
       emptyTitle: 'Brak ofert spełniających wybrane kryteria',
-      emptyDesc: 'Zmień parametry wyszukiwania lub zostaw swoje zgłoszenie — dobierzemy ofertę indywidualnie.',
+      emptyDesc:
+        'Wypełnij ankietę i podaj miasto — wyślę Ci wszystkie aktualne oferty pracy na dziś. Jeśli szukasz pracy w okolicach Warszawy lub w innym regionie, napisz o tym — prześlę wszystkie aktualne oferty w tym regionie.',
       leaveResumeAnyway: 'Zostaw zgłoszenie w bazie',
       audienceLabel: 'Dla kogo',
       audienceAll: 'Wszyscy',
@@ -1314,7 +1324,7 @@ export const translations: Record<Language, TranslationDict> = {
     ctaBanner: {
       title: 'Nie znalazłeś dzisiaj idealnej oferty?',
       subtitle:
-        'Zostaw zgłoszenie w naszej bazie kandydatów. Gdy pojawi się odpowiednie stanowisko w wybranym mieście, koordynator skontaktuje się przez Telegram, WhatsApp lub Viber.',
+        'Wypełnij ankietę i podaj miasto — wyślę Ci wszystkie aktualne oferty na dziś. Jeśli potrzebujesz ofert w okolicach Warszawy lub w innym regionie, napisz o tym — prześlę wszystkie aktualne propozycje w tym regionie.',
       button: 'Zostaw zgłoszenie w bazie',
     },
     howItWorks: {
@@ -1352,6 +1362,8 @@ export const translations: Record<Language, TranslationDict> = {
     form: {
       titleApply: 'Aplikacja na ofertę',
       titleReserve: 'Zgłoszenie kandydata do bazy',
+      reserveHint:
+        'Wypełnij ankietę i podaj miasto — wyślę Ci wszystkie aktualne oferty na dziś. Jeśli potrzebujesz ofert w okolicach Warszawy lub w innym regionie, napisz o tym — prześlę wszystkie aktualne propozycje w tym regionie.',
       selectedVacancy: 'Wybrana oferta',
       fullName: 'Imię i nazwisko',
       fullNamePlaceholder: 'Np. Aleksander Kowalenko',
@@ -1379,7 +1391,8 @@ export const translations: Record<Language, TranslationDict> = {
       yes: 'Tak',
       no: 'Nie',
       comment: 'Komentarz',
-      commentPlaceholder: 'Kiedy możesz zacząć, preferowany grafik lub miasto...',
+      commentPlaceholder:
+        'Podaj interesujący region (np. okolice Warszawy), kiedy możesz zacząć, preferowany grafik...',
       rodoText:
         'Wyrażam zgodę na przetwarzanie moich danych osobowych na potrzeby procesu rekrutacji zgodnie z rozporządzeniem RODO (GDPR).',
       readRodo: 'Czytaj politykę prywatności (RODO)',

@@ -2,13 +2,16 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Archive,
+  Building2,
   Check,
   Copy,
   Edit3,
+  ExternalLink,
   Eye,
   Languages,
   Link2,
   Loader2,
+  Lock,
   Plus,
   Search,
   Sparkles,
@@ -22,6 +25,7 @@ import {
   Language,
   LocalizedText,
   Vacancy,
+  VacancyPrivateNote,
   VacancyStatus,
   VacancyTag,
 } from '../../types';
@@ -32,11 +36,16 @@ import { SocialPostModal } from './SocialPostModal';
 interface VacanciesTabProps {
   lang: Language;
   vacancies: Vacancy[];
+  vacancyNotes: Record<string, VacancyPrivateNote>;
   cities: City[];
   categories: Category[];
   autoOpenCreate?: boolean;
   onConsumeAutoOpenCreate?: () => void;
-  onSaveVacancy: (vacancy: Vacancy) => void;
+  onSaveVacancy: (
+    vacancy: Vacancy,
+    privateNote?: { factoryName: string; note: string }
+  ) => void;
+  onSaveVacancyNote: (vacancyId: string, factoryName: string, note: string) => void;
   onDuplicateVacancy: (vacancy: Vacancy) => void;
   onToggleArchive: (vacancyId: string) => void;
   onDeleteVacancy: (vacancyId: string) => void;
@@ -56,14 +65,37 @@ function emptyLocalized(): LocalizedText {
   return { ru: '', ua: '', pl: '' };
 }
 
+function renderNoteWithSafeLinks(text: string): React.ReactNode {
+  const parts = text.split(/(https?:\/\/[^\s]+)/g);
+  return parts.map((part, idx) => {
+    if (/^https?:\/\/[^\s]+$/i.test(part)) {
+      return (
+        <a
+          key={idx}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-0.5 font-bold text-[#7E22CE] underline decoration-purple-400 underline-offset-2 hover:text-[#2E1065]"
+        >
+          <span>{part}</span>
+          <ExternalLink className="h-3 w-3 shrink-0" />
+        </a>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
 export function VacanciesTab({
   lang,
   vacancies,
+  vacancyNotes,
   cities,
   categories,
   autoOpenCreate,
   onConsumeAutoOpenCreate,
   onSaveVacancy,
+  onSaveVacancyNote,
   onDuplicateVacancy,
   onToggleArchive,
   onDeleteVacancy,
@@ -74,9 +106,15 @@ export function VacanciesTab({
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | VacancyStatus>('all');
+  const [factoryFilter, setFactoryFilter] = useState('');
   const [postVacancy, setPostVacancy] = useState<Vacancy | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
+
+  // Quick inline private note editor state (right on a CRM vacancy row)
+  const [inlineNoteVacancyId, setInlineNoteVacancyId] = useState<string | null>(null);
+  const [inlineFactoryDraft, setInlineFactoryDraft] = useState('');
+  const [inlineNoteDraft, setInlineNoteDraft] = useState('');
 
   // Editor modal state
   const [editorOpen, setEditorOpen] = useState(false);
@@ -95,11 +133,26 @@ export function VacanciesTab({
   const [categoryId, setCategoryId] = useState(categories[0]?.id || '');
   const [tags, setTags] = useState<VacancyTag[]>(['housing']);
   const [status, setStatus] = useState<VacancyStatus>('active');
+  const [privateFactoryName, setPrivateFactoryName] = useState('');
+  const [privateNote, setPrivateNote] = useState('');
+
+  const factoryOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    vacancies.forEach((v) => {
+      const fName = vacancyNotes[v.id]?.factoryName?.trim();
+      if (fName) {
+        counts.set(fName, (counts.get(fName) || 0) + 1);
+      }
+    });
+    return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [vacancies, vacancyNotes]);
 
   const filteredVacancies = useMemo(() => {
     const q = search.trim().toLowerCase();
     return vacancies.filter((v) => {
       if (statusFilter !== 'all' && v.status !== statusFilter) return false;
+      const pNote = vacancyNotes[v.id];
+      if (factoryFilter && (pNote?.factoryName?.trim() || '') !== factoryFilter) return false;
       if (!q) return true;
       const haystack = [
         v.title.ru,
@@ -107,12 +160,26 @@ export function VacanciesTab({
         v.title.pl,
         v.salary.ru,
         v.shortDescription.ru,
+        pNote?.factoryName || '',
+        pNote?.note || '',
       ]
         .join(' ')
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [vacancies, search, statusFilter]);
+  }, [vacancies, vacancyNotes, search, statusFilter, factoryFilter]);
+
+  const openInlineNote = (vId: string) => {
+    const existing = vacancyNotes[vId];
+    setInlineNoteVacancyId(vId);
+    setInlineFactoryDraft(existing?.factoryName || '');
+    setInlineNoteDraft(existing?.note || '');
+  };
+
+  const handleSaveInlineNote = (vId: string) => {
+    onSaveVacancyNote(vId, inlineFactoryDraft.trim(), inlineNoteDraft.trim());
+    setInlineNoteVacancyId(null);
+  };
 
   const handleCopyDirectLink = async (vacancyId: string) => {
     const url = buildVacancyDirectUrl(vacancyId);
@@ -145,6 +212,8 @@ export function VacanciesTab({
     setCategoryId(categories[0]?.id || '');
     setTags(['housing']);
     setStatus('active');
+    setPrivateFactoryName('');
+    setPrivateNote('');
     setEditorOpen(true);
   };
 
@@ -172,6 +241,8 @@ export function VacanciesTab({
     setCategoryId(v.categoryId);
     setTags([...v.tags]);
     setStatus(v.status);
+    setPrivateFactoryName(vacancyNotes[v.id]?.factoryName || '');
+    setPrivateNote(vacancyNotes[v.id]?.note || '');
     setEditorOpen(true);
   };
 
@@ -303,18 +374,24 @@ export function VacanciesTab({
 
     const existing = editingId ? vacancies.find((v) => v.id === editingId) : undefined;
 
-    onSaveVacancy({
-      id: editingId || `vac-${Date.now()}`,
-      title: finalTitle,
-      cityId,
-      categoryId,
-      salary: finalSalary,
-      tags,
-      shortDescription: finalShort,
-      fullDescription: finalFull,
-      status,
-      createdAt: existing?.createdAt || new Date().toISOString(),
-    });
+    onSaveVacancy(
+      {
+        id: editingId || `vac-${Date.now()}`,
+        title: finalTitle,
+        cityId,
+        categoryId,
+        salary: finalSalary,
+        tags,
+        shortDescription: finalShort,
+        fullDescription: finalFull,
+        status,
+        createdAt: existing?.createdAt || new Date().toISOString(),
+      },
+      {
+        factoryName: privateFactoryName.trim(),
+        note: privateNote.trim(),
+      }
+    );
     setEditorOpen(false);
   };
 
@@ -332,10 +409,37 @@ export function VacanciesTab({
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder={vt.searchPlaceholder}
+              placeholder={
+                lang === 'pl'
+                  ? 'Szukaj po ofercie, zakładzie lub notatce...'
+                  : lang === 'ua'
+                    ? 'Пошук за вакансією, заводом або нотаткою...'
+                    : 'Поиск по вакансии, заводу или заметке...'
+              }
               className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 py-2 pr-3.5 pl-10 text-sm text-[#2E1065] placeholder:text-[#6B4C8A]/85 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
             />
           </div>
+
+          {factoryOptions.length > 0 && (
+            <select
+              value={factoryFilter}
+              onChange={(e) => setFactoryFilter(e.target.value)}
+              className="rounded-xl border border-purple-300/80 bg-[#F3E8FF]/95 px-3.5 py-2 text-sm font-bold text-[#6B21A8] focus:border-[#9333EA] focus:outline-none"
+            >
+              <option value="">
+                {lang === 'pl'
+                  ? '🔒 Wszystkie zakłady'
+                  : lang === 'ua'
+                    ? '🔒 Усі заводи'
+                    : '🔒 Все заводы'}
+              </option>
+              {factoryOptions.map(([name, count]) => (
+                <option key={name} value={name}>
+                  {name} ({count})
+                </option>
+              ))}
+            </select>
+          )}
 
           <select
             value={statusFilter}
@@ -363,6 +467,8 @@ export function VacanciesTab({
         {filteredVacancies.map((v) => {
           const city = cities.find((c) => c.id === v.cityId);
           const category = categories.find((c) => c.id === v.categoryId);
+          const pNote = vacancyNotes[v.id];
+          const isEditingInlineNote = inlineNoteVacancyId === v.id;
 
           return (
             <div
@@ -383,6 +489,57 @@ export function VacanciesTab({
                     >
                       {v.status === 'active' ? dict.vacancy.active : dict.vacancy.archived}
                     </span>
+
+                    {/* Confidential Admin-Only Factory Badge right next to Active/Archived */}
+                    {pNote?.factoryName ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFactoryFilter((prev) =>
+                            prev === pNote.factoryName ? '' : pNote.factoryName
+                          )
+                        }
+                        title={
+                          lang === 'pl'
+                            ? 'Tylko w CRM (niewidoczne na stronie) — kliknij, aby filtrować zakład'
+                            : lang === 'ua'
+                              ? 'Тільки в CRM (не видно на сайті) — натисніть, щоб показати всі вакансії цього заводу'
+                              : 'Только в CRM (не видно на сайте) — нажмите, чтобы показать все вакансии этого завода'
+                        }
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-extrabold transition-colors ${
+                          factoryFilter === pNote.factoryName
+                            ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                            : 'border-amber-600/40 bg-amber-100/90 text-amber-950 hover:border-[#9333EA] hover:bg-[#F3E8FF] hover:text-[#6B21A8]'
+                        }`}
+                      >
+                        <Lock className="h-3 w-3 shrink-0" />
+                        <span>{pNote.factoryName}</span>
+                      </button>
+                    ) : null}
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isEditingInlineNote ? setInlineNoteVacancyId(null) : openInlineNote(v.id)
+                      }
+                      className="inline-flex items-center gap-1 rounded-md border border-purple-300/70 bg-[#FAF0D7]/90 px-2 py-0.5 text-[11px] font-bold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#F3E8FF]"
+                    >
+                      <Building2 className="h-3 w-3 shrink-0" />
+                      <span>
+                        {pNote?.factoryName || pNote?.note
+                          ? lang === 'pl'
+                            ? 'Edytuj notatkę'
+                            : lang === 'ua'
+                              ? 'Змінити нотатку'
+                              : 'Изм. заметку'
+                          : lang === 'pl'
+                            ? '+ Zakład / notatka'
+                            : lang === 'ua'
+                              ? '+ Завод / нотатка'
+                              : '+ Завод / заметка'}
+                      </span>
+                    </button>
+
                     <span className="font-semibold text-[#7E22CE]">
                       {city ? pickLocalized(city.name, lang) : '—'}
                     </span>
@@ -405,6 +562,89 @@ export function VacanciesTab({
                   <p className="mt-1 line-clamp-1 text-xs text-[#5B3E82]">
                     {pickLocalized(v.shortDescription, lang)}
                   </p>
+
+                  {/* Private Recruiter Note Preview (never visible on public site) */}
+                  {pNote?.note && !isEditingInlineNote && (
+                    <div className="mt-2 flex items-start gap-1.5 rounded-xl border border-amber-700/25 bg-amber-100/65 px-3 py-2 text-xs leading-relaxed font-medium text-[#2E1065]">
+                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#7E22CE]" />
+                      <div className="min-w-0 break-words whitespace-pre-line">
+                        {renderNoteWithSafeLinks(pNote.note)}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Quick Inline Factory / Private Note Editor */}
+                  {isEditingInlineNote && (
+                    <div className="mt-3 space-y-2.5 rounded-2xl border border-purple-400/50 bg-[#F3E8FF]/75 p-3.5">
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-extrabold text-[#6B21A8]">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Lock className="h-3.5 w-3.5" />
+                          <span>
+                            {lang === 'pl'
+                              ? 'Tylko dla Ciebie w CRM — nie publikuje się na stronie'
+                              : lang === 'ua'
+                                ? 'Тільки для вас у CRM — не публікується на сайті'
+                                : 'Только для вас в CRM — не публикуется на сайте'}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setInlineNoteVacancyId(null)}
+                          className="text-[#5B3E82] hover:text-[#2E1065]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={inlineFactoryDraft}
+                        onChange={(e) => setInlineFactoryDraft(e.target.value)}
+                        placeholder={
+                          lang === 'pl'
+                            ? 'Nazwa zakładu / pracodawcy (np. LG Energy Solution)'
+                            : lang === 'ua'
+                              ? 'Назва заводу / роботодавця (напр. LG Energy Solution)'
+                              : 'Название завода / работодателя (напр. LG Energy Solution)'
+                        }
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-bold text-[#2E1065] placeholder:font-normal placeholder:text-[#6B4C8A]/80 focus:border-[#9333EA] focus:outline-none"
+                      />
+
+                      <textarea
+                        rows={2}
+                        maxLength={1500}
+                        value={inlineNoteDraft}
+                        onChange={(e) => setInlineNoteDraft(e.target.value)}
+                        placeholder={
+                          lang === 'pl'
+                            ? 'Komentarz lub link dla siebie (np. koordynator, stawka partnera, https://...)'
+                            : lang === 'ua'
+                              ? 'Коментар або посилання для себе (напр. координатор, умови, https://...)'
+                              : 'Комментарий или ссылка для себя (напр. координатор, условия партнёра, https://...)'
+                        }
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-medium text-[#2E1065] placeholder:text-[#6B4C8A]/80 focus:border-[#9333EA] focus:outline-none"
+                      />
+
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setInlineNoteVacancyId(null)}
+                          className="rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 text-xs font-semibold text-[#5B3E82]"
+                        >
+                          {vt.cancel}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSaveInlineNote(v.id)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#9333EA] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#7E22CE]"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>{vt.save}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Actions — explicit readable labels for Edit, Delete, Link & Post */}
@@ -762,6 +1002,68 @@ export function VacanciesTab({
                       onChange={(e) => updateLocalizedField(setFullDesc, e.target.value)}
                       className={inputBase}
                     />
+                  </div>
+
+                  {/* Strictly Private Admin-Only Factory & Note Box */}
+                  <div className="space-y-3 rounded-2xl border border-purple-400/50 bg-[#F3E8FF]/70 p-4">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#6B21A8]">
+                      <Lock className="h-4 w-4 shrink-0" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Tylko dla Ciebie w CRM (NIE publikuje się na stronie)'
+                          : lang === 'ua'
+                            ? 'Тільки для вас у CRM (НЕ публікується на сайті)'
+                            : 'Только для вас в CRM (НЕ публикуется на сайте)'}
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                        {lang === 'pl'
+                          ? 'Nazwa zakładu / pracodawcy (wewnętrzna)'
+                          : lang === 'ua'
+                            ? 'Назва заводу / роботодавця (внутрішня)'
+                            : 'Название завода / работодателя (внутреннее)'}
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={privateFactoryName}
+                        onChange={(e) => setPrivateFactoryName(e.target.value)}
+                        placeholder={
+                          lang === 'pl'
+                            ? 'Np. LG Energy Solution, Biskupice'
+                            : lang === 'ua'
+                              ? 'Напр. LG Energy Solution, Biskupice'
+                              : 'Напр. LG Energy Solution, Biskupice'
+                        }
+                        className={inputBase}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                        {lang === 'pl'
+                          ? 'Prywatny komentarz / link dla rekrutera'
+                          : lang === 'ua'
+                            ? 'Особистий коментар / посилання для рекрутера'
+                            : 'Личный комментарий / ссылка для рекрутера'}
+                      </label>
+                      <textarea
+                        rows={3}
+                        maxLength={1500}
+                        value={privateNote}
+                        onChange={(e) => setPrivateNote(e.target.value)}
+                        placeholder={
+                          lang === 'pl'
+                            ? 'Koordynator, stawka partnera, link do tabeli (https://...) — widoczne wyłącznie w CRM'
+                            : lang === 'ua'
+                              ? 'Координатор, умови партнера, посилання на таблицю (https://...) — видно лише в CRM'
+                              : 'Координатор, условия партнёра, ссылка на таблицу (https://...) — видно только в CRM'
+                        }
+                        className={inputBase}
+                      />
+                    </div>
                   </div>
                 </div>
 

@@ -28,6 +28,7 @@ import {
   LocalizedText,
   TelegramSettings,
   Vacancy,
+  VacancyPrivateNote,
 } from '../types';
 import { createSeedDatabase } from './storageService';
 
@@ -240,6 +241,89 @@ export function subscribePrivateTelegram(
       else handleFirestoreError(error, OperationType.GET, path);
     }
   );
+}
+
+export function subscribeVacancyNotes(
+  onData: (notes: Record<string, VacancyPrivateNote>) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'vacancy_notes';
+  return onSnapshot(
+    collection(firestoreDb, 'vacancy_notes'),
+    (snapshot) => {
+      const map: Record<string, VacancyPrivateNote> = {};
+      snapshot.docs.forEach((d) => {
+        const raw = d.data() as Partial<VacancyPrivateNote>;
+        const id = raw.vacancyId || d.id;
+        map[id] = {
+          vacancyId: id,
+          factoryName: raw.factoryName || '',
+          note: raw.note || '',
+          updatedAt: raw.updatedAt || '',
+        };
+      });
+      onData(map);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function saveVacancyNoteToCloud(
+  vacancyId: string,
+  factoryName: string,
+  note: string
+): Promise<void> {
+  const cleanId = sanitizeId(vacancyId, 'vac');
+  const cleanFactory = clamp(factoryName, 200);
+  const cleanNote = clamp(note, 1500);
+  const path = `vacancy_notes/${cleanId}`;
+  const ref = doc(firestoreDb, 'vacancy_notes', cleanId);
+
+  try {
+    if (!cleanFactory && !cleanNote) {
+      const existingSnap = await getDoc(ref);
+      if (existingSnap.exists()) {
+        await deleteDoc(ref);
+      }
+      return;
+    }
+
+    const payload: VacancyPrivateNote = {
+      vacancyId: cleanId,
+      factoryName: cleanFactory,
+      note: cleanNote,
+      updatedAt: new Date().toISOString(),
+    };
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        factoryName: payload.factoryName,
+        note: payload.note,
+        updatedAt: payload.updatedAt,
+      });
+    } else {
+      await setDoc(ref, payload);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteVacancyNoteFromCloud(vacancyId: string): Promise<void> {
+  const cleanId = sanitizeId(vacancyId, 'vac');
+  const path = `vacancy_notes/${cleanId}`;
+  try {
+    const ref = doc(firestoreDb, 'vacancy_notes', cleanId);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await deleteDoc(ref);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }
 
 export async function saveVacancyToCloud(vacancy: Vacancy): Promise<void> {

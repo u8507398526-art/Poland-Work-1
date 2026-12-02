@@ -47,6 +47,13 @@ export interface Vacancy {
   createdAt: string;
 }
 
+export interface VacancyPrivateNote {
+  vacancyId: string;
+  factoryName: string;
+  note: string;
+  updatedAt: string;
+}
+
 export type DocumentStatus =
   | 'pesel_ukr'
   | 'karta_pobytu'

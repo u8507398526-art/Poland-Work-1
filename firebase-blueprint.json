@@ -85,6 +85,18 @@
         "addedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["email", "addedAt"]
+    },
+    "VacancyPrivateNote": {
+      "title": "VacancyPrivateNote",
+      "description": "Strictly admin-only internal factory name and confidential recruiter comment for a vacancy. Never exposed to the public website.",
+      "type": "object",
+      "properties": {
+        "vacancyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "factoryName": { "type": "string", "maxLength": 200 },
+        "note": { "type": "string", "maxLength": 1500 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["vacancyId", "factoryName", "note", "updatedAt"]
     }
   },
   "firestore": {
@@ -107,6 +119,10 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
       "description": "Authorized admin UID registry managed exclusively by bootstrapped admin."
+    },
+    "/vacancy_notes/{vacancyId}": {
+      "schema": { "$ref": "#/entities/VacancyPrivateNote" },
+      "description": "Confidential admin-only factory names and internal notes for vacancies. Strictly unreadable by public visitors."
     }
   }
 }

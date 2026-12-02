@@ -39,15 +39,18 @@ import {
   createCandidateInCloud,
   deleteCandidateFromCloud,
   deleteVacancyFromCloud,
+  deleteVacancyNoteFromCloud,
   replaceCloudDatabase,
   savePrivateTelegramToCloud,
   savePublicConfigToCloud,
+  saveVacancyNoteToCloud,
   saveVacancyToCloud,
   seedCloudDatabaseIfEmpty,
   subscribeCandidates,
   subscribePrivateTelegram,
   subscribePublicConfig,
   subscribeVacancies,
+  subscribeVacancyNotes,
   updateCandidateInCloud,
 } from './services/firebaseService';
 import {
@@ -67,6 +70,7 @@ import {
   Language,
   TelegramSettings,
   Vacancy,
+  VacancyPrivateNote,
   VacancyTag,
 } from './types';
 import heroWarsawImg from './assets/images/hero_warsaw_lilac_twilight_1796128695336.jpg';
@@ -99,6 +103,7 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [vacancyNotes, setVacancyNotes] = useState<Record<string, VacancyPrivateNote>>({});
   const hasCloudConfigRef = useRef(false);
   const seedAttemptedRef = useRef(false);
 
@@ -257,9 +262,14 @@ export default function App() {
       }
     });
 
+    const unsubVacancyNotes = subscribeVacancyNotes((notes) => {
+      setVacancyNotes(notes);
+    });
+
     return () => {
       unsubCandidates();
       unsubTelegram();
+      unsubVacancyNotes();
     };
   }, [authReady, isAdmin, currentUser]);
 
@@ -439,15 +449,31 @@ export default function App() {
   };
 
   // Cloud Admin mutation handlers
-  const handleSaveVacancy = async (vacancy: Vacancy) => {
+  const handleSaveVacancy = async (
+    vacancy: Vacancy,
+    privateNote?: { factoryName: string; note: string }
+  ) => {
     await saveVacancyToCloud(vacancy);
+    if (privateNote) {
+      await saveVacancyNoteToCloud(vacancy.id, privateNote.factoryName, privateNote.note);
+    }
+    showToast(dict.admin.settingsTab.saved);
+  };
+
+  const handleSaveVacancyNote = async (
+    vacancyId: string,
+    factoryName: string,
+    note: string
+  ) => {
+    await saveVacancyNoteToCloud(vacancyId, factoryName, note);
     showToast(dict.admin.settingsTab.saved);
   };
 
   const handleDuplicateVacancy = async (vacancy: Vacancy) => {
+    const newId = `vac-${Date.now()}`;
     const copy: Vacancy = {
       ...vacancy,
-      id: `vac-${Date.now()}`,
+      id: newId,
       title: {
         ru: `${vacancy.title.ru} (копия)`,
         ua: `${vacancy.title.ua} (копія)`,
@@ -456,6 +482,10 @@ export default function App() {
       createdAt: new Date().toISOString(),
     };
     await saveVacancyToCloud(copy);
+    const existingNote = vacancyNotes[vacancy.id];
+    if (existingNote && (existingNote.factoryName || existingNote.note)) {
+      await saveVacancyNoteToCloud(newId, existingNote.factoryName, existingNote.note);
+    }
     showToast(dict.admin.vacanciesTab.duplicate);
   };
 
@@ -470,6 +500,9 @@ export default function App() {
 
   const handleDeleteVacancy = async (vacancyId: string) => {
     await deleteVacancyFromCloud(vacancyId);
+    await deleteVacancyNoteFromCloud(vacancyId).catch(() => {
+      // Non-blocking cleanup if note didn't exist
+    });
   };
 
   const handleUpdateCandidate = async (candidate: Candidate) => {
@@ -571,11 +604,13 @@ export default function App() {
           onChangeLang={setLang}
           adminEmail={currentUser?.email || ''}
           db={db}
+          vacancyNotes={vacancyNotes}
           currencyRates={currencyRates}
           onSaveCurrencyRates={handleSaveCurrencyRates}
           onExitToSite={() => setIsAdminView(false)}
           onLogout={handleLogout}
           onSaveVacancy={handleSaveVacancy}
+          onSaveVacancyNote={handleSaveVacancyNote}
           onDuplicateVacancy={handleDuplicateVacancy}
           onToggleArchive={handleToggleArchive}
           onDeleteVacancy={handleDeleteVacancy}

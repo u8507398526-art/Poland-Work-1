@@ -184,6 +184,16 @@ service cloud.firestore {
         data.addedAt is string && data.addedAt.size() >= 10 && data.addedAt.size() <= 64;
     }
 
+    function isValidVacancyNote(data, vacancyId) {
+      return data.keys().hasAll(['vacancyId', 'factoryName', 'note', 'updatedAt']) &&
+        data.keys().hasOnly(['vacancyId', 'factoryName', 'note', 'updatedAt']) &&
+        data.vacancyId == vacancyId &&
+        isValidId(data.vacancyId) &&
+        data.factoryName is string && data.factoryName.size() <= 200 &&
+        data.note is string && data.note.size() <= 1500 &&
+        data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 64;
+    }
+
     // --- Collection 1: Vacancies ---
     match /vacancies/{vacancyId} {
       allow get: if isValidId(vacancyId) && (resource == null || existing().status == 'active' || isAdmin());
@@ -256,6 +266,19 @@ service cloud.firestore {
         isBootstrappedAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly(['email']);
       allow delete: if isValidId(adminUid) && isBootstrappedAdmin();
+    }
+
+    // --- Collection 6: Private Admin-Only Vacancy Notes (Confidential Factory Names / NDA Notes) ---
+    match /vacancy_notes/{vacancyId} {
+      allow get: if isValidId(vacancyId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(vacancyId) && isValidVacancyNote(incoming(), vacancyId) && isAdmin();
+      allow update: if isValidVacancyNote(incoming(), vacancyId) &&
+        isValidId(vacancyId) &&
+        incoming().vacancyId == existing().vacancyId &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['factoryName', 'note', 'updatedAt']);
+      allow delete: if isValidId(vacancyId) && isAdmin();
     }
   }
 }
