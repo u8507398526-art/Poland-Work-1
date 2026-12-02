@@ -54,6 +54,25 @@ export interface VacancyPrivateNote {
   updatedAt: string;
 }
 
+export type PayoutCurrency = 'PLN' | 'EUR' | 'USD' | 'UAH';
+
+export interface CandidatePayout {
+  id: string;
+  candidateId: string | null;
+  candidateName: string;
+  vacancyId: string | null;
+  factoryName: string;
+  amount: number;
+  currency: PayoutCurrency;
+  isPaid: boolean;
+  arrivalDate: string; // YYYY-MM-DD or '' (дата прихода / приезда)
+  employmentDate: string; // YYYY-MM-DD or '' (дата трудоустройства)
+  paidDate: string; // YYYY-MM-DD or '' (дата оплаты)
+  note: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type DocumentStatus =
   | 'pesel_ukr'
   | 'karta_pobytu'

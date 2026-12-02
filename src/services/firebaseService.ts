@@ -22,10 +22,12 @@ import {
   AgencyContacts,
   AppDatabase,
   Candidate,
+  CandidatePayout,
   Category,
   City,
   ContactLogEntry,
   LocalizedText,
+  PayoutCurrency,
   TelegramSettings,
   Vacancy,
   VacancyPrivateNote,
@@ -317,6 +319,124 @@ export async function deleteVacancyNoteFromCloud(vacancyId: string): Promise<voi
   const path = `vacancy_notes/${cleanId}`;
   try {
     const ref = doc(firestoreDb, 'vacancy_notes', cleanId);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await deleteDoc(ref);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+const ALLOWED_PAYOUT_CURRENCIES: PayoutCurrency[] = ['PLN', 'EUR', 'USD', 'UAH'];
+
+export function sanitizeCandidatePayoutPayload(p: CandidatePayout): CandidatePayout {
+  const id = sanitizeId(p.id, 'pay');
+  const nowIso = new Date().toISOString();
+  const parsedAmount = Number(p.amount);
+  const safeAmount =
+    Number.isFinite(parsedAmount) && parsedAmount >= 0
+      ? Math.min(1000000, Math.round(parsedAmount * 100) / 100)
+      : 0;
+  const safeCurrency: PayoutCurrency = ALLOWED_PAYOUT_CURRENCIES.includes(p.currency)
+    ? p.currency
+    : 'PLN';
+
+  return {
+    id,
+    candidateId: p.candidateId ? clamp(p.candidateId, 128) : null,
+    candidateName: clamp(p.candidateName, 150) || '—',
+    vacancyId: p.vacancyId ? clamp(p.vacancyId, 128) : null,
+    factoryName: clamp(p.factoryName, 200),
+    amount: safeAmount,
+    currency: safeCurrency,
+    isPaid: Boolean(p.isPaid),
+    arrivalDate: clamp(p.arrivalDate, 20),
+    employmentDate: clamp(p.employmentDate, 20),
+    paidDate: clamp(p.paidDate, 20),
+    note: clamp(p.note, 1000),
+    createdAt: clamp(p.createdAt || nowIso, 64),
+    updatedAt: clamp(p.updatedAt || nowIso, 64),
+  };
+}
+
+export function subscribeCandidatePayouts(
+  onData: (payouts: CandidatePayout[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'candidate_payouts';
+  return onSnapshot(
+    collection(firestoreDb, 'candidate_payouts'),
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((d) => {
+          const raw = d.data() as Partial<CandidatePayout>;
+          return {
+            id: raw.id || d.id,
+            candidateId: raw.candidateId ?? null,
+            candidateName: raw.candidateName || '',
+            vacancyId: raw.vacancyId ?? null,
+            factoryName: raw.factoryName || '',
+            amount: typeof raw.amount === 'number' && Number.isFinite(raw.amount) ? raw.amount : 0,
+            currency: ALLOWED_PAYOUT_CURRENCIES.includes(raw.currency as PayoutCurrency)
+              ? (raw.currency as PayoutCurrency)
+              : 'PLN',
+            isPaid: Boolean(raw.isPaid),
+            arrivalDate: raw.arrivalDate || '',
+            employmentDate: raw.employmentDate || '',
+            paidDate: raw.paidDate || '',
+            note: raw.note || '',
+            createdAt: raw.createdAt || '',
+            updatedAt: raw.updatedAt || '',
+          } as CandidatePayout;
+        })
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      onData(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function saveCandidatePayoutToCloud(payout: CandidatePayout): Promise<void> {
+  const clean = sanitizeCandidatePayoutPayload({
+    ...payout,
+    updatedAt: new Date().toISOString(),
+  });
+  const path = `candidate_payouts/${clean.id}`;
+  try {
+    const ref = doc(firestoreDb, 'candidate_payouts', clean.id);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        candidateId: clean.candidateId,
+        candidateName: clean.candidateName,
+        vacancyId: clean.vacancyId,
+        factoryName: clean.factoryName,
+        amount: clean.amount,
+        currency: clean.currency,
+        isPaid: clean.isPaid,
+        arrivalDate: clean.arrivalDate,
+        employmentDate: clean.employmentDate,
+        paidDate: clean.paidDate,
+        note: clean.note,
+        updatedAt: clean.updatedAt,
+      });
+    } else {
+      await setDoc(ref, clean);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteCandidatePayoutFromCloud(payoutId: string): Promise<void> {
+  const cleanId = sanitizeId(payoutId, 'pay');
+  const path = `candidate_payouts/${cleanId}`;
+  try {
+    const ref = doc(firestoreDb, 'candidate_payouts', cleanId);
     const existingSnap = await getDoc(ref);
     if (existingSnap.exists()) {
       await deleteDoc(ref);

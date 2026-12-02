@@ -3,13 +3,24 @@ import {
   ArrowRight,
   Briefcase,
   CalendarClock,
+  CheckCircle2,
+  Clock,
   PhoneCall,
   Plus,
   UserPlus,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { pickLocalized, translations } from '../../i18n/translations';
-import { Candidate, CandidateStatus, Category, Language, Vacancy } from '../../types';
+import {
+  Candidate,
+  CandidatePayout,
+  CandidateStatus,
+  Category,
+  Language,
+  PayoutCurrency,
+  Vacancy,
+} from '../../types';
 import { formatShortDate, getExpiryInfo, isIsoToday } from '../../utils/dateUtils';
 
 interface DashboardTabProps {
@@ -17,9 +28,11 @@ interface DashboardTabProps {
   vacancies: Vacancy[];
   candidates: Candidate[];
   categories: Category[];
+  payouts: CandidatePayout[];
   onOpenCandidate: (candidateId: string) => void;
   onGoToCandidates: () => void;
   onGoToVacancies: () => void;
+  onGoToPayouts: () => void;
   onCreateVacancy: () => void;
 }
 
@@ -46,9 +59,11 @@ export function DashboardTab({
   vacancies,
   candidates,
   categories,
+  payouts,
   onOpenCandidate,
   onGoToCandidates,
   onGoToVacancies,
+  onGoToPayouts,
   onCreateVacancy,
 }: DashboardTabProps) {
   const dict = translations[lang];
@@ -57,6 +72,21 @@ export function DashboardTab({
   const activeVacanciesCount = vacancies.filter((v) => v.status === 'active').length;
   const totalCandidatesCount = candidates.length;
   const newTodayCount = candidates.filter((c) => isIsoToday(c.createdAt)).length;
+
+  const formatPayoutSums = (items: CandidatePayout[]) => {
+    const map = new Map<PayoutCurrency, number>();
+    items.forEach((p) => map.set(p.currency, (map.get(p.currency) || 0) + (p.amount || 0)));
+    if (map.size === 0) return '0 PLN';
+    return Array.from(map.entries())
+      .map(
+        ([cur, val]) =>
+          `${new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(val)} ${cur}`
+      )
+      .join(' + ');
+  };
+
+  const unpaidPayouts = payouts.filter((p) => !p.isPaid);
+  const paidPayouts = payouts.filter((p) => p.isPaid);
 
   const expiringCandidates = candidates
     .map((c) => ({ candidate: c, expiry: getExpiryInfo(c.documentExpiryDate) }))
@@ -173,6 +203,75 @@ export function DashboardTab({
           </div>
         </div>
       </div>
+
+      {/* Private Payouts & Commissions Snapshot */}
+      <section className="glass-panel flex flex-col justify-between gap-4 rounded-2xl border border-amber-400/70 p-5 sm:flex-row sm:items-center">
+        <div className="flex flex-wrap items-center gap-5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-900">
+              <Wallet className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="text-xs font-extrabold text-[#2E1065]">
+                {lang === 'ua'
+                  ? 'Облік виплат (тільки для вас)'
+                  : lang === 'pl'
+                    ? 'Rozliczenia (tylko dla Ciebie)'
+                    : 'Учёт выплат (только для вас)'}
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                <span className="inline-flex items-center gap-1 font-bold text-amber-950">
+                  <Clock className="h-3.5 w-3.5 text-amber-700" />
+                  <span>
+                    {lang === 'ua'
+                      ? 'Винні:'
+                      : lang === 'pl'
+                        ? 'Do zapłaty:'
+                        : 'Должны:'}
+                  </span>
+                  <strong className="font-mono tabular-nums">
+                    {formatPayoutSums(unpaidPayouts)}
+                  </strong>
+                  <span className="font-mono text-[11px] text-amber-800">
+                    ({unpaidPayouts.length})
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 font-bold text-emerald-900">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                  <span>
+                    {lang === 'ua'
+                      ? 'Оплачено:'
+                      : lang === 'pl'
+                        ? 'Opłacono:'
+                        : 'Оплачено:'}
+                  </span>
+                  <strong className="font-mono tabular-nums">
+                    {formatPayoutSums(paidPayouts)}
+                  </strong>
+                  <span className="font-mono text-[11px] text-emerald-700">
+                    ({paidPayouts.length})
+                  </span>
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onGoToPayouts}
+          className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-amber-400/80 bg-[#FAF0D7] px-3.5 py-2 text-xs font-bold text-[#2E1065] transition-colors hover:border-[#9333EA] hover:bg-[#F3E8FF] whitespace-nowrap"
+        >
+          <span>
+            {lang === 'ua'
+              ? 'Відкрити виплати'
+              : lang === 'pl'
+                ? 'Otwórz rozliczenia'
+                : 'Открыть выплаты'}
+          </span>
+          <ArrowRight className="h-3.5 w-3.5" />
+        </button>
+      </section>
 
       {/* Prominent Document Expiry Reminder Widget */}
       <section className="glass-panel-strong rounded-3xl p-6">

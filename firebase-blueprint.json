@@ -97,6 +97,28 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["vacancyId", "factoryName", "note", "updatedAt"]
+    },
+    "CandidatePayout": {
+      "title": "CandidatePayout",
+      "description": "Strictly admin-only recruiter commission/payout ledger tracking expected amount, paid/unpaid status, arrival date, employment date, and factory.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "candidateId": { "type": "string", "maxLength": 128 },
+        "candidateName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "vacancyId": { "type": "string", "maxLength": 128 },
+        "factoryName": { "type": "string", "maxLength": 200 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "enum": ["PLN", "EUR", "USD", "UAH"] },
+        "isPaid": { "type": "boolean" },
+        "arrivalDate": { "type": "string", "maxLength": 20 },
+        "employmentDate": { "type": "string", "maxLength": 20 },
+        "paidDate": { "type": "string", "maxLength": 20 },
+        "note": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "candidateName", "amount", "currency", "isPaid", "arrivalDate", "employmentDate", "paidDate", "note", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -123,6 +145,10 @@
     "/vacancy_notes/{vacancyId}": {
       "schema": { "$ref": "#/entities/VacancyPrivateNote" },
       "description": "Confidential admin-only factory names and internal notes for vacancies. Strictly unreadable by public visitors."
+    },
+    "/candidate_payouts/{payoutId}": {
+      "schema": { "$ref": "#/entities/CandidatePayout" },
+      "description": "Strictly admin-only recruiter commission/payout accounting records. Never readable or writable by public visitors."
     }
   }
 }

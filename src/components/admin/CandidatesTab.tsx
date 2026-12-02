@@ -4,12 +4,15 @@ import {
   AlertTriangle,
   CalendarClock,
   Car,
+  CheckCircle2,
+  Clock,
   Copy,
   Download,
   History,
   Home,
   Kanban,
   List,
+  Lock,
   MessageCircle,
   MessageSquareText,
   Phone,
@@ -21,11 +24,13 @@ import {
   Send,
   Trash2,
   UserPlus,
+  Wallet,
   X,
 } from 'lucide-react';
 import { pickLocalized, translations } from '../../i18n/translations';
 import {
   Candidate,
+  CandidatePayout,
   CandidateStatus,
   Category,
   City,
@@ -35,9 +40,11 @@ import {
   DocumentStatus,
   DriverCategory,
   Language,
+  PayoutCurrency,
   PolishLevel,
   SanepidStatus,
   Vacancy,
+  VacancyPrivateNote,
 } from '../../types';
 import { storageService } from '../../services/storageService';
 import {
@@ -52,6 +59,8 @@ interface CandidatesTabProps {
   lang: Language;
   candidates: Candidate[];
   vacancies: Vacancy[];
+  vacancyNotes: Record<string, VacancyPrivateNote>;
+  payouts: CandidatePayout[];
   cities: City[];
   categories: Category[];
   initialSelectedCandidateId: string | null;
@@ -59,6 +68,8 @@ interface CandidatesTabProps {
   onCreateCandidate: (candidate: Candidate) => Promise<void> | void;
   onUpdateCandidate: (candidate: Candidate) => void;
   onDeleteCandidate: (candidateId: string) => void;
+  onSavePayout: (payout: CandidatePayout) => Promise<void> | void;
+  onDeletePayout: (payoutId: string) => Promise<void> | void;
   onShowToast: (msg: string) => void;
 }
 
@@ -100,10 +111,19 @@ const DRIVER_LIST: DriverCategory[] = ['B', 'C', 'C+E', 'D', 'UDT'];
 const CRM_STATUSES: CandidateStatus[] = ['new', 'in_progress', 'reserve', 'employed', 'rejected'];
 const CONTACT_CHANNELS: ContactLogChannel[] = ['phone', 'telegram', 'whatsapp', 'viber', 'note'];
 
+const PAYOUT_CURRENCIES: PayoutCurrency[] = ['PLN', 'EUR', 'USD', 'UAH'];
+
+function getTodayIsoLocal(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 export function CandidatesTab({
   lang,
   candidates,
   vacancies,
+  vacancyNotes,
+  payouts,
   cities,
   categories,
   initialSelectedCandidateId,
@@ -111,6 +131,8 @@ export function CandidatesTab({
   onCreateCandidate,
   onUpdateCandidate,
   onDeleteCandidate,
+  onSavePayout,
+  onDeletePayout,
   onShowToast,
 }: CandidatesTabProps) {
   const dict = translations[lang];
@@ -145,6 +167,16 @@ export function CandidatesTab({
   const [newLogChannel, setNewLogChannel] = useState<ContactLogChannel>('phone');
   const [newLogText, setNewLogText] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // Candidate payout draft state (synced with /candidate_payouts)
+  const [draftPayoutAmount, setDraftPayoutAmount] = useState('');
+  const [draftPayoutCurrency, setDraftPayoutCurrency] = useState<PayoutCurrency>('PLN');
+  const [draftPayoutIsPaid, setDraftPayoutIsPaid] = useState(false);
+  const [draftPayoutArrivalDate, setDraftPayoutArrivalDate] = useState('');
+  const [draftPayoutEmploymentDate, setDraftPayoutEmploymentDate] = useState('');
+  const [draftPayoutPaidDate, setDraftPayoutPaidDate] = useState('');
+  const [draftPayoutFactory, setDraftPayoutFactory] = useState('');
+  const [draftPayoutNote, setDraftPayoutNote] = useState('');
 
   // Manual candidate creation modal state
   const [createOpen, setCreateOpen] = useState(false);
@@ -339,9 +371,24 @@ export function CandidatesTab({
     }
   }, [initialSelectedCandidateId, onClearInitialSelected]);
 
+  const payoutsByCandidateId = useMemo(() => {
+    const map: Record<string, CandidatePayout> = {};
+    payouts.forEach((p) => {
+      if (p.candidateId && !map[p.candidateId]) {
+        map[p.candidateId] = p;
+      }
+    });
+    return map;
+  }, [payouts]);
+
   const selectedCandidate = useMemo(
     () => candidates.find((c) => c.id === selectedId) || null,
     [candidates, selectedId]
+  );
+
+  const selectedCandidatePayout = useMemo(
+    () => (selectedCandidate ? payoutsByCandidateId[selectedCandidate.id] || null : null),
+    [selectedCandidate, payoutsByCandidateId]
   );
 
   useEffect(() => {
@@ -354,8 +401,21 @@ export function CandidatesTab({
       setDraftContactLogs(selectedCandidate.contactLogs || []);
       setNewLogText('');
       setConfirmDelete(false);
+
+      const linkedPayout = payoutsByCandidateId[selectedCandidate.id] || null;
+      const defaultFactory =
+        (selectedCandidate.vacancyId && vacancyNotes[selectedCandidate.vacancyId]?.factoryName) ||
+        '';
+      setDraftPayoutAmount(linkedPayout && linkedPayout.amount > 0 ? String(linkedPayout.amount) : '');
+      setDraftPayoutCurrency(linkedPayout?.currency || 'PLN');
+      setDraftPayoutIsPaid(Boolean(linkedPayout?.isPaid));
+      setDraftPayoutArrivalDate(linkedPayout?.arrivalDate || '');
+      setDraftPayoutEmploymentDate(linkedPayout?.employmentDate || '');
+      setDraftPayoutPaidDate(linkedPayout?.paidDate || '');
+      setDraftPayoutFactory(linkedPayout?.factoryName || defaultFactory);
+      setDraftPayoutNote(linkedPayout?.note || '');
     }
-  }, [selectedCandidate]);
+  }, [selectedCandidate, payoutsByCandidateId, vacancyNotes]);
 
   const cityOptions = useMemo(() => {
     const unique = new Set<string>();
@@ -490,7 +550,42 @@ export function CandidatesTab({
     }
   };
 
-  const handleSaveSelected = () => {
+  const persistCandidatePayoutIfFilled = async (candidate: Candidate) => {
+    const parsedAmount = parseFloat(draftPayoutAmount.replace(',', '.'));
+    const hasAmount = Number.isFinite(parsedAmount) && parsedAmount > 0;
+    const hasDatesOrNote = Boolean(
+      draftPayoutArrivalDate ||
+        draftPayoutEmploymentDate ||
+        draftPayoutPaidDate ||
+        draftPayoutNote.trim() ||
+        draftPayoutIsPaid
+    );
+
+    if (!selectedCandidatePayout && !hasAmount && !hasDatesOrNote) {
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const payload: CandidatePayout = {
+      id: selectedCandidatePayout?.id || `pay-${candidate.id}`,
+      candidateId: candidate.id,
+      candidateName: candidate.fullName,
+      vacancyId: selectedCandidatePayout?.vacancyId ?? candidate.vacancyId ?? null,
+      factoryName: draftPayoutFactory.trim(),
+      amount: hasAmount ? Math.round(parsedAmount * 100) / 100 : 0,
+      currency: draftPayoutCurrency,
+      isPaid: draftPayoutIsPaid,
+      arrivalDate: draftPayoutArrivalDate,
+      employmentDate: draftPayoutEmploymentDate,
+      paidDate: draftPayoutIsPaid ? draftPayoutPaidDate || getTodayIsoLocal() : '',
+      note: draftPayoutNote.trim(),
+      createdAt: selectedCandidatePayout?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+    await onSavePayout(payload);
+  };
+
+  const handleSaveSelected = async () => {
     if (!selectedCandidate) return;
     onUpdateCandidate({
       ...selectedCandidate,
@@ -501,6 +596,7 @@ export function CandidatesTab({
       nextCallDate: draftNextCallDate,
       contactLogs: draftContactLogs,
     });
+    await persistCandidatePayoutIfFilled(selectedCandidate);
     onShowToast(ct.savedToast);
   };
 
@@ -806,6 +902,23 @@ export function CandidatesTab({
 
                         <div className="mt-2 flex flex-wrap gap-1">
                           {renderExpiryBadge(c.documentExpiryDate)}
+                          {payoutsByCandidateId[c.id] && (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${
+                                payoutsByCandidateId[c.id].isPaid
+                                  ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
+                                  : 'border-amber-400 bg-amber-100 text-amber-950'
+                              }`}
+                            >
+                              {payoutsByCandidateId[c.id].isPaid ? (
+                                <CheckCircle2 className="h-3 w-3" />
+                              ) : (
+                                <Clock className="h-3 w-3" />
+                              )}
+                              {payoutsByCandidateId[c.id].amount}{' '}
+                              {payoutsByCandidateId[c.id].currency}
+                            </span>
+                          )}
                           {c.nextCallDate && (
                             <span className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-[#F8F4FF] px-2 py-0.5 font-mono text-[10px] font-bold text-[#7E22CE] tabular-nums">
                               <PhoneCall className="h-3 w-3" />
@@ -887,6 +1000,29 @@ export function CandidatesTab({
                       >
                         {dict.candidateStatuses[c.status]}
                       </span>
+                      {payoutsByCandidateId[c.id] && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
+                            payoutsByCandidateId[c.id].isPaid
+                              ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
+                              : 'border-amber-400 bg-amber-100 text-amber-950'
+                          }`}
+                        >
+                          <Wallet className="h-3 w-3" />
+                          {payoutsByCandidateId[c.id].amount} {payoutsByCandidateId[c.id].currency} ·{' '}
+                          {payoutsByCandidateId[c.id].isPaid
+                            ? lang === 'pl'
+                              ? 'Opłacone'
+                              : lang === 'ua'
+                                ? 'Оплачено'
+                                : 'Оплачено'
+                            : lang === 'pl'
+                              ? 'Nieopłacone'
+                              : lang === 'ua'
+                                ? 'Не оплачено'
+                                : 'Не оплачено'}
+                        </span>
+                      )}
                       {renderExpiryBadge(c.documentExpiryDate)}
                       {c.nextCallDate && (
                         <span className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-[#F3E8FF] px-2 py-0.5 font-mono text-[11px] font-bold text-[#7E22CE] tabular-nums">
@@ -1159,6 +1295,226 @@ export function CandidatesTab({
                       </button>
                     ))}
                   </div>
+                </div>
+
+                {/* Private Commission / Payout & Employment Dates Editor */}
+                <div className="space-y-3 rounded-2xl border border-amber-400/80 bg-amber-50/75 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-950">
+                      <Wallet className="h-4 w-4 text-amber-700" />
+                      <span>
+                        {lang === 'ua'
+                          ? 'Облік виплати та дат (тільки для вас)'
+                          : lang === 'pl'
+                            ? 'Rozliczenie i daty (tylko dla Ciebie)'
+                            : 'Учёт выплаты и дат (только для вас)'}
+                      </span>
+                    </div>
+                    <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/70 bg-amber-100/90 px-2 py-0.5 text-[10px] font-bold text-amber-950">
+                      <Lock className="h-2.5 w-2.5" />
+                      CRM
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="col-span-2">
+                      <label className="mb-1 block text-[11px] font-bold text-amber-950">
+                        {lang === 'ua'
+                          ? 'Сума до виплати'
+                          : lang === 'pl'
+                            ? 'Kwota prowizji'
+                            : 'Сумма к выплате'}
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="1000000"
+                        value={draftPayoutAmount}
+                        onChange={(e) => setDraftPayoutAmount(e.target.value)}
+                        placeholder="500"
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-amber-950">
+                        {lang === 'ua' ? 'Валюта' : lang === 'pl' ? 'Waluta' : 'Валюта'}
+                      </label>
+                      <select
+                        value={draftPayoutCurrency}
+                        onChange={(e) => setDraftPayoutCurrency(e.target.value as PayoutCurrency)}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-2.5 py-2 font-mono text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      >
+                        {PAYOUT_CURRENCIES.map((cur) => (
+                          <option key={cur} value={cur}>
+                            {cur}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Paid / Unpaid toggle */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDraftPayoutIsPaid(false)}
+                      className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
+                        !draftPayoutIsPaid
+                          ? 'border-amber-500 bg-amber-200/90 text-amber-950'
+                          : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82]'
+                      }`}
+                    >
+                      <Clock className="h-3.5 w-3.5" />
+                      <span>
+                        {lang === 'ua'
+                          ? 'Не оплачено'
+                          : lang === 'pl'
+                            ? 'Nieopłacone'
+                            : 'Не оплачено'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDraftPayoutIsPaid(true);
+                        if (!draftPayoutPaidDate) setDraftPayoutPaidDate(getTodayIsoLocal());
+                      }}
+                      className={`inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
+                        draftPayoutIsPaid
+                          ? 'border-emerald-500 bg-emerald-100 text-emerald-950'
+                          : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82]'
+                      }`}
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      <span>
+                        {lang === 'ua'
+                          ? 'Оплачено'
+                          : lang === 'pl'
+                            ? 'Opłacone'
+                            : 'Оплачено'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Arrival & Employment Dates */}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-amber-950">
+                        {lang === 'ua'
+                          ? 'Дата приходу'
+                          : lang === 'pl'
+                            ? 'Data przyjazdu'
+                            : 'Дата прихода'}
+                      </label>
+                      <input
+                        type="date"
+                        value={draftPayoutArrivalDate}
+                        onChange={(e) => setDraftPayoutArrivalDate(e.target.value)}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-amber-950">
+                        {lang === 'ua'
+                          ? 'Дата працевлаштування'
+                          : lang === 'pl'
+                            ? 'Data zatrudnienia'
+                            : 'Дата трудоустройства'}
+                      </label>
+                      <input
+                        type="date"
+                        value={draftPayoutEmploymentDate}
+                        onChange={(e) => setDraftPayoutEmploymentDate(e.target.value)}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {draftPayoutIsPaid && (
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-emerald-900">
+                        {lang === 'ua'
+                          ? 'Дата оплати'
+                          : lang === 'pl'
+                            ? 'Data wpłaty'
+                            : 'Дата оплаты'}
+                      </label>
+                      <input
+                        type="date"
+                        value={draftPayoutPaidDate}
+                        onChange={(e) => setDraftPayoutPaidDate(e.target.value)}
+                        className="w-full rounded-xl border border-emerald-400/70 bg-emerald-50 px-3 py-1.5 font-mono text-xs font-semibold text-emerald-950 focus:border-emerald-600 focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-amber-950">
+                        {lang === 'ua'
+                          ? 'Завод / роботодавець'
+                          : lang === 'pl'
+                            ? 'Zakład / pracodawca'
+                            : 'Завод / работодатель'}
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={draftPayoutFactory}
+                        onChange={(e) => setDraftPayoutFactory(e.target.value)}
+                        placeholder={lang === 'pl' ? 'Nazwa zakładu...' : 'Название завода...'}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-[11px] font-bold text-amber-950">
+                        {lang === 'ua'
+                          ? 'Коментар по оплаті'
+                          : lang === 'pl'
+                            ? 'Uwagi do płatności'
+                            : 'Комментарий по оплате'}
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={1000}
+                        value={draftPayoutNote}
+                        onChange={(e) => setDraftPayoutNote(e.target.value)}
+                        placeholder={
+                          lang === 'pl' ? 'Np. po 30 dniach...' : 'Напр.: после 30 дней...'
+                        }
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 text-xs text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {selectedCandidatePayout && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onDeletePayout(selectedCandidatePayout.id);
+                          onShowToast(
+                            lang === 'pl'
+                              ? 'Rozliczenie usunięte'
+                              : lang === 'ua'
+                                ? 'Запис виплати видалено'
+                                : 'Запись выплаты удалена'
+                          );
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 hover:underline"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Usuń wpis rozliczenia'
+                            : lang === 'ua'
+                              ? 'Видалити запис виплати'
+                              : 'Удалить запись выплаты'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Next Call Scheduling */}

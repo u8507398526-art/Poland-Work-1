@@ -1,0 +1,1230 @@
+import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  Briefcase,
+  Calendar,
+  CalendarCheck2,
+  CheckCircle2,
+  Clock,
+  Download,
+  Edit3,
+  ExternalLink,
+  Factory,
+  Lock,
+  Plus,
+  RotateCcw,
+  Save,
+  Search,
+  Trash2,
+  Wallet,
+  X,
+} from 'lucide-react';
+import { pickLocalized } from '../../i18n/translations';
+import {
+  Candidate,
+  CandidatePayout,
+  Language,
+  PayoutCurrency,
+  Vacancy,
+  VacancyPrivateNote,
+} from '../../types';
+import { formatShortDate } from '../../utils/dateUtils';
+
+interface PayoutsTabProps {
+  lang: Language;
+  payouts: CandidatePayout[];
+  candidates: Candidate[];
+  vacancies: Vacancy[];
+  vacancyNotes: Record<string, VacancyPrivateNote>;
+  onSavePayout: (payout: CandidatePayout) => Promise<void> | void;
+  onDeletePayout: (payoutId: string) => Promise<void> | void;
+  onOpenCandidate: (candidateId: string) => void;
+  onShowToast: (msg: string) => void;
+}
+
+const CURRENCIES: PayoutCurrency[] = ['PLN', 'EUR', 'USD', 'UAH'];
+
+function getTodayIsoDate(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function formatMoney(amount: number, currency: PayoutCurrency): string {
+  const formatted = new Intl.NumberFormat('ru-RU', {
+    minimumFractionDigits: amount % 1 === 0 ? 0 : 2,
+    maximumFractionDigits: 2,
+  }).format(amount);
+  return `${formatted} ${currency}`;
+}
+
+function sumByCurrency(items: CandidatePayout[]): { currency: PayoutCurrency; total: number }[] {
+  const totals = new Map<PayoutCurrency, number>();
+  for (const item of items) {
+    totals.set(item.currency, (totals.get(item.currency) || 0) + (item.amount || 0));
+  }
+  if (totals.size === 0) {
+    return [{ currency: 'PLN', total: 0 }];
+  }
+  return CURRENCIES.filter((c) => totals.has(c)).map((c) => ({
+    currency: c,
+    total: Math.round((totals.get(c) || 0) * 100) / 100,
+  }));
+}
+
+function getMonthKey(payout: CandidatePayout): string {
+  const refDate = payout.employmentDate || payout.arrivalDate || payout.createdAt;
+  return refDate && refDate.length >= 7 ? refDate.slice(0, 7) : '';
+}
+
+function escapeCsvCell(val: string | number | boolean): string {
+  const s = String(val ?? '');
+  return /[",;\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function PayoutsTab({
+  lang,
+  payouts,
+  candidates,
+  vacancies,
+  vacancyNotes,
+  onSavePayout,
+  onDeletePayout,
+  onOpenCandidate,
+  onShowToast,
+}: PayoutsTabProps) {
+  const t = useMemo(() => {
+    if (lang === 'ua') {
+      return {
+        title: 'Облік виплат і комісій',
+        subtitle:
+          'Приватний облік тільки для вас: хто приїхав, коли працевлаштований, скільки вам винні та що вже оплачено.',
+        addPayout: 'Додати виплату',
+        exportCsv: 'Експорт CSV',
+        unpaidCardTitle: 'Мені винні (Не оплачено)',
+        paidCardTitle: 'Вже оплачено',
+        totalCardTitle: 'Всього нараховано',
+        peopleCount: 'люд.',
+        searchPlaceholder: 'Пошук за ПІБ, заводом або коментарем...',
+        allStatuses: 'Усі',
+        unpaidOnly: 'Не оплачено',
+        paidOnly: 'Оплачено',
+        allFactories: 'Усі заводи',
+        allMonths: 'Усі місяці',
+        reset: 'Скинути',
+        emptyTitle: 'Поки немає записів про виплати',
+        emptyDesc:
+          'Додайте першу людину вручну або прямо з картки кандидата, щоб бачити дати приходу, працевлаштування та суму до виплати.',
+        arrivalDate: 'Дата приходу',
+        employmentDate: 'Працевлаштований',
+        paidDate: 'Дата оплати',
+        markPaid: 'Оплачено',
+        markUnpaid: 'Повернути в борг',
+        statusPaid: 'Оплачено',
+        statusUnpaid: 'Не оплачено',
+        openCandidate: 'Картка кандидата',
+        edit: 'Редагувати',
+        delete: 'Видалити',
+        confirmDelete: 'Видалити?',
+        cancel: 'Скасувати',
+        save: 'Зберегти',
+        modalCreateTitle: 'Нова виплата за кандидата',
+        modalEditTitle: 'Редагувати виплату',
+        selectCandidateLabel: 'Вибрати кандидата з CRM (необовʼязково)',
+        manualCandidateOption: '— Ввести імʼя вручну —',
+        fullNameLabel: 'ПІБ людини',
+        fullNamePlaceholder: 'Напр.: Олександр Ковальчук',
+        amountLabel: 'Сума до виплати',
+        currencyLabel: 'Валюта',
+        paymentStatusLabel: 'Статус оплати',
+        statusUnpaidOption: 'Не оплачено (винні заплатити)',
+        statusPaidOption: 'Оплачено',
+        vacancyLabel: 'Вакансія (необовʼязково)',
+        noVacancyOption: '— Без привʼязки до вакансії —',
+        factoryLabel: 'Завод / роботодавець (приватно)',
+        factoryPlaceholder: 'Напр.: Завод LG / Склад Biedronka',
+        noteLabel: 'Коментар',
+        notePlaceholder: 'Умови виплати, після скількох днів, реквізити тощо...',
+        nameRequired: 'Вкажіть ПІБ людини',
+        savedToast: 'Запис про виплату збережено',
+        markedPaidToast: 'Позначено як оплачено',
+        markedUnpaidToast: 'Повернуто в статус «Не оплачено»',
+        deletedToast: 'Запис видалено',
+        privateBadge: 'Тільки в CRM',
+        notSet: 'не вказано',
+      };
+    }
+    if (lang === 'pl') {
+      return {
+        title: 'Rozliczenia i prowizje',
+        subtitle:
+          'Prywatna ewidencja tylko dla Ciebie: kto przyjechał, kiedy został zatrudniony, ile masz do otrzymania i co już opłacono.',
+        addPayout: 'Dodaj rozliczenie',
+        exportCsv: 'Eksport CSV',
+        unpaidCardTitle: 'Do zapłaty (Nieopłacone)',
+        paidCardTitle: 'Już opłacone',
+        totalCardTitle: 'Łącznie naliczone',
+        peopleCount: 'os.',
+        searchPlaceholder: 'Szukaj po imieniu, zakładzie lub komentarzu...',
+        allStatuses: 'Wszystkie',
+        unpaidOnly: 'Nieopłacone',
+        paidOnly: 'Opłacone',
+        allFactories: 'Wszystkie zakłady',
+        allMonths: 'Wszystkie miesiące',
+        reset: 'Resetuj',
+        emptyTitle: 'Brak wpisów rozliczeniowych',
+        emptyDesc:
+          'Dodaj pierwszą osobę ręcznie lub z karty kandydata, aby śledzić daty przyjazdu, zatrudnienia oraz kwoty do wypłaty.',
+        arrivalDate: 'Data przyjazdu',
+        employmentDate: 'Zatrudniony',
+        paidDate: 'Data wpłaty',
+        markPaid: 'Oznacz opłacone',
+        markUnpaid: 'Cofnij do nieopłac.',
+        statusPaid: 'Opłacone',
+        statusUnpaid: 'Nieopłacone',
+        openCandidate: 'Karta kandydata',
+        edit: 'Edytuj',
+        delete: 'Usuń',
+        confirmDelete: 'Usunąć?',
+        cancel: 'Anuluj',
+        save: 'Zapisz',
+        modalCreateTitle: 'Nowe rozliczenie za kandydata',
+        modalEditTitle: 'Edytuj rozliczenie',
+        selectCandidateLabel: 'Wybierz kandydata z CRM (opcjonalnie)',
+        manualCandidateOption: '— Wpisz imię i nazwisko ręcznie —',
+        fullNameLabel: 'Imię i nazwisko',
+        fullNamePlaceholder: 'Np. Oleksandr Kovalchuk',
+        amountLabel: 'Kwota prowizji',
+        currencyLabel: 'Waluta',
+        paymentStatusLabel: 'Status płatności',
+        statusUnpaidOption: 'Nieopłacone (oczekuje)',
+        statusPaidOption: 'Opłacone',
+        vacancyLabel: 'Oferta pracy (opcjonalnie)',
+        noVacancyOption: '— Bez powiązania z ofertą —',
+        factoryLabel: 'Zakład / pracodawca (prywatnie)',
+        factoryPlaceholder: 'Np. Zakład LG / Magazyn Biedronka',
+        noteLabel: 'Komentarz',
+        notePlaceholder: 'Warunki wypłaty, po ilu dniach pracy, uwagi...',
+        nameRequired: 'Podaj imię i nazwisko osoby',
+        savedToast: 'Rozliczenie zostało zapisane',
+        markedPaidToast: 'Oznaczono jako opłacone',
+        markedUnpaidToast: 'Zmieniono na nieopłacone',
+        deletedToast: 'Wpis usunięty',
+        privateBadge: 'Tylko w CRM',
+        notSet: 'brak daty',
+      };
+    }
+    return {
+      title: 'Учёт выплат и комиссий',
+      subtitle:
+        'Личный финансовый учёт только для вас: кто встал на приход, когда устроен на работу, сколько вам должны заплатить и что уже оплачено.',
+      addPayout: 'Добавить выплату',
+      exportCsv: 'Экспорт CSV',
+      unpaidCardTitle: 'Мне должны (Не оплачено)',
+      paidCardTitle: 'Уже оплачено',
+      totalCardTitle: 'Всего начислено',
+      peopleCount: 'чел.',
+      searchPlaceholder: 'Поиск по ФИО, заводу или комментарию...',
+      allStatuses: 'Все',
+      unpaidOnly: 'Не оплачено',
+      paidOnly: 'Оплачено',
+      allFactories: 'Все заводы',
+      allMonths: 'Все месяцы',
+      reset: 'Сбросить',
+      emptyTitle: 'Пока нет записей по выплатам',
+      emptyDesc:
+        'Нажмите «Добавить выплату» или заполните блок оплаты прямо в карточке кандидата, чтобы видеть даты прихода, трудоустройства и сумму к получению.',
+      arrivalDate: 'Дата прихода',
+      employmentDate: 'Устроен на работу',
+      paidDate: 'Дата оплаты',
+      markPaid: 'Отметить оплаченным',
+      markUnpaid: 'Вернуть в неоплач.',
+      statusPaid: 'Оплачено',
+      statusUnpaid: 'Не оплачено',
+      openCandidate: 'Карточка',
+      edit: 'Редактировать',
+      delete: 'Удалить',
+      confirmDelete: 'Удалить?',
+      cancel: 'Отмена',
+      save: 'Сохранить',
+      modalCreateTitle: 'Новая выплата за кандидата',
+      modalEditTitle: 'Редактировать выплату',
+      selectCandidateLabel: 'Выбрать человека из базы CRM (необязательно)',
+      manualCandidateOption: '— Ввести ФИО вручную —',
+      fullNameLabel: 'ФИО человека',
+      fullNamePlaceholder: 'Напр.: Александр Ковальчук',
+      amountLabel: 'Сумма к выплате',
+      currencyLabel: 'Валюта',
+      paymentStatusLabel: 'Статус оплаты',
+      statusUnpaidOption: 'Не оплачено (должны заплатить)',
+      statusPaidOption: 'Оплачено',
+      vacancyLabel: 'Вакансия (необязательно)',
+      noVacancyOption: '— Без привязки к вакансии —',
+      factoryLabel: 'Завод / работодатель (только для вас)',
+      factoryPlaceholder: 'Напр.: Завод LG / Склад Biedronka',
+      noteLabel: 'Комментарий',
+      notePlaceholder: 'Условия выплаты, после отработки 30 дней, на какую карту и т.д.',
+      nameRequired: 'Укажите ФИО человека',
+      savedToast: 'Запись по выплате сохранена',
+      markedPaidToast: 'Отмечено как оплачено',
+      markedUnpaidToast: 'Возвращено в статус «Не оплачено»',
+      deletedToast: 'Запись удалена',
+      privateBadge: 'Только в CRM',
+      notSet: 'не указана',
+    };
+  }, [lang]);
+
+  // Filters
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'paid'>('all');
+  const [factoryFilter, setFactoryFilter] = useState('');
+  const [monthFilter, setMonthFilter] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Modal state
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingCreatedAt, setEditingCreatedAt] = useState<string>('');
+  const [draftCandidateId, setDraftCandidateId] = useState<string>('');
+  const [draftCandidateName, setDraftCandidateName] = useState('');
+  const [draftVacancyId, setDraftVacancyId] = useState<string>('');
+  const [draftFactoryName, setDraftFactoryName] = useState('');
+  const [draftAmount, setDraftAmount] = useState('');
+  const [draftCurrency, setDraftCurrency] = useState<PayoutCurrency>('PLN');
+  const [draftIsPaid, setDraftIsPaid] = useState(false);
+  const [draftArrivalDate, setDraftArrivalDate] = useState('');
+  const [draftEmploymentDate, setDraftEmploymentDate] = useState('');
+  const [draftPaidDate, setDraftPaidDate] = useState('');
+  const [draftNote, setDraftNote] = useState('');
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  // Distinct factories from both payouts & vacancyNotes
+  const factoryOptions = useMemo(() => {
+    const set = new Set<string>();
+    payouts.forEach((p) => {
+      if (p.factoryName.trim()) set.add(p.factoryName.trim());
+    });
+    Object.values(vacancyNotes).forEach((n) => {
+      if (n.factoryName.trim()) set.add(n.factoryName.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [payouts, vacancyNotes]);
+
+  // Distinct months (YYYY-MM)
+  const monthOptions = useMemo(() => {
+    const set = new Set<string>();
+    payouts.forEach((p) => {
+      const m = getMonthKey(p);
+      if (m) set.add(m);
+    });
+    return Array.from(set).sort((a, b) => b.localeCompare(a));
+  }, [payouts]);
+
+  // Base filtered list (excluding statusFilter for KPI cards when month/factory/search applied)
+  const baseScoped = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return payouts.filter((p) => {
+      if (factoryFilter && p.factoryName.trim().toLowerCase() !== factoryFilter.toLowerCase()) {
+        return false;
+      }
+      if (monthFilter && getMonthKey(p) !== monthFilter) {
+        return false;
+      }
+      if (q) {
+        const vac = p.vacancyId ? vacancies.find((v) => v.id === p.vacancyId) : null;
+        const hay = [
+          p.candidateName,
+          p.factoryName,
+          p.note,
+          vac?.title.ru,
+          vac?.title.ua,
+          vac?.title.pl,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [payouts, factoryFilter, monthFilter, search, vacancies]);
+
+  const filtered = useMemo(() => {
+    return baseScoped
+      .filter((p) => {
+        if (statusFilter === 'unpaid') return !p.isPaid;
+        if (statusFilter === 'paid') return p.isPaid;
+        return true;
+      })
+      .sort((a, b) => {
+        // Show unpaid first when viewing "all", then newest employment/arrival/created date
+        if (statusFilter === 'all' && a.isPaid !== b.isPaid) {
+          return a.isPaid ? 1 : -1;
+        }
+        const dateA = a.employmentDate || a.arrivalDate || a.createdAt;
+        const dateB = b.employmentDate || b.arrivalDate || b.createdAt;
+        return dateB.localeCompare(dateA);
+      });
+  }, [baseScoped, statusFilter]);
+
+  const unpaidItems = useMemo(() => baseScoped.filter((p) => !p.isPaid), [baseScoped]);
+  const paidItems = useMemo(() => baseScoped.filter((p) => p.isPaid), [baseScoped]);
+
+  const unpaidTotals = useMemo(() => sumByCurrency(unpaidItems), [unpaidItems]);
+  const paidTotals = useMemo(() => sumByCurrency(paidItems), [paidItems]);
+  const allTotals = useMemo(() => sumByCurrency(baseScoped), [baseScoped]);
+
+  const hasFilters =
+    Boolean(search.trim()) ||
+    statusFilter !== 'all' ||
+    Boolean(factoryFilter) ||
+    Boolean(monthFilter);
+
+  const resetFilters = () => {
+    setSearch('');
+    setStatusFilter('all');
+    setFactoryFilter('');
+    setMonthFilter('');
+  };
+
+  const openCreateModal = () => {
+    setEditingId(null);
+    setEditingCreatedAt('');
+    setDraftCandidateId('');
+    setDraftCandidateName('');
+    setDraftVacancyId('');
+    setDraftFactoryName('');
+    setDraftAmount('');
+    setDraftCurrency('PLN');
+    setDraftIsPaid(false);
+    setDraftArrivalDate('');
+    setDraftEmploymentDate('');
+    setDraftPaidDate('');
+    setDraftNote('');
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (payout: CandidatePayout) => {
+    setEditingId(payout.id);
+    setEditingCreatedAt(payout.createdAt);
+    setDraftCandidateId(payout.candidateId || '');
+    setDraftCandidateName(payout.candidateName);
+    setDraftVacancyId(payout.vacancyId || '');
+    setDraftFactoryName(payout.factoryName);
+    setDraftAmount(payout.amount > 0 ? String(payout.amount) : '');
+    setDraftCurrency(payout.currency);
+    setDraftIsPaid(payout.isPaid);
+    setDraftArrivalDate(payout.arrivalDate);
+    setDraftEmploymentDate(payout.employmentDate);
+    setDraftPaidDate(payout.paidDate);
+    setDraftNote(payout.note);
+    setFormError(null);
+    setModalOpen(true);
+  };
+
+  const handleCandidateSelect = (candidateId: string) => {
+    setDraftCandidateId(candidateId);
+    if (!candidateId) return;
+    const found = candidates.find((c) => c.id === candidateId);
+    if (!found) return;
+    setDraftCandidateName(found.fullName);
+    if (found.vacancyId) {
+      setDraftVacancyId(found.vacancyId);
+      const privFactory = vacancyNotes[found.vacancyId]?.factoryName;
+      if (privFactory && !draftFactoryName.trim()) {
+        setDraftFactoryName(privFactory);
+      }
+    }
+  };
+
+  const handleVacancySelect = (vacancyId: string) => {
+    setDraftVacancyId(vacancyId);
+    if (!vacancyId) return;
+    const privFactory = vacancyNotes[vacancyId]?.factoryName;
+    if (privFactory) {
+      setDraftFactoryName(privFactory);
+    }
+  };
+
+  const handleSaveModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanName = draftCandidateName.trim();
+    if (!cleanName) {
+      setFormError(t.nameRequired);
+      return;
+    }
+    const parsed = parseFloat(draftAmount.replace(',', '.'));
+    const safeAmount = Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) / 100 : 0;
+    const nowIso = new Date().toISOString();
+
+    const payload: CandidatePayout = {
+      id: editingId || `pay-${Date.now()}`,
+      candidateId: draftCandidateId || null,
+      candidateName: cleanName,
+      vacancyId: draftVacancyId || null,
+      factoryName: draftFactoryName.trim(),
+      amount: safeAmount,
+      currency: draftCurrency,
+      isPaid: draftIsPaid,
+      arrivalDate: draftArrivalDate,
+      employmentDate: draftEmploymentDate,
+      paidDate: draftIsPaid ? draftPaidDate || getTodayIsoDate() : '',
+      note: draftNote.trim(),
+      createdAt: editingCreatedAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    setSaving(true);
+    try {
+      await onSavePayout(payload);
+      setModalOpen(false);
+      onShowToast(t.savedToast);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTogglePaid = async (payout: CandidatePayout) => {
+    const nextPaid = !payout.isPaid;
+    await onSavePayout({
+      ...payout,
+      isPaid: nextPaid,
+      paidDate: nextPaid ? payout.paidDate || getTodayIsoDate() : '',
+      updatedAt: new Date().toISOString(),
+    });
+    onShowToast(nextPaid ? t.markedPaidToast : t.markedUnpaidToast);
+  };
+
+  const handleExportCsv = () => {
+    const headers = [
+      t.fullNameLabel,
+      t.factoryLabel,
+      t.amountLabel,
+      t.currencyLabel,
+      t.paymentStatusLabel,
+      t.arrivalDate,
+      t.employmentDate,
+      t.paidDate,
+      t.noteLabel,
+    ];
+    const rows = filtered.map((p) => [
+      p.candidateName,
+      p.factoryName,
+      p.amount,
+      p.currency,
+      p.isPaid ? t.statusPaid : t.statusUnpaid,
+      p.arrivalDate,
+      p.employmentDate,
+      p.paidDate,
+      p.note,
+    ]);
+    const csv =
+      '\uFEFF' +
+      [headers, ...rows].map((row) => row.map(escapeCsvCell).join(';')).join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `polandwork_payouts_${getTodayIsoDate()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Top Header Banner */}
+      <div className="glass-panel flex flex-col justify-between gap-4 rounded-2xl p-5 sm:flex-row sm:items-center">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <Wallet className="h-5 w-5 text-[#9333EA]" />
+            <h1 className="text-lg font-extrabold text-[#2E1065] sm:text-xl">{t.title}</h1>
+            <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/70 bg-amber-100/90 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+              <Lock className="h-3 w-3" />
+              {t.privateBadge}
+            </span>
+          </div>
+          <p className="mt-1 text-xs font-medium text-[#5B3E82]">{t.subtitle}</p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={filtered.length === 0}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2 text-xs font-bold text-[#5B3E82] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF] disabled:opacity-50 whitespace-nowrap"
+          >
+            <Download className="h-4 w-4" />
+            <span>{t.exportCsv}</span>
+          </button>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-xs font-bold text-white shadow-sm shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{t.addPayout}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* 3 Quantitative Financial Summary Cards */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        {/* Unpaid / Owed */}
+        <button
+          type="button"
+          onClick={() => setStatusFilter((prev) => (prev === 'unpaid' ? 'all' : 'unpaid'))}
+          className={`rounded-2xl border p-5 text-left transition-all ${
+            statusFilter === 'unpaid'
+              ? 'border-amber-500 bg-amber-50/95 ring-2 ring-amber-300/70'
+              : 'glass-panel-strong border-amber-400/70 hover:border-amber-500'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-amber-950">{t.unpaidCardTitle}</span>
+            <Clock className="h-4 w-4 shrink-0 text-amber-700" />
+          </div>
+          <div className="mt-3 space-y-0.5">
+            {unpaidTotals.map((row) => (
+              <div
+                key={row.currency}
+                className="font-mono text-2xl font-extrabold text-amber-950 tabular-nums sm:text-3xl"
+              >
+                {formatMoney(row.total, row.currency)}
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 font-mono text-xs font-bold text-amber-800 tabular-nums">
+            {unpaidItems.length} {t.peopleCount}
+          </div>
+        </button>
+
+        {/* Paid */}
+        <button
+          type="button"
+          onClick={() => setStatusFilter((prev) => (prev === 'paid' ? 'all' : 'paid'))}
+          className={`rounded-2xl border p-5 text-left transition-all ${
+            statusFilter === 'paid'
+              ? 'border-emerald-500 bg-emerald-50/95 ring-2 ring-emerald-300/70'
+              : 'glass-panel border-emerald-400/60 hover:border-emerald-500'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-emerald-950">{t.paidCardTitle}</span>
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+          </div>
+          <div className="mt-3 space-y-0.5">
+            {paidTotals.map((row) => (
+              <div
+                key={row.currency}
+                className="font-mono text-2xl font-extrabold text-emerald-900 tabular-nums sm:text-3xl"
+              >
+                {formatMoney(row.total, row.currency)}
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 font-mono text-xs font-bold text-emerald-800 tabular-nums">
+            {paidItems.length} {t.peopleCount}
+          </div>
+        </button>
+
+        {/* Combined Total */}
+        <button
+          type="button"
+          onClick={() => setStatusFilter('all')}
+          className={`rounded-2xl border p-5 text-left transition-all ${
+            statusFilter === 'all'
+              ? 'glass-panel border-[#9333EA] ring-2 ring-purple-300/50'
+              : 'glass-panel hover:border-[#9333EA]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-extrabold text-[#5B3E82]">{t.totalCardTitle}</span>
+            <Wallet className="h-4 w-4 shrink-0 text-[#9333EA]" />
+          </div>
+          <div className="mt-3 space-y-0.5">
+            {allTotals.map((row) => (
+              <div
+                key={row.currency}
+                className="font-mono text-2xl font-extrabold text-[#2E1065] tabular-nums sm:text-3xl"
+              >
+                {formatMoney(row.total, row.currency)}
+              </div>
+            ))}
+          </div>
+          <div className="mt-2 font-mono text-xs font-bold text-[#6B4C8A] tabular-nums">
+            {baseScoped.length} {t.peopleCount}
+          </div>
+        </button>
+      </div>
+
+      {/* Filter Toolbar */}
+      <div className="glass-panel flex flex-col gap-3 rounded-2xl p-4 lg:flex-row lg:items-center">
+        <div className="relative flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#6B4C8A]" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t.searchPlaceholder}
+            className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 py-2.5 pr-3.5 pl-10 text-sm text-[#2E1065] placeholder:text-[#6B4C8A]/85 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Status segmented toggle */}
+          <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 p-0.5">
+            {(
+              [
+                { id: 'all', label: t.allStatuses },
+                { id: 'unpaid', label: t.unpaidOnly },
+                { id: 'paid', label: t.paidOnly },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setStatusFilter(opt.id)}
+                className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-bold transition-colors whitespace-nowrap ${
+                  statusFilter === opt.id
+                    ? 'bg-[#9333EA] text-white'
+                    : 'text-[#5B3E82] hover:text-[#2E1065]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {factoryOptions.length > 0 && (
+            <select
+              value={factoryFilter}
+              onChange={(e) => setFactoryFilter(e.target.value)}
+              className="min-h-[38px] rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-1.5 text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+            >
+              <option value="">🔒 {t.allFactories}</option>
+              {factoryOptions.map((fn) => (
+                <option key={fn} value={fn}>
+                  {fn}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {monthOptions.length > 0 && (
+            <select
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              className="min-h-[38px] rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-1.5 font-mono text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+            >
+              <option value="">{t.allMonths}</option>
+              {monthOptions.map((m) => (
+                <option key={m} value={m}>
+                  {m}
+                </option>
+              ))}
+            </select>
+          )}
+
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-purple-200 bg-[#F8F4FF] px-3 py-1.5 text-xs font-bold text-[#7E22CE] hover:bg-[#F3E8FF]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{t.reset}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Payout Ledger List */}
+      {filtered.length === 0 ? (
+        <div className="glass-panel flex flex-col items-center rounded-2xl px-6 py-12 text-center">
+          <Wallet className="h-10 w-10 text-[#9333EA]/70" />
+          <h3 className="mt-3 text-base font-extrabold text-[#2E1065]">{t.emptyTitle}</h3>
+          <p className="mt-1.5 max-w-md text-xs font-medium text-[#5B3E82]">{t.emptyDesc}</p>
+          <button
+            type="button"
+            onClick={openCreateModal}
+            className="mt-5 inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-xs font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{t.addPayout}</span>
+          </button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {filtered.map((item) => {
+            const linkedVacancy = item.vacancyId
+              ? vacancies.find((v) => v.id === item.vacancyId)
+              : null;
+            const linkedCandidateExists = Boolean(
+              item.candidateId && candidates.some((c) => c.id === item.candidateId)
+            );
+
+            return (
+              <div
+                key={item.id}
+                className={`glass-panel rounded-2xl p-4 transition-all sm:p-5 ${
+                  item.isPaid
+                    ? 'border-emerald-300/70'
+                    : 'border-amber-400/75 shadow-sm'
+                }`}
+              >
+                <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
+                  {/* Left Info */}
+                  <div className="min-w-0 flex-1 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="text-base font-extrabold text-[#2E1065]">
+                        {item.candidateName}
+                      </h3>
+
+                      {/* Paid / Unpaid Status Badge */}
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-0.5 text-[11px] font-bold ${
+                          item.isPaid
+                            ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
+                            : 'border-amber-400 bg-amber-100 text-amber-950'
+                        }`}
+                      >
+                        {item.isPaid ? (
+                          <CheckCircle2 className="h-3 w-3" />
+                        ) : (
+                          <Clock className="h-3 w-3" />
+                        )}
+                        {item.isPaid ? t.statusPaid : t.statusUnpaid}
+                      </span>
+
+                      {/* Confidential Factory Badge */}
+                      {item.factoryName && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFactoryFilter((prev) =>
+                              prev === item.factoryName ? '' : item.factoryName
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-400/80 bg-amber-100/85 px-2.5 py-0.5 text-[11px] font-bold text-amber-950 transition-colors hover:bg-amber-200"
+                        >
+                          <Factory className="h-3 w-3" />
+                          <span>{item.factoryName}</span>
+                        </button>
+                      )}
+
+                      {linkedCandidateExists && item.candidateId && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenCandidate(item.candidateId!)}
+                          className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-[#F3E8FF] px-2 py-0.5 text-[11px] font-bold text-[#6B21A8] hover:bg-[#E9D5FF]"
+                        >
+                          <ExternalLink className="h-3 w-3" />
+                          <span>{t.openCandidate}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Key Dates Row */}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs">
+                      <span className="inline-flex items-center gap-1.5 text-[#5B3E82]">
+                        <Calendar className="h-3.5 w-3.5 text-[#9333EA]" />
+                        <span>{t.arrivalDate}:</span>
+                        <strong className="font-mono font-bold text-[#2E1065] tabular-nums">
+                          {item.arrivalDate ? formatShortDate(item.arrivalDate, lang) : t.notSet}
+                        </strong>
+                      </span>
+
+                      <span className="inline-flex items-center gap-1.5 text-[#5B3E82]">
+                        <CalendarCheck2 className="h-3.5 w-3.5 text-emerald-700" />
+                        <span>{t.employmentDate}:</span>
+                        <strong className="font-mono font-bold text-[#2E1065] tabular-nums">
+                          {item.employmentDate
+                            ? formatShortDate(item.employmentDate, lang)
+                            : t.notSet}
+                        </strong>
+                      </span>
+
+                      {item.isPaid && item.paidDate && (
+                        <span className="inline-flex items-center gap-1.5 text-emerald-800">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>{t.paidDate}:</span>
+                          <strong className="font-mono font-bold tabular-nums">
+                            {formatShortDate(item.paidDate, lang)}
+                          </strong>
+                        </span>
+                      )}
+                    </div>
+
+                    {linkedVacancy && (
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#6B4C8A]">
+                        <Briefcase className="h-3.5 w-3.5 text-[#9333EA]" />
+                        <span>{pickLocalized(linkedVacancy.title, lang)}</span>
+                      </div>
+                    )}
+
+                    {item.note && (
+                      <p className="rounded-xl border border-amber-900/15 bg-[#FAF0D7]/90 px-3 py-2 text-xs leading-relaxed text-[#3B1F60]">
+                        {item.note}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Right Amount + Actions */}
+                  <div className="flex flex-col items-start gap-2.5 lg:items-end shrink-0">
+                    <div
+                      className={`font-mono text-xl font-extrabold tabular-nums sm:text-2xl ${
+                        item.isPaid ? 'text-emerald-800' : 'text-[#2E1065]'
+                      }`}
+                    >
+                      {formatMoney(item.amount, item.currency)}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleTogglePaid(item)}
+                        className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                          item.isPaid
+                            ? 'border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'
+                            : 'bg-emerald-700 text-white shadow-xs hover:bg-emerald-800'
+                        }`}
+                      >
+                        {item.isPaid ? (
+                          <Clock className="h-3.5 w-3.5" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>{item.isPaid ? t.markUnpaid : t.markPaid}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(item)}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2.5 py-1.5 text-xs font-bold text-[#5B3E82] hover:border-[#C084FC] hover:bg-[#F3E8FF]"
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">{t.edit}</span>
+                      </button>
+
+                      {confirmDeleteId === item.id ? (
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onDeletePayout(item.id);
+                              setConfirmDeleteId(null);
+                              onShowToast(t.deletedToast);
+                            }}
+                            className="min-h-[34px] rounded-lg bg-rose-600 px-2.5 py-1.5 text-xs font-bold text-white"
+                          >
+                            {t.confirmDelete}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="min-h-[34px] rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-1.5 text-xs font-bold text-[#5B3E82]"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(item.id)}
+                          aria-label={t.delete}
+                          className="inline-flex min-h-[34px] items-center justify-center rounded-lg border border-rose-200 bg-[#FAF0D7] px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Add / Edit Payout Modal */}
+      <AnimatePresence>
+        {modalOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setModalOpen(false)}
+              className="fixed inset-0 bg-[#2E1065]/45 backdrop-blur-sm"
+            />
+
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 14 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="glass-panel-strong relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl"
+            >
+              <div className="flex items-center justify-between border-b border-amber-900/15 px-6 py-4">
+                <div className="flex items-center gap-2">
+                  <Wallet className="h-5 w-5 text-[#9333EA]" />
+                  <h2 className="text-lg font-extrabold text-[#2E1065]">
+                    {editingId ? t.modalEditTitle : t.modalCreateTitle}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalOpen(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveModal} className="flex flex-1 flex-col overflow-hidden">
+                <div className="space-y-4 overflow-y-auto p-6">
+                  {formError && (
+                    <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">
+                      {formError}
+                    </div>
+                  )}
+
+                  {/* Optional pick from CRM Candidates */}
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                      {t.selectCandidateLabel}
+                    </label>
+                    <select
+                      value={draftCandidateId}
+                      onChange={(e) => handleCandidateSelect(e.target.value)}
+                      className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                    >
+                      <option value="">{t.manualCandidateOption}</option>
+                      {candidates.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.fullName} ({c.phone})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Person Full Name */}
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                      {t.fullNameLabel} *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      maxLength={150}
+                      value={draftCandidateName}
+                      onChange={(e) => setDraftCandidateName(e.target.value)}
+                      placeholder={t.fullNamePlaceholder}
+                      className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Amount & Currency */}
+                  <div className="grid grid-cols-3 gap-3">
+                    <div className="col-span-2">
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {t.amountLabel} *
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        max="1000000"
+                        required
+                        value={draftAmount}
+                        onChange={(e) => setDraftAmount(e.target.value)}
+                        placeholder="500"
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 font-mono text-sm font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {t.currencyLabel}
+                      </label>
+                      <select
+                        value={draftCurrency}
+                        onChange={(e) => setDraftCurrency(e.target.value as PayoutCurrency)}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2.5 font-mono text-sm font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      >
+                        {CURRENCIES.map((cur) => (
+                          <option key={cur} value={cur}>
+                            {cur}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Payment Status Toggle */}
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                      {t.paymentStatusLabel}
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setDraftIsPaid(false)}
+                        className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-all ${
+                          !draftIsPaid
+                            ? 'border-amber-500 bg-amber-100 text-amber-950 shadow-xs'
+                            : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+                        }`}
+                      >
+                        <Clock className="h-3.5 w-3.5" />
+                        <span>{t.statusUnpaidOption}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftIsPaid(true);
+                          if (!draftPaidDate) setDraftPaidDate(getTodayIsoDate());
+                        }}
+                        className={`flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-all ${
+                          draftIsPaid
+                            ? 'border-emerald-500 bg-emerald-100 text-emerald-950 shadow-xs'
+                            : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+                        }`}
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>{t.statusPaidOption}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Arrival Date & Employment Date */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {t.arrivalDate}
+                      </label>
+                      <input
+                        type="date"
+                        value={draftArrivalDate}
+                        onChange={(e) => setDraftArrivalDate(e.target.value)}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {t.employmentDate}
+                      </label>
+                      <input
+                        type="date"
+                        value={draftEmploymentDate}
+                        onChange={(e) => setDraftEmploymentDate(e.target.value)}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Paid Date (shown when marked Paid) */}
+                  {draftIsPaid && (
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-emerald-900">
+                        {t.paidDate}
+                      </label>
+                      <input
+                        type="date"
+                        value={draftPaidDate}
+                        onChange={(e) => setDraftPaidDate(e.target.value)}
+                        className="w-full rounded-xl border border-emerald-400/70 bg-emerald-50/80 px-3 py-2 font-mono text-xs font-semibold text-emerald-950 focus:border-emerald-600 focus:outline-none"
+                      />
+                    </div>
+                  )}
+
+                  {/* Optional Vacancy + Factory Name */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {t.vacancyLabel}
+                      </label>
+                      <select
+                        value={draftVacancyId}
+                        onChange={(e) => handleVacancySelect(e.target.value)}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      >
+                        <option value="">{t.noVacancyOption}</option>
+                        {vacancies.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {pickLocalized(v.title, lang)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        🔒 {t.factoryLabel}
+                      </label>
+                      <input
+                        type="text"
+                        list="payout-factory-suggestions"
+                        maxLength={200}
+                        value={draftFactoryName}
+                        onChange={(e) => setDraftFactoryName(e.target.value)}
+                        placeholder={t.factoryPlaceholder}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                      <datalist id="payout-factory-suggestions">
+                        {factoryOptions.map((fn) => (
+                          <option key={fn} value={fn} />
+                        ))}
+                      </datalist>
+                    </div>
+                  </div>
+
+                  {/* Note */}
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                      {t.noteLabel}
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={1000}
+                      value={draftNote}
+                      onChange={(e) => setDraftNote(e.target.value)}
+                      placeholder={t.notePlaceholder}
+                      className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-sm text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 border-t border-amber-900/15 bg-[#EFE1B8]/90 px-6 py-4">
+                  <button
+                    type="button"
+                    onClick={() => setModalOpen(false)}
+                    className="min-h-[40px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-xs font-bold text-[#5B3E82]"
+                  >
+                    {t.cancel}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-xs font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-60"
+                  >
+                    <Save className="h-4 w-4" />
+                    <span>{t.save}</span>
+                  </button>
+                </div>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}

@@ -6,12 +6,14 @@ import {
   LogOut,
   Settings,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { translations } from '../../i18n/translations';
 import {
   AgencyContacts,
   AppDatabase,
   Candidate,
+  CandidatePayout,
   Category,
   City,
   Language,
@@ -23,10 +25,11 @@ import { getExpiryInfo } from '../../utils/dateUtils';
 import { DashboardTab } from './DashboardTab';
 import { VacanciesTab } from './VacanciesTab';
 import { CandidatesTab } from './CandidatesTab';
+import { PayoutsTab } from './PayoutsTab';
 import { SettingsTab } from './SettingsTab';
 import { CurrencyRates } from '../SalaryCalculatorAndFaq';
 
-type AdminTabId = 'dashboard' | 'vacancies' | 'candidates' | 'settings';
+type AdminTabId = 'dashboard' | 'vacancies' | 'candidates' | 'payouts' | 'settings';
 
 interface AdminPanelProps {
   lang: Language;
@@ -34,6 +37,7 @@ interface AdminPanelProps {
   adminEmail: string;
   db: AppDatabase;
   vacancyNotes: Record<string, VacancyPrivateNote>;
+  payouts: CandidatePayout[];
   currencyRates: CurrencyRates;
   onSaveCurrencyRates: (rates: CurrencyRates) => void;
   onExitToSite: () => void;
@@ -49,6 +53,8 @@ interface AdminPanelProps {
   onCreateCandidate: (candidate: Candidate) => Promise<void> | void;
   onUpdateCandidate: (candidate: Candidate) => void;
   onDeleteCandidate: (candidateId: string) => void;
+  onSavePayout: (payout: CandidatePayout) => Promise<void> | void;
+  onDeletePayout: (payoutId: string) => Promise<void> | void;
   onSaveContacts: (contacts: AgencyContacts) => void;
   onUpdateTelegram: (telegram: TelegramSettings) => void;
   onSaveCities: (cities: City[]) => void;
@@ -64,6 +70,7 @@ export function AdminPanel({
   adminEmail,
   db,
   vacancyNotes,
+  payouts,
   currencyRates,
   onSaveCurrencyRates,
   onExitToSite,
@@ -76,6 +83,8 @@ export function AdminPanel({
   onCreateCandidate,
   onUpdateCandidate,
   onDeleteCandidate,
+  onSavePayout,
+  onDeletePayout,
   onSaveContacts,
   onUpdateTelegram,
   onSaveCities,
@@ -92,6 +101,7 @@ export function AdminPanel({
   const expiringCount = db.candidates.filter(
     (c) => getExpiryInfo(c.documentExpiryDate).needsAttention
   ).length;
+  const unpaidPayoutsCount = payouts.filter((p) => !p.isPaid).length;
 
   const handleOpenCandidate = (id: string) => {
     setJumpCandidateId(id);
@@ -107,6 +117,12 @@ export function AdminPanel({
     },
     { id: 'vacancies', label: dict.admin.tabs.vacancies, icon: Briefcase, count: db.vacancies.length },
     { id: 'candidates', label: dict.admin.tabs.candidates, icon: Users, count: db.candidates.length },
+    {
+      id: 'payouts',
+      label: dict.admin.tabs.payouts,
+      icon: Wallet,
+      count: unpaidPayoutsCount || payouts.length || undefined,
+    },
     { id: 'settings', label: dict.admin.tabs.settings, icon: Settings },
   ];
 
@@ -217,7 +233,9 @@ export function AdminPanel({
                           ? 'bg-white/20 text-white'
                           : item.id === 'dashboard' && expiringCount > 0
                             ? 'bg-rose-100 text-rose-800'
-                            : 'bg-purple-100 text-[#6B21A8]'
+                            : item.id === 'payouts' && unpaidPayoutsCount > 0
+                              ? 'bg-amber-100 text-amber-900'
+                              : 'bg-purple-100 text-[#6B21A8]'
                       }`}
                     >
                       {item.count}
@@ -236,9 +254,11 @@ export function AdminPanel({
               vacancies={db.vacancies}
               candidates={db.candidates}
               categories={db.categories}
+              payouts={payouts}
               onOpenCandidate={handleOpenCandidate}
               onGoToCandidates={() => setActiveTab('candidates')}
               onGoToVacancies={() => setActiveTab('vacancies')}
+              onGoToPayouts={() => setActiveTab('payouts')}
               onCreateVacancy={() => {
                 setAutoOpenCreateVacancy(true);
                 setActiveTab('vacancies');
@@ -269,6 +289,8 @@ export function AdminPanel({
               lang={lang}
               candidates={db.candidates}
               vacancies={db.vacancies}
+              vacancyNotes={vacancyNotes}
+              payouts={payouts}
               cities={db.cities}
               categories={db.categories}
               initialSelectedCandidateId={jumpCandidateId}
@@ -276,6 +298,22 @@ export function AdminPanel({
               onCreateCandidate={onCreateCandidate}
               onUpdateCandidate={onUpdateCandidate}
               onDeleteCandidate={onDeleteCandidate}
+              onSavePayout={onSavePayout}
+              onDeletePayout={onDeletePayout}
+              onShowToast={onShowToast}
+            />
+          )}
+
+          {activeTab === 'payouts' && (
+            <PayoutsTab
+              lang={lang}
+              payouts={payouts}
+              candidates={db.candidates}
+              vacancies={db.vacancies}
+              vacancyNotes={vacancyNotes}
+              onSavePayout={onSavePayout}
+              onDeletePayout={onDeletePayout}
+              onOpenCandidate={handleOpenCandidate}
               onShowToast={onShowToast}
             />
           )}

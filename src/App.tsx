@@ -38,14 +38,17 @@ import {
   checkIsAdminUser,
   createCandidateInCloud,
   deleteCandidateFromCloud,
+  deleteCandidatePayoutFromCloud,
   deleteVacancyFromCloud,
   deleteVacancyNoteFromCloud,
   replaceCloudDatabase,
+  saveCandidatePayoutToCloud,
   savePrivateTelegramToCloud,
   savePublicConfigToCloud,
   saveVacancyNoteToCloud,
   saveVacancyToCloud,
   seedCloudDatabaseIfEmpty,
+  subscribeCandidatePayouts,
   subscribeCandidates,
   subscribePrivateTelegram,
   subscribePublicConfig,
@@ -65,6 +68,7 @@ import {
   AgencyContacts,
   AppDatabase,
   Candidate,
+  CandidatePayout,
   Category,
   City,
   Language,
@@ -104,6 +108,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [vacancyNotes, setVacancyNotes] = useState<Record<string, VacancyPrivateNote>>({});
+  const [payouts, setPayouts] = useState<CandidatePayout[]>([]);
   const hasCloudConfigRef = useRef(false);
   const seedAttemptedRef = useRef(false);
 
@@ -266,10 +271,15 @@ export default function App() {
       setVacancyNotes(notes);
     });
 
+    const unsubPayouts = subscribeCandidatePayouts((list) => {
+      setPayouts(list);
+    });
+
     return () => {
       unsubCandidates();
       unsubTelegram();
       unsubVacancyNotes();
+      unsubPayouts();
     };
   }, [authReady, isAdmin, currentUser]);
 
@@ -513,6 +523,14 @@ export default function App() {
     await deleteCandidateFromCloud(candidateId);
   };
 
+  const handleSavePayout = async (payout: CandidatePayout) => {
+    await saveCandidatePayoutToCloud(payout);
+  };
+
+  const handleDeletePayout = async (payoutId: string) => {
+    await deleteCandidatePayoutFromCloud(payoutId);
+  };
+
   const handleSaveContacts = async (contacts: AgencyContacts) => {
     await savePublicConfigToCloud({
       cities: db.cities,
@@ -605,6 +623,7 @@ export default function App() {
           adminEmail={currentUser?.email || ''}
           db={db}
           vacancyNotes={vacancyNotes}
+          payouts={payouts}
           currencyRates={currencyRates}
           onSaveCurrencyRates={handleSaveCurrencyRates}
           onExitToSite={() => setIsAdminView(false)}
@@ -617,6 +636,8 @@ export default function App() {
           onCreateCandidate={handleCreateCandidateFromAdmin}
           onUpdateCandidate={handleUpdateCandidate}
           onDeleteCandidate={handleDeleteCandidate}
+          onSavePayout={handleSavePayout}
+          onDeletePayout={handleDeletePayout}
           onSaveContacts={handleSaveContacts}
           onUpdateTelegram={handleUpdateTelegram}
           onSaveCities={handleSaveCities}

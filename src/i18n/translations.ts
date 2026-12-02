@@ -212,6 +212,7 @@ export interface TranslationDict {
       dashboard: string;
       vacancies: string;
       candidates: string;
+      payouts: string;
       settings: string;
     };
     dashboard: {
@@ -629,6 +630,7 @@ export const translations: Record<Language, TranslationDict> = {
         dashboard: 'Дашборд',
         vacancies: 'Вакансии',
         candidates: 'Кандидаты (CRM)',
+        payouts: 'Выплаты',
         settings: 'Настройки',
       },
       dashboard: {
@@ -1049,6 +1051,7 @@ export const translations: Record<Language, TranslationDict> = {
         dashboard: 'Дашборд',
         vacancies: 'Вакансії',
         candidates: 'Кандидати (CRM)',
+        payouts: 'Виплати',
         settings: 'Налаштування',
       },
       dashboard: {
@@ -1469,6 +1472,7 @@ export const translations: Record<Language, TranslationDict> = {
         dashboard: 'Pulpit',
         vacancies: 'Oferty pracy',
         candidates: 'Kandydaci (CRM)',
+        payouts: 'Rozliczenia',
         settings: 'Ustawienia',
       },
       dashboard: {
