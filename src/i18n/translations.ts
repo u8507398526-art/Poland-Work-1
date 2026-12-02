@@ -65,6 +65,7 @@ export interface TranslationDict {
   vacancy: {
     apply: string;
     share: string;
+    calculate: string;
     copied: string;
     details: string;
     fullDescription: string;
@@ -90,12 +91,15 @@ export interface TranslationDict {
     pitZeroHint: string;
     housingToggle: string;
     housingDeduction: string;
+    housingCustomPlaceholder: string;
+    housingDeductedSummary: string;
     ownHousingBonus: string;
     monthlyNetPln: string;
     approxEur: string;
     approxUah: string;
     effectiveRate: string;
     findVacanciesCta: string;
+    calculatingForVacancy: string;
     disclaimer: string;
   };
   faq: {
@@ -124,6 +128,7 @@ export interface TranslationDict {
     location: string;
     leaveResume: string;
     adminAccess: string;
+    rodoPolicyLink: string;
   };
   form: {
     titleApply: string;
@@ -157,6 +162,7 @@ export interface TranslationDict {
     comment: string;
     commentPlaceholder: string;
     rodoText: string;
+    readRodo: string;
     submit: string;
     submitting: string;
     requiredError: string;
@@ -379,6 +385,7 @@ export const translations: Record<Language, TranslationDict> = {
     vacancy: {
       apply: 'Откликнуться',
       share: 'Поделиться',
+      calculate: 'Посчитать',
       copied: 'Ссылка и текст вакансии скопированы',
       details: 'Подробнее',
       fullDescription: 'Описание и условия работы',
@@ -404,12 +411,15 @@ export const translations: Record<Language, TranslationDict> = {
       pitZeroHint: 'Освобождение от подоходного налога добавляет в среднем +12% к ставке нетто.',
       housingToggle: 'Жильё от работодателя (ориентировочная доплата)',
       housingDeduction: 'Вычет за жильё (зл/мес)',
+      housingCustomPlaceholder: 'Своя сумма',
+      housingDeductedSummary: 'Вычет за жильё',
       ownHousingBonus: 'Своё жильё — без вычета за проживание',
       monthlyNetPln: 'Итого на руки в месяц',
       approxEur: 'Около в EUR',
       approxUah: 'Около в UAH',
       effectiveRate: 'Итоговая ставка',
       findVacanciesCta: 'Подобрать вакансию',
+      calculatingForVacancy: 'Расчёт по вакансии',
       disclaimer: 'Расчёт ориентировочный. Точная ставка и размер доплаты за жильё зависят от выбранной вакансии и договора.',
     },
     faq: {
@@ -464,6 +474,7 @@ export const translations: Record<Language, TranslationDict> = {
       location: 'Варшава · Краков · Вроцлав · Познань · Гданьск',
       leaveResume: 'Оставить анкету в базу',
       adminAccess: 'Админ-панель (CRM)',
+      rodoPolicyLink: 'Политика RODO',
     },
     form: {
       titleApply: 'Отклик на вакансию',
@@ -498,6 +509,7 @@ export const translations: Record<Language, TranslationDict> = {
       commentPlaceholder: 'Когда готовы приступить, пожелания по графику или городу...',
       rodoText:
         'Я даю согласие на обработку моих персональных данных в целях подбора персонала согласно регламенту RODO (GDPR).',
+      readRodo: 'Читать политику конфиденциальности (RODO)',
       submit: 'Отправить анкету',
       submitting: 'Отправляем...',
       requiredError: 'Пожалуйста, заполните обязательные поля',
@@ -765,6 +777,7 @@ export const translations: Record<Language, TranslationDict> = {
     vacancy: {
       apply: 'Відгукнутися',
       share: 'Поділитися',
+      calculate: 'Розрахувати',
       copied: 'Посилання та текст вакансії скопійовано',
       details: 'Детальніше',
       fullDescription: 'Опис та умови роботи',
@@ -790,12 +803,15 @@ export const translations: Record<Language, TranslationDict> = {
       pitZeroHint: 'Звільнення від податку на дохід додає в середньому +12% до ставки нетто.',
       housingToggle: 'Житло від роботодавця (орієнтовна доплата)',
       housingDeduction: 'Вирахування за житло (зл/міс)',
+      housingCustomPlaceholder: 'Своя сума',
+      housingDeductedSummary: 'Вирахування за житло',
       ownHousingBonus: 'Власне житло — без вирахування за проживання',
       monthlyNetPln: 'Разом на руки за місяць',
       approxEur: 'Приблизно в EUR',
       approxUah: 'Приблизно в UAH',
       effectiveRate: 'Підсумкова ставка',
       findVacanciesCta: 'Підібрати вакансію',
+      calculatingForVacancy: 'Розрахунок за вакансією',
       disclaimer: 'Розрахунок орієнтовний. Точна ставка та умови житла залежать від обраної вакансії й типу договору.',
     },
     faq: {
@@ -850,6 +866,7 @@ export const translations: Record<Language, TranslationDict> = {
       location: 'Варшава · Краків · Вроцлав · Познань · Гданськ',
       leaveResume: 'Залишити анкету в базу',
       adminAccess: 'Адмін-панель (CRM)',
+      rodoPolicyLink: 'Політика RODO',
     },
     form: {
       titleApply: 'Відгук на вакансію',
@@ -884,6 +901,7 @@ export const translations: Record<Language, TranslationDict> = {
       commentPlaceholder: 'Коли готові приступити, побажання щодо графіка або міста...',
       rodoText:
         'Я надаю згоду на обробку моїх персональних даних з метою підбору персоналу згідно з регламентом RODO (GDPR).',
+      readRodo: 'Читати політику конфіденційності (RODO)',
       submit: 'Надіслати анкету',
       submitting: 'Надсилаємо...',
       requiredError: 'Будь ласка, заповніть обов’язкові поля',
@@ -1151,6 +1169,7 @@ export const translations: Record<Language, TranslationDict> = {
     vacancy: {
       apply: 'Aplikuj',
       share: 'Udostępnij',
+      calculate: 'Oblicz',
       copied: 'Skopiowano link i treść oferty',
       details: 'Szczegóły',
       fullDescription: 'Opis stanowiska i warunki',
@@ -1176,12 +1195,15 @@ export const translations: Record<Language, TranslationDict> = {
       pitZeroHint: 'Zwolnienie z podatku dochodowego podnosi stawkę netto średnio o +12%.',
       housingToggle: 'Zakwaterowanie od pracodawcy (orientacyjna dopłata)',
       housingDeduction: 'Dopłata za mieszkanie (zł/mies.)',
+      housingCustomPlaceholder: 'Własna kwota',
+      housingDeductedSummary: 'Potrącenie za mieszkanie',
       ownHousingBonus: 'Własne mieszkanie — brak potrącenia',
       monthlyNetPln: 'Szacunkowo na rękę miesięcznie',
       approxEur: 'Około w EUR',
       approxUah: 'Około w UAH',
       effectiveRate: 'Stawka efektywna',
       findVacanciesCta: 'Znajdź ofertę',
+      calculatingForVacancy: 'Wyliczenie dla oferty',
       disclaimer: 'Wyliczenie ma charakter orientacyjny. Dokładna stawka zależy od wybranej oferty i formy umowy.',
     },
     faq: {
@@ -1236,6 +1258,7 @@ export const translations: Record<Language, TranslationDict> = {
       location: 'Warszawa · Kraków · Wrocław · Poznań · Gdańsk',
       leaveResume: 'Zostaw zgłoszenie w bazie',
       adminAccess: 'Panel admina (CRM)',
+      rodoPolicyLink: 'Polityka RODO',
     },
     form: {
       titleApply: 'Aplikacja na ofertę',
@@ -1270,6 +1293,7 @@ export const translations: Record<Language, TranslationDict> = {
       commentPlaceholder: 'Kiedy możesz zacząć, preferowany grafik lub miasto...',
       rodoText:
         'Wyrażam zgodę na przetwarzanie moich danych osobowych na potrzeby procesu rekrutacji zgodnie z rozporządzeniem RODO (GDPR).',
+      readRodo: 'Czytaj politykę prywatności (RODO)',
       submit: 'Wyślij zgłoszenie',
       submitting: 'Wysyłanie...',
       requiredError: 'Proszę wypełnić wymagane pola',

@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowUpRight, Check, MapPin, Share2 } from 'lucide-react';
+import { ArrowUpRight, Calculator, Check, MapPin, Share2 } from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
 import { Category, City, Language, Vacancy, VacancyTag } from '../types';
 import { buildShareableVacancyText } from '../utils/postGenerator';
@@ -13,6 +13,7 @@ interface FloatingVacancyCardProps {
   index: number;
   onOpenDetail: (vacancy: Vacancy) => void;
   onApply: (vacancy: Vacancy) => void;
+  onCalculate: (vacancy: Vacancy) => void;
   onShareCopied: () => void;
 }
 
@@ -31,6 +32,7 @@ export function FloatingVacancyCard({
   index,
   onOpenDetail,
   onApply,
+  onCalculate,
   onShareCopied,
 }: FloatingVacancyCardProps) {
   const dict = translations[lang];
@@ -85,6 +87,11 @@ export function FloatingVacancyCard({
     onApply(vacancy);
   };
 
+  const handleCalculateClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onCalculate(vacancy);
+  };
+
   return (
     <motion.div
       layout
@@ -115,7 +122,7 @@ export function FloatingVacancyCard({
           transform: `rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg) scale3d(${tilt.scale}, ${tilt.scale}, 1)`,
           transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
-        className="glass-panel vacancy-card-surface group flex h-full cursor-pointer flex-col justify-between rounded-2xl p-6 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9333EA]"
+        className="vacancy-card-surface group flex h-full cursor-pointer flex-col justify-between rounded-2xl p-6 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9333EA]"
       >
         <div>
           {/* Clean unboxed top location & category metadata */}
@@ -163,11 +170,11 @@ export function FloatingVacancyCard({
         </div>
 
         {/* Footer actions */}
-        <div className="mt-6 flex items-center gap-2.5 border-t border-purple-200/70 pt-4">
+        <div className="mt-6 flex items-center gap-2 border-t border-amber-900/15 pt-4">
           <button
             type="button"
             onClick={handleApplyClick}
-            className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-sm font-semibold text-white shadow-sm shadow-purple-500/25 transition-all duration-150 hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-md hover:shadow-purple-500/35 active:scale-[0.98] whitespace-nowrap"
+            className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-3.5 py-2 text-sm font-semibold text-white shadow-sm shadow-purple-500/25 transition-all duration-150 hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-md hover:shadow-purple-500/35 active:scale-[0.98] whitespace-nowrap"
           >
             <span>{dict.vacancy.apply}</span>
             <ArrowUpRight className="h-4 w-4 shrink-0" />
@@ -175,21 +182,26 @@ export function FloatingVacancyCard({
 
           <button
             type="button"
+            onClick={handleCalculateClick}
+            title={dict.vacancy.calculate}
+            aria-label={dict.vacancy.calculate}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-purple-400/45 bg-[#F3E8FF]/90 px-3 py-2 text-xs font-bold text-[#6B21A8] transition-colors duration-150 hover:border-[#9333EA] hover:bg-[#E9D5FF] hover:text-[#2E1065] whitespace-nowrap shrink-0"
+          >
+            <Calculator className="h-4 w-4 shrink-0" />
+            <span className="hidden xl:inline">{dict.vacancy.calculate}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleShareClick}
             title={dict.vacancy.share}
             aria-label={dict.vacancy.share}
-            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-purple-200/90 bg-white/80 px-3.5 py-2 text-xs font-semibold text-[#5B3E82] transition-colors duration-150 hover:border-[#C084FC] hover:bg-[#F3E8FF] hover:text-[#2E1065] whitespace-nowrap shrink-0"
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 px-3 py-2 text-xs font-bold text-[#3B1F60] transition-colors duration-150 hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065] whitespace-nowrap shrink-0"
           >
             {copied ? (
-              <>
-                <Check className="h-4 w-4 text-[#9333EA]" />
-                <span className="hidden sm:inline">{dict.vacancy.copied.split(' ')[0]}</span>
-              </>
+              <Check className="h-4 w-4 text-[#9333EA]" />
             ) : (
-              <>
-                <Share2 className="h-4 w-4" />
-                <span className="hidden sm:inline">{dict.vacancy.share}</span>
-              </>
+              <Share2 className="h-4 w-4" />
             )}
           </button>
         </div>

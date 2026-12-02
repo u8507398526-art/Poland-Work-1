@@ -22,9 +22,20 @@ export function buildViberLink(phone: string): string {
 }
 
 export function buildTelegramLink(username: string, phone: string): string {
-  const cleanedUser = username.trim().replace(/^@+/, '').replace(/^https?:\/\/t\.me\//i, '');
-  if (cleanedUser) {
-    return `https://t.me/${encodeURIComponent(cleanedUser)}`;
+  const trimmed = username.trim();
+  if (trimmed) {
+    if (/^https?:\/\/t\.me\//i.test(trimmed)) {
+      return trimmed;
+    }
+    // If a phone number was provided in the Telegram field (e.g. +38 097 508 90 11)
+    if (/^[\d+\s()-]{7,}$/.test(trimmed)) {
+      const digits = sanitizePhoneDigits(trimmed);
+      return digits ? `https://t.me/+${digits}` : '';
+    }
+    const cleanedUser = trimmed.replace(/^@+/, '');
+    if (cleanedUser) {
+      return `https://t.me/${encodeURIComponent(cleanedUser)}`;
+    }
   }
   const digits = sanitizePhoneDigits(phone);
   return digits ? `https://t.me/+${digits}` : '';

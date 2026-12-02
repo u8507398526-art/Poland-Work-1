@@ -23,6 +23,7 @@ import { DashboardTab } from './DashboardTab';
 import { VacanciesTab } from './VacanciesTab';
 import { CandidatesTab } from './CandidatesTab';
 import { SettingsTab } from './SettingsTab';
+import { CurrencyRates } from '../SalaryCalculatorAndFaq';
 
 type AdminTabId = 'dashboard' | 'vacancies' | 'candidates' | 'settings';
 
@@ -31,12 +32,15 @@ interface AdminPanelProps {
   onChangeLang: (lang: Language) => void;
   adminEmail: string;
   db: AppDatabase;
+  currencyRates: CurrencyRates;
+  onSaveCurrencyRates: (rates: CurrencyRates) => void;
   onExitToSite: () => void;
   onLogout: () => void;
   onSaveVacancy: (vacancy: Vacancy) => void;
   onDuplicateVacancy: (vacancy: Vacancy) => void;
   onToggleArchive: (vacancyId: string) => void;
   onDeleteVacancy: (vacancyId: string) => void;
+  onCreateCandidate: (candidate: Candidate) => Promise<void> | void;
   onUpdateCandidate: (candidate: Candidate) => void;
   onDeleteCandidate: (candidateId: string) => void;
   onSaveContacts: (contacts: AgencyContacts) => void;
@@ -53,12 +57,15 @@ export function AdminPanel({
   onChangeLang,
   adminEmail,
   db,
+  currencyRates,
+  onSaveCurrencyRates,
   onExitToSite,
   onLogout,
   onSaveVacancy,
   onDuplicateVacancy,
   onToggleArchive,
   onDeleteVacancy,
+  onCreateCandidate,
   onUpdateCandidate,
   onDeleteCandidate,
   onSaveContacts,
@@ -72,6 +79,7 @@ export function AdminPanel({
   const dict = translations[lang];
   const [activeTab, setActiveTab] = useState<AdminTabId>('dashboard');
   const [jumpCandidateId, setJumpCandidateId] = useState<string | null>(null);
+  const [autoOpenCreateVacancy, setAutoOpenCreateVacancy] = useState(false);
 
   const expiringCount = db.candidates.filter(
     (c) => getExpiryInfo(c.documentExpiryDate).needsAttention
@@ -111,7 +119,7 @@ export function AdminPanel({
           </div>
 
           <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            <div className="inline-flex rounded-xl border border-purple-200 bg-white/85 p-0.5">
+            <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 p-0.5">
               {(['ua', 'pl', 'ru'] as Language[]).map((code) => (
                 <button
                   key={code}
@@ -131,7 +139,7 @@ export function AdminPanel({
             <button
               type="button"
               onClick={onExitToSite}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-purple-200 bg-white/90 px-3 py-1.5 text-xs font-bold text-[#5B3E82] hover:bg-[#F3E8FF] hover:text-[#2E1065] whitespace-nowrap"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-1.5 text-xs font-bold text-[#5B3E82] hover:bg-[#F3E8FF] hover:text-[#2E1065] whitespace-nowrap"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{dict.nav.backToSite}</span>
@@ -140,7 +148,7 @@ export function AdminPanel({
             <button
               type="button"
               onClick={onLogout}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-rose-200 bg-white/90 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50 whitespace-nowrap"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-rose-300/70 bg-[#FAF0D7]/95 px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-50 whitespace-nowrap"
             >
               <LogOut className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{dict.admin.logout}</span>
@@ -149,7 +157,7 @@ export function AdminPanel({
         </div>
 
         {/* Mobile Tab Strip */}
-        <div className="flex gap-1.5 overflow-x-auto border-t border-purple-200/60 px-4 py-2 lg:hidden">
+        <div className="flex gap-1.5 overflow-x-auto border-t border-amber-900/15 px-4 py-2 lg:hidden">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -161,7 +169,7 @@ export function AdminPanel({
                 className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold whitespace-nowrap transition-colors ${
                   active
                     ? 'bg-[#9333EA] text-white shadow-sm'
-                    : 'bg-white/80 text-[#5B3E82] hover:bg-[#F3E8FF]'
+                    : 'bg-[#FAF0D7]/90 text-[#5B3E82] hover:bg-[#F3E8FF]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -222,6 +230,11 @@ export function AdminPanel({
               categories={db.categories}
               onOpenCandidate={handleOpenCandidate}
               onGoToCandidates={() => setActiveTab('candidates')}
+              onGoToVacancies={() => setActiveTab('vacancies')}
+              onCreateVacancy={() => {
+                setAutoOpenCreateVacancy(true);
+                setActiveTab('vacancies');
+              }}
             />
           )}
 
@@ -231,6 +244,8 @@ export function AdminPanel({
               vacancies={db.vacancies}
               cities={db.cities}
               categories={db.categories}
+              autoOpenCreate={autoOpenCreateVacancy}
+              onConsumeAutoOpenCreate={() => setAutoOpenCreateVacancy(false)}
               onSaveVacancy={onSaveVacancy}
               onDuplicateVacancy={onDuplicateVacancy}
               onToggleArchive={onToggleArchive}
@@ -248,6 +263,7 @@ export function AdminPanel({
               categories={db.categories}
               initialSelectedCandidateId={jumpCandidateId}
               onClearInitialSelected={() => setJumpCandidateId(null)}
+              onCreateCandidate={onCreateCandidate}
               onUpdateCandidate={onUpdateCandidate}
               onDeleteCandidate={onDeleteCandidate}
               onShowToast={onShowToast}
@@ -258,6 +274,8 @@ export function AdminPanel({
             <SettingsTab
               lang={lang}
               db={db}
+              currencyRates={currencyRates}
+              onSaveCurrencyRates={onSaveCurrencyRates}
               onSaveContacts={onSaveContacts}
               onUpdateTelegram={onUpdateTelegram}
               onSaveCities={onSaveCities}

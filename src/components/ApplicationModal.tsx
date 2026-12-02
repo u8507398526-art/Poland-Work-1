@@ -20,6 +20,7 @@ interface ApplicationModalProps {
   categories: Category[];
   lang: Language;
   onClose: () => void;
+  onOpenRodo?: () => void;
   onSubmitCandidate: (
     candidate: Omit<
       Candidate,
@@ -53,6 +54,7 @@ export function ApplicationModal({
   categories,
   lang,
   onClose,
+  onOpenRodo,
   onSubmitCandidate,
 }: ApplicationModalProps) {
   const dict = translations[lang];
@@ -176,7 +178,7 @@ export function ApplicationModal({
   };
 
   const inputBase =
-    'w-full rounded-xl border border-purple-200/90 bg-white/90 px-3.5 py-2.5 text-sm text-[#2E1065] placeholder:text-[#8E73B0] transition-colors focus:border-[#9333EA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]';
+    'w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2.5 text-sm font-medium text-[#2E1065] placeholder:text-[#6B4C8A]/85 transition-colors focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]';
 
   return (
     <AnimatePresence>
@@ -218,7 +220,7 @@ export function ApplicationModal({
                 type="button"
                 onClick={onClose}
                 aria-label={dict.vacancy.close}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-white/80 text-[#5B3E82] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065]"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -309,7 +311,7 @@ export function ApplicationModal({
                               className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
                                 checked
                                   ? 'border-[#9333EA] bg-[#F3E8FF] text-[#2E1065]'
-                                  : 'border-purple-200 bg-white/80 text-[#6B4C8A]'
+                                  : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73]'
                               }`}
                             >
                               <input
@@ -475,19 +477,19 @@ export function ApplicationModal({
                   </div>
 
                   {/* Driver License & Housing toggles */}
-                  <div className="grid grid-cols-1 gap-4 rounded-2xl border border-purple-200/80 bg-[#F8F4FF]/80 p-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/70 p-4 sm:grid-cols-2">
                     <div>
                       <span className="mb-2 block text-xs font-bold text-[#2E1065]">
                         {dict.form.hasDriverLicense}
                       </span>
-                      <div className="inline-flex rounded-xl border border-purple-200 bg-white p-1">
+                      <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
                         <button
                           type="button"
                           onClick={() => setHasDriverLicense(true)}
                           className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
                             hasDriverLicense
                               ? 'bg-[#9333EA] text-white'
-                              : 'text-[#6B4C8A] hover:text-[#2E1065]'
+                              : 'text-[#5B3E82] hover:text-[#2E1065]'
                           }`}
                         >
                           {dict.form.yes}
@@ -502,7 +504,7 @@ export function ApplicationModal({
                           className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
                             !hasDriverLicense
                               ? 'bg-[#9333EA] text-white'
-                              : 'text-[#6B4C8A] hover:text-[#2E1065]'
+                              : 'text-[#5B3E82] hover:text-[#2E1065]'
                           }`}
                         >
                           {dict.form.no}
@@ -514,14 +516,14 @@ export function ApplicationModal({
                       <span className="mb-2 block text-xs font-bold text-[#2E1065]">
                         {dict.form.needsHousing}
                       </span>
-                      <div className="inline-flex rounded-xl border border-purple-200 bg-white p-1">
+                      <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
                         <button
                           type="button"
                           onClick={() => setNeedsHousing(true)}
                           className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
                             needsHousing
                               ? 'bg-[#9333EA] text-white'
-                              : 'text-[#6B4C8A] hover:text-[#2E1065]'
+                              : 'text-[#5B3E82] hover:text-[#2E1065]'
                           }`}
                         >
                           {dict.form.yes}
@@ -532,7 +534,7 @@ export function ApplicationModal({
                           className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
                             !needsHousing
                               ? 'bg-[#9333EA] text-white'
-                              : 'text-[#6B4C8A] hover:text-[#2E1065]'
+                              : 'text-[#5B3E82] hover:text-[#2E1065]'
                           }`}
                         >
                           {dict.form.no}
@@ -541,7 +543,7 @@ export function ApplicationModal({
                     </div>
 
                     {hasDriverLicense && (
-                      <div className="border-t border-purple-200/70 pt-3 sm:col-span-2">
+                      <div className="border-t border-amber-900/15 pt-3 sm:col-span-2">
                         <span className="mb-2 block text-xs font-bold text-[#2E1065]">
                           {dict.form.driverCategories}
                         </span>
@@ -556,7 +558,7 @@ export function ApplicationModal({
                                 className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
                                   active
                                     ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                                    : 'border-purple-200 bg-white text-[#5B3E82] hover:border-[#C084FC]'
+                                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7]'
                                 }`}
                               >
                                 {dict.driverCategories[dc]}
@@ -593,25 +595,38 @@ export function ApplicationModal({
                   </div>
 
                   {/* RODO Consent */}
-                  <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-purple-200/80 bg-white/75 p-3.5 text-xs leading-relaxed text-[#4C2F72]">
-                    <input
-                      type="checkbox"
-                      checked={rodoAccepted}
-                      onChange={(e) => setRodoAccepted(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 shrink-0 accent-[#9333EA]"
-                    />
-                    <span>
-                      {dict.form.rodoText} <span className="font-bold text-fuchsia-600">*</span>
-                    </span>
-                  </label>
+                  <div className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/85 p-3.5 text-xs leading-relaxed text-[#3B1F60]">
+                    <label className="flex cursor-pointer items-start gap-3">
+                      <input
+                        type="checkbox"
+                        checked={rodoAccepted}
+                        onChange={(e) => setRodoAccepted(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 shrink-0 accent-[#9333EA]"
+                      />
+                      <span>
+                        {dict.form.rodoText} <span className="font-bold text-fuchsia-600">*</span>
+                      </span>
+                    </label>
+                    {onOpenRodo && (
+                      <div className="mt-2 pl-7">
+                        <button
+                          type="button"
+                          onClick={onOpenRodo}
+                          className="font-bold text-[#7E22CE] underline decoration-purple-400 underline-offset-2 transition-colors hover:text-[#2E1065]"
+                        >
+                          {dict.form.readRodo}
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Sticky Submit Footer */}
-                <div className="flex items-center justify-end gap-3 border-t border-purple-200/80 bg-white/70 px-6 py-4">
+                <div className="flex items-center justify-end gap-3 border-t border-amber-900/15 bg-[#EFE1B8]/70 px-6 py-4">
                   <button
                     type="button"
                     onClick={onClose}
-                    className="min-h-[44px] rounded-xl border border-purple-200 bg-white px-4 py-2 text-sm font-semibold text-[#5B3E82] transition-colors hover:bg-[#F3E8FF]"
+                    className="min-h-[44px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-sm font-bold text-[#3B1F60] transition-colors hover:bg-[#F3E8FF]"
                   >
                     {dict.vacancy.close}
                   </button>

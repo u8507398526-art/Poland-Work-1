@@ -1,11 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
+  Coins,
   Database,
   Download,
   Edit3,
   Phone,
   Plus,
+  RefreshCw,
   RotateCcw,
   Send,
   Trash2,
@@ -23,10 +25,13 @@ import {
 } from '../../types';
 import { storageService } from '../../services/storageService';
 import { sendTestTelegramMessage } from '../../services/telegramService';
+import { CurrencyRates } from '../SalaryCalculatorAndFaq';
 
 interface SettingsTabProps {
   lang: Language;
   db: AppDatabase;
+  currencyRates: CurrencyRates;
+  onSaveCurrencyRates: (rates: CurrencyRates) => void;
   onSaveContacts: (contacts: AgencyContacts) => void;
   onUpdateTelegram: (telegram: TelegramSettings) => void;
   onSaveCities: (cities: City[]) => void;
@@ -39,6 +44,8 @@ interface SettingsTabProps {
 export function SettingsTab({
   lang,
   db,
+  currencyRates,
+  onSaveCurrencyRates,
   onSaveContacts,
   onUpdateTelegram,
   onSaveCities,
@@ -82,6 +89,66 @@ export function SettingsTab({
     setChatId(db.adminConfig.telegram.chatId);
     setTgEnabled(db.adminConfig.telegram.enabled);
   }, [db.adminConfig.telegram]);
+
+  // Calculator Currency Rates state
+  const [eurRateInput, setEurRateInput] = useState(String(currencyRates.plnToEur));
+  const [uahRateInput, setUahRateInput] = useState(String(currencyRates.plnToUah));
+  const [fetchingNbp, setFetchingNbp] = useState(false);
+
+  useEffect(() => {
+    setEurRateInput(String(currencyRates.plnToEur));
+    setUahRateInput(String(currencyRates.plnToUah));
+  }, [currencyRates]);
+
+  const handleSaveRates = (e: React.FormEvent) => {
+    e.preventDefault();
+    const eur = Number.parseFloat(eurRateInput.replace(',', '.'));
+    const uah = Number.parseFloat(uahRateInput.replace(',', '.'));
+    if (!Number.isFinite(eur) || eur <= 0 || !Number.isFinite(uah) || uah <= 0) return;
+    onSaveCurrencyRates({
+      plnToEur: Number(eur.toFixed(4)),
+      plnToUah: Number(uah.toFixed(3)),
+    });
+    onShowToast(st.saved);
+  };
+
+  const handleFetchNbpRates = async () => {
+    setFetchingNbp(true);
+    try {
+      const res = await fetch('https://api.nbp.pl/api/exchangerates/tables/a/?format=json');
+      if (!res.ok) throw new Error('NBP request failed');
+      const data = await res.json();
+      const rates: Array<{ code: string; mid: number }> = data?.[0]?.rates || [];
+      const eurMid = rates.find((r) => r.code === 'EUR')?.mid;
+      const uahMid = rates.find((r) => r.code === 'UAH')?.mid;
+      if (eurMid && uahMid) {
+        const nextRates: CurrencyRates = {
+          plnToEur: Number((1 / eurMid).toFixed(4)),
+          plnToUah: Number((1 / uahMid).toFixed(3)),
+        };
+        setEurRateInput(String(nextRates.plnToEur));
+        setUahRateInput(String(nextRates.plnToUah));
+        onSaveCurrencyRates(nextRates);
+        onShowToast(
+          lang === 'pl'
+            ? 'Kursy NBP zaktualizowane'
+            : lang === 'ua'
+              ? 'Курси НБП оновлено'
+              : 'Курсы НБП обновлены'
+        );
+      }
+    } catch {
+      onShowToast(
+        lang === 'pl'
+          ? 'Nie udało się pobrać kursów NBP — wpisz ręcznie'
+          : lang === 'ua'
+            ? 'Не вдалося завантажити курс НБП — введіть вручну'
+            : 'Не удалось загрузить курс НБП — введите вручную'
+      );
+    } finally {
+      setFetchingNbp(false);
+    }
+  };
 
   // Cities & Categories forms
   const [newCity, setNewCity] = useState<LocalizedText>({ ru: '', ua: '', pl: '' });
@@ -249,7 +316,7 @@ export function SettingsTab({
   };
 
   const inputBase =
-    'w-full rounded-xl border border-purple-200 bg-white/95 px-3.5 py-2 text-sm text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]';
+    'w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2 text-sm font-medium text-[#2E1065] placeholder:text-[#6B4C8A]/85 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]';
 
   return (
     <div className="space-y-6">
@@ -373,6 +440,82 @@ export function SettingsTab({
         </form>
       </section>
 
+      {/* Calculator Currency Rates (PLN -> EUR / UAH) */}
+      <section className="glass-panel rounded-3xl p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-amber-900/15 pb-4">
+          <div className="flex items-start gap-2.5">
+            <Coins className="mt-0.5 h-5 w-5 text-[#9333EA]" />
+            <div>
+              <h2 className="text-lg font-extrabold text-[#2E1065]">
+                {lang === 'pl'
+                  ? 'Kursy walut w kalkulatorze (PLN → EUR / UAH)'
+                  : lang === 'ua'
+                    ? 'Курси валют у калькуляторі (PLN → EUR / UAH)'
+                    : 'Курсы валют в калькуляторе (PLN → EUR / UAH)'}
+              </h2>
+              <p className="mt-0.5 text-xs text-[#6B4C8A]">
+                {lang === 'pl'
+                  ? 'Możesz wpisać własne kursy albo pobrać aktualny kurs średni NBP jednym kliknięciem.'
+                  : lang === 'ua'
+                    ? 'Можна ввести власні курси або завантажити актуальний курс НБП в 1 клік.'
+                    : 'Можно ввести свои курсы или загрузить актуальный официальный курс НБП в 1 клик.'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={fetchingNbp}
+            onClick={handleFetchNbpRates}
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-400/50 bg-[#F3E8FF] px-3.5 py-2 text-xs font-bold text-[#6B21A8] transition-colors hover:bg-[#E9D5FF] disabled:opacity-60"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${fetchingNbp ? 'animate-spin' : ''}`} />
+            <span>
+              {lang === 'pl'
+                ? 'Pobierz kurs NBP'
+                : lang === 'ua'
+                  ? 'Оновити курс НБП'
+                  : 'Обновить по курсу НБП'}
+            </span>
+          </button>
+        </div>
+
+        <form onSubmit={handleSaveRates} className="mt-5 grid grid-cols-1 gap-4 sm:grid-cols-3 sm:items-end">
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+              1 PLN = EUR (€)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={eurRateInput}
+              onChange={(e) => setEurRateInput(e.target.value)}
+              className={`${inputBase} font-mono`}
+            />
+          </div>
+          <div>
+            <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+              1 PLN = UAH (₴)
+            </label>
+            <input
+              type="text"
+              inputMode="decimal"
+              value={uahRateInput}
+              onChange={(e) => setUahRateInput(e.target.value)}
+              className={`${inputBase} font-mono`}
+            />
+          </div>
+          <div>
+            <button
+              type="submit"
+              className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-xs font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+            >
+              <Check className="h-4 w-4" />
+              <span>{st.saved.replace('!', '')}</span>
+            </button>
+          </div>
+        </form>
+      </section>
+
       {/* Telegram Bot Integration */}
       <section className="glass-panel rounded-3xl p-6">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-purple-200/80 pb-4">
@@ -380,7 +523,7 @@ export function SettingsTab({
             <h2 className="text-lg font-extrabold text-[#2E1065]">{st.telegramTitle}</h2>
             <p className="mt-0.5 text-xs text-[#6B4C8A]">{st.telegramSubtitle}</p>
           </div>
-          <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-purple-200 bg-white px-3.5 py-2 text-xs font-bold text-[#2E1065]">
+          <label className="inline-flex cursor-pointer items-center gap-2.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2 text-xs font-bold text-[#2E1065]">
             <input
               type="checkbox"
               checked={tgEnabled}

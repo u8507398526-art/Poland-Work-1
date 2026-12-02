@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowUpRight,
   Briefcase,
+  Calculator,
   Check,
   MapPin,
   MessageCircle,
@@ -29,6 +30,7 @@ interface VacancyDetailModalProps {
   lang: Language;
   onClose: () => void;
   onApply: (vacancy: Vacancy) => void;
+  onCalculate: (vacancy: Vacancy) => void;
   onShareCopied: () => void;
 }
 
@@ -47,6 +49,7 @@ export function VacancyDetailModal({
   lang,
   onClose,
   onApply,
+  onCalculate,
   onShareCopied,
 }: VacancyDetailModalProps) {
   const dict = translations[lang];
@@ -131,7 +134,7 @@ export function VacancyDetailModal({
                 type="button"
                 onClick={onClose}
                 aria-label={dict.vacancy.close}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-white/80 text-[#5B3E82] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065]"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065]"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -168,7 +171,7 @@ export function VacancyDetailModal({
               </div>
 
               {/* Direct Recruiter Contact Strip */}
-              <div className="rounded-2xl border border-purple-200/80 bg-[#F8F4FF] p-4">
+              <div className="rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/75 p-4">
                 <p className="text-xs font-bold text-[#2E1065]">
                   {dict.vacancy.directContactTitle}
                 </p>
@@ -182,15 +185,24 @@ export function VacancyDetailModal({
                       <span className="font-mono tabular-nums">{contacts.phone}</span>
                     </a>
                   )}
-                  {tgHref && (
+                  {viberHref && (
                     <a
-                      href={tgHref}
+                      href={viberHref}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#9333EA] px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      <span>Viber</span>
+                    </a>
+                  )}
+                  {contacts.whatsapp && contacts.whatsapp !== contacts.phone && (
+                    <a
+                      href={waHref || tgHref}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#7E22CE] px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-1.5 font-mono text-xs font-bold text-[#2E1065] tabular-nums hover:bg-[#F3E8FF] whitespace-nowrap"
                     >
-                      <Send className="h-3.5 w-3.5" />
-                      <span>Telegram</span>
+                      <MessageCircle className="h-3.5 w-3.5 text-[#166534]" />
+                      <span>{contacts.whatsapp}</span>
                     </a>
                   )}
                   {waHref && (
@@ -204,13 +216,15 @@ export function VacancyDetailModal({
                       <span>WhatsApp</span>
                     </a>
                   )}
-                  {viberHref && (
+                  {tgHref && (
                     <a
-                      href={viberHref}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#9333EA] px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
+                      href={tgHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#7E22CE] px-3.5 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
                     >
-                      <MessageCircle className="h-3.5 w-3.5" />
-                      <span>Viber</span>
+                      <Send className="h-3.5 w-3.5" />
+                      <span>Telegram</span>
                     </a>
                   )}
                 </div>
@@ -218,15 +232,30 @@ export function VacancyDetailModal({
             </div>
 
             {/* Footer */}
-            <div className="flex flex-col-reverse gap-3 border-t border-purple-200/80 bg-white/60 px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-              <button
-                type="button"
-                onClick={handleShare}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-purple-200 bg-white px-4 py-2.5 text-sm font-semibold text-[#5B3E82] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF] hover:text-[#2E1065] whitespace-nowrap"
-              >
-                {copied ? <Check className="h-4 w-4 text-[#9333EA]" /> : <Share2 className="h-4 w-4" />}
-                <span>{copied ? dict.vacancy.copied : dict.vacancy.share}</span>
-              </button>
+            <div className="flex flex-col-reverse gap-2.5 border-t border-amber-900/15 bg-[#EFE1B8]/70 px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleShare}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 text-xs font-bold text-[#3B1F60] transition-colors hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065] sm:flex-none sm:text-sm whitespace-nowrap"
+                >
+                  {copied ? <Check className="h-4 w-4 text-[#9333EA]" /> : <Share2 className="h-4 w-4" />}
+                  <span>{copied ? dict.vacancy.copied : dict.vacancy.share}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const chosen = vacancy;
+                    onClose();
+                    onCalculate(chosen);
+                  }}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-purple-400/50 bg-[#F3E8FF] px-3.5 py-2.5 text-xs font-bold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] hover:text-[#2E1065] sm:flex-none sm:text-sm whitespace-nowrap"
+                >
+                  <Calculator className="h-4 w-4" />
+                  <span>{dict.vacancy.calculate}</span>
+                </button>
+              </div>
 
               <button
                 type="button"

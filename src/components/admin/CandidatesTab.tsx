@@ -4,12 +4,14 @@ import {
   AlertTriangle,
   CalendarClock,
   Car,
+  Copy,
   Download,
   History,
   Home,
   Kanban,
   List,
   MessageCircle,
+  MessageSquareText,
   Phone,
   PhoneCall,
   Plus,
@@ -18,6 +20,7 @@ import {
   Search,
   Send,
   Trash2,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { pickLocalized, translations } from '../../i18n/translations';
@@ -53,6 +56,7 @@ interface CandidatesTabProps {
   categories: Category[];
   initialSelectedCandidateId: string | null;
   onClearInitialSelected: () => void;
+  onCreateCandidate: (candidate: Candidate) => Promise<void> | void;
   onUpdateCandidate: (candidate: Candidate) => void;
   onDeleteCandidate: (candidateId: string) => void;
   onShowToast: (msg: string) => void;
@@ -104,6 +108,7 @@ export function CandidatesTab({
   categories,
   initialSelectedCandidateId,
   onClearInitialSelected,
+  onCreateCandidate,
   onUpdateCandidate,
   onDeleteCandidate,
   onShowToast,
@@ -140,6 +145,187 @@ export function CandidatesTab({
   const [newLogChannel, setNewLogChannel] = useState<ContactLogChannel>('phone');
   const [newLogText, setNewLogText] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // Manual candidate creation modal state
+  const [createOpen, setCreateOpen] = useState(false);
+  const [manualName, setManualName] = useState('');
+  const [manualPhone, setManualPhone] = useState('');
+  const [manualTelegram, setManualTelegram] = useState('');
+  const [manualCity, setManualCity] = useState('');
+  const [manualCategoryId, setManualCategoryId] = useState(categories[0]?.id || 'other');
+  const [manualVacancyId, setManualVacancyId] = useState('');
+  const [manualDocStatus, setManualDocStatus] = useState<DocumentStatus>('pesel_ukr');
+  const [manualPolish, setManualPolish] = useState<PolishLevel>('basic');
+  const [manualNeedsHousing, setManualNeedsHousing] = useState(true);
+  const [manualNotes, setManualNotes] = useState('');
+  const [creatingManual, setCreatingManual] = useState(false);
+  const [manualError, setManualError] = useState<string | null>(null);
+
+  const handleManualCreateSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmedName = manualName.trim();
+    const trimmedPhone = manualPhone.trim();
+    if (trimmedName.length < 2 || trimmedPhone.length < 7) {
+      setManualError(dict.form.requiredError);
+      return;
+    }
+    setManualError(null);
+    setCreatingManual(true);
+    try {
+      const chosenVacancy = vacancies.find((v) => v.id === manualVacancyId) || null;
+      const newCandidate: Candidate = {
+        id: `cand-${Date.now()}`,
+        createdAt: new Date().toISOString(),
+        vacancyId: chosenVacancy ? chosenVacancy.id : null,
+        vacancyTitleSnapshot: chosenVacancy ? pickLocalized(chosenVacancy.title, lang) : '',
+        fullName: trimmedName,
+        phone: trimmedPhone,
+        messengers: {
+          telegram: Boolean(manualTelegram.trim()),
+          whatsapp: true,
+          viber: true,
+        },
+        telegramUsername: manualTelegram.trim(),
+        age: null,
+        currentCity: manualCity.trim(),
+        categoryId: manualCategoryId || categories[0]?.id || 'other',
+        customSphere: '',
+        experience: '',
+        documentStatus: manualDocStatus,
+        polishLevel: manualPolish,
+        sanepid: 'willing',
+        hasDriverLicense: false,
+        driverCategories: [],
+        hasOwnCar: false,
+        needsHousing: manualNeedsHousing,
+        comment: '',
+        rodoAccepted: true,
+        status: 'new',
+        recruiterNotes: manualNotes.trim(),
+        documentExpiryDate: '',
+        documentExpiryType:
+          manualDocStatus === 'karta_pobytu'
+            ? 'karta_pobytu'
+            : manualDocStatus === 'work_visa'
+              ? 'work_visa'
+              : manualDocStatus === 'biometrics'
+                ? 'biometrics'
+                : 'pesel_ukr',
+        nextCallDate: '',
+        contactLogs: [],
+      };
+      await onCreateCandidate(newCandidate);
+      setCreateOpen(false);
+      setManualName('');
+      setManualPhone('');
+      setManualTelegram('');
+      setManualCity('');
+      setManualVacancyId('');
+      setManualNotes('');
+      setSelectedId(newCandidate.id);
+    } finally {
+      setCreatingManual(false);
+    }
+  };
+
+  const buildQuickTemplates = (candidate: Candidate) => {
+    const firstName = candidate.fullName.trim().split(/\s+/)[0] || candidate.fullName;
+    const vacancyPart = candidate.vacancyTitleSnapshot ? ` (${candidate.vacancyTitleSnapshot})` : '';
+    if (lang === 'pl') {
+      return [
+        {
+          id: 'call',
+          label: 'Zaproszenie na rozmowę',
+          text: `Dzień dobry, ${firstName}! Piszę z agencji Poland Work w sprawie Twojego zgłoszenia${vacancyPart}. Kiedy możemy krótko porozmawiać telefonicznie o szczegółach oferty i terminie startu?`,
+        },
+        {
+          id: 'docs',
+          label: 'Lista dokumentów',
+          text: `Cześć, ${firstName}! Abyśmy mogli przygotować umowę i dokumenty do startu, prześlij proszę zdjęcie dokumentu pobytowego (PESEL UKR / wiza / karta pobytu) oraz paszportu.`,
+        },
+        {
+          id: 'arrival',
+          label: 'Przyjazd i zakwaterowanie',
+          text: `Dzień dobry, ${firstName}! Potwierdzamy Twoje przyjęcie do pracy w Poland Work. Wkrótce wyślemy dokładny adres zakwaterowania oraz numer koordynatora na miejscu. Daj znać, o której godzinie planujesz przyjazd.`,
+        },
+      ];
+    }
+    if (lang === 'ua') {
+      return [
+        {
+          id: 'call',
+          label: 'Запрошення на дзвінок',
+          text: `Доброго дня, ${firstName}! Пишемо з агентства Poland Work щодо вашої анкети${vacancyPart}. Коли вам зручно коротко зідзвонитися, щоб обговорити ставку, житло та дату виходу?`,
+        },
+        {
+          id: 'docs',
+          label: 'Список документів',
+          text: `Вітаємо, ${firstName}! Для підготовки договору та оформлення на роботу надішліть, будь ласка, фото документа (PESEL UKR / віза / карта побиту) та першої сторінки закордонного паспорта.`,
+        },
+        {
+          id: 'arrival',
+          label: 'Приїзд та житло',
+          text: `Доброго дня, ${firstName}! Підтверджуємо ваш виїзд на роботу через Poland Work. Надсилаємо деталі заселення та контакти координатора. Напишіть, будь ласка, о котрій годині ви плануєте приїхати.`,
+        },
+      ];
+    }
+    return [
+      {
+        id: 'call',
+        label: 'Приглашение на созвон',
+        text: `Здравствуйте, ${firstName}! Пишем из агентства Poland Work по вашей анкете${vacancyPart}. Подскажите, когда вам удобно созвониться, чтобы обсудить ставку, жильё и дату выхода?`,
+      },
+      {
+        id: 'docs',
+        label: 'Список документов',
+        text: `Здравствуйте, ${firstName}! Для оформления договора и записи на выход пришлите, пожалуйста, фото документа о пребывании (PESEL UKR / виза / карта побыту) и первой страницы загранпаспорта.`,
+      },
+      {
+        id: 'arrival',
+        label: 'Приезд и заселение',
+        text: `Здравствуйте, ${firstName}! Подтверждаем ваш выход на работу с Poland Work. Сейчас пришлём точный адрес жилья и контакт координатора на месте. Напишите, во сколько вы ориентировочно приезжаете.`,
+      },
+    ];
+  };
+
+  const handleCopyTemplate = async (label: string, text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+    if (selectedCandidate) {
+      const entry: ContactLogEntry = {
+        id: `log-${Date.now()}`,
+        date: new Date().toISOString(),
+        channel: 'whatsapp',
+        text: `${label}: ${text.slice(0, 120)}`,
+      };
+      const updatedLogs = [entry, ...draftContactLogs];
+      setDraftContactLogs(updatedLogs);
+      onUpdateCandidate({
+        ...selectedCandidate,
+        status: draftStatus,
+        recruiterNotes: draftNotes.trim(),
+        documentExpiryDate: draftExpiryDate,
+        documentExpiryType: draftExpiryType,
+        nextCallDate: draftNextCallDate,
+        contactLogs: updatedLogs,
+      });
+    }
+    onShowToast(
+      lang === 'pl'
+        ? 'Szablon skopiowany'
+        : lang === 'ua'
+          ? 'Шаблон скопійовано'
+          : 'Шаблон скопирован'
+    );
+  };
 
   useEffect(() => {
     if (initialSelectedCandidateId) {
@@ -358,7 +544,7 @@ export function CandidatesTab({
   };
 
   const selectClass =
-    'rounded-xl border border-purple-200 bg-white/95 px-3 py-2 text-xs font-medium text-[#2E1065] focus:border-[#9333EA] focus:outline-none';
+    'rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none';
 
   return (
     <div className="space-y-5">
@@ -366,19 +552,19 @@ export function CandidatesTab({
       <div className="glass-panel space-y-3 rounded-2xl p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#8E73B0]" />
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#6B4C8A]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={ct.searchPlaceholder}
-              className="w-full rounded-xl border border-purple-200 bg-white/95 py-2.5 pr-3.5 pl-10 text-sm text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:outline-none"
+              className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 py-2.5 pr-3.5 pl-10 text-sm text-[#2E1065] placeholder:text-[#6B4C8A]/85 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
             />
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {/* List vs Kanban segmented toggle */}
-            <div className="inline-flex rounded-xl border border-purple-200 bg-white/90 p-0.5">
+            <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
@@ -416,6 +602,24 @@ export function CandidatesTab({
             >
               <CalendarClock className="h-4 w-4" />
               <span>{ct.expiringOnly}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setManualError(null);
+                setCreateOpen(true);
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-purple-400/50 bg-[#F3E8FF] px-3.5 py-2 text-xs font-bold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] whitespace-nowrap"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>
+                {lang === 'pl'
+                  ? 'Dodaj kandydata'
+                  : lang === 'ua'
+                    ? 'Додати кандидата'
+                    : 'Добавить кандидата'}
+              </span>
             </button>
 
             <button
@@ -548,7 +752,7 @@ export function CandidatesTab({
                 onDragLeave={() => setDragOverStatus((prev) => (prev === colStatus ? null : prev))}
                 onDrop={(e) => handleKanbanDrop(colStatus, e)}
                 className={`glass-panel flex min-h-[340px] flex-col rounded-2xl p-3 transition-all ${
-                  isOver ? 'border-[#9333EA] ring-2 ring-[#E9D5FF] bg-white/95' : ''
+                  isOver ? 'border-[#9333EA] ring-2 ring-[#E9D5FF] bg-[#FFF8E6]/95' : ''
                 }`}
               >
                 <div
@@ -583,7 +787,7 @@ export function CandidatesTab({
                             setSelectedId(c.id);
                           }
                         }}
-                        className={`cursor-grab rounded-xl border border-purple-200/80 bg-white/95 p-3 shadow-xs transition-all hover:border-[#C084FC] active:cursor-grabbing ${
+                        className={`neon-card cursor-grab rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 p-3 shadow-xs transition-all hover:border-[#C084FC] active:cursor-grabbing ${
                           draggingId === c.id ? 'opacity-50' : ''
                         }`}
                       >
@@ -658,7 +862,7 @@ export function CandidatesTab({
                     setSelectedId(c.id);
                   }
                 }}
-                className="glass-panel group cursor-pointer rounded-2xl p-5 transition-all hover:border-[#C084FC] hover:bg-white/90"
+                className="glass-panel group cursor-pointer rounded-2xl p-5 transition-all hover:border-[#C084FC]"
               >
                 <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
                   <div className="min-w-0 flex-1 space-y-2">
@@ -799,7 +1003,7 @@ export function CandidatesTab({
               animate={{ x: 0 }}
               exit={{ x: '100%' }}
               transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-              className="glass-panel-strong relative z-10 flex h-full w-full max-w-xl flex-col overflow-hidden bg-white/95 sm:rounded-l-3xl"
+              className="glass-panel-strong relative z-10 flex h-full w-full max-w-xl flex-col overflow-hidden sm:rounded-l-3xl"
             >
               {/* Drawer Header */}
               <div className="flex items-start justify-between gap-4 border-b border-purple-200/80 px-6 py-5">
@@ -825,7 +1029,7 @@ export function CandidatesTab({
                 <button
                   type="button"
                   onClick={() => setSelectedId(null)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-white text-[#5B3E82] hover:bg-[#F3E8FF]"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -877,6 +1081,58 @@ export function CandidatesTab({
                   </div>
                 </div>
 
+                {/* Quick Personalized Message Templates */}
+                <div className="space-y-2.5 rounded-2xl border border-amber-900/20 bg-[#F3E4BE]/85 p-4">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#2E1065]">
+                    <MessageSquareText className="h-4 w-4 text-[#9333EA]" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Szybkie szablony wiadomości'
+                        : lang === 'ua'
+                          ? 'Швидкі шаблони повідомлень'
+                          : 'Быстрые шаблоны сообщений'}
+                    </span>
+                  </div>
+                  <div className="space-y-2">
+                    {buildQuickTemplates(selectedCandidate).map((tpl) => {
+                      const waTemplateHref = `${buildWhatsAppLink(selectedCandidate.phone)}?text=${encodeURIComponent(tpl.text)}`;
+                      return (
+                        <div
+                          key={tpl.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-900/15 bg-[#FAF0D7]/90 px-3 py-2"
+                        >
+                          <span className="text-xs font-bold text-[#2E1065]">{tpl.label}</span>
+                          <div className="flex items-center gap-1.5">
+                            <a
+                              href={waTemplateHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#166534] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              <span>WhatsApp</span>
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => handleCopyTemplate(tpl.label, tpl.text)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-purple-300 bg-[#F3E8FF] px-2.5 py-1 text-[11px] font-bold text-[#6B21A8] hover:bg-[#E9D5FF]"
+                            >
+                              <Copy className="h-3 w-3" />
+                              <span>
+                                {lang === 'pl'
+                                  ? 'Kopiuj'
+                                  : lang === 'ua'
+                                    ? 'Копіювати'
+                                    : 'Копировать'}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* CRM Status Selector */}
                 <div>
                   <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
@@ -891,7 +1147,7 @@ export function CandidatesTab({
                         className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
                           draftStatus === st
                             ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-sm'
-                            : 'border-purple-200 bg-white text-[#5B3E82] hover:bg-[#F3E8FF]'
+                            : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
                         }`}
                       >
                         {dict.candidateStatuses[st]}
@@ -912,13 +1168,13 @@ export function CandidatesTab({
                       aria-label={ct.nextCallDate}
                       value={draftNextCallDate}
                       onChange={(e) => setDraftNextCallDate(e.target.value)}
-                      className="flex-1 rounded-xl border border-purple-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                      className="flex-1 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
                     />
                     {draftNextCallDate && (
                       <button
                         type="button"
                         onClick={() => setDraftNextCallDate('')}
-                        className="rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-semibold text-[#6B4C8A] hover:bg-[#F3E8FF]"
+                        className="rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-semibold text-[#6B4C8A] hover:bg-[#F3E8FF]"
                       >
                         ✕
                       </button>
@@ -943,7 +1199,7 @@ export function CandidatesTab({
                       <select
                         value={draftExpiryType}
                         onChange={(e) => setDraftExpiryType(e.target.value as DocumentExpiryType)}
-                        className="w-full rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
                       >
                         {DOC_EXPIRY_TYPES.map((dt) => (
                           <option key={dt} value={dt}>
@@ -961,14 +1217,14 @@ export function CandidatesTab({
                         type="date"
                         value={draftExpiryDate}
                         onChange={(e) => setDraftExpiryDate(e.target.value)}
-                        className="w-full rounded-xl border border-purple-200 bg-white px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
                       />
                     </div>
                   </div>
                 </div>
 
                 {/* Contact History Timeline */}
-                <div className="space-y-3 rounded-2xl border border-purple-200/90 bg-white p-4">
+                <div className="space-y-3 rounded-2xl border border-amber-900/20 bg-[#F3E4BE]/85 p-4">
                   <div className="flex items-center gap-2 text-xs font-extrabold text-[#2E1065]">
                     <History className="h-4 w-4 text-[#9333EA]" />
                     <span>{ct.contactHistoryTitle}</span>
@@ -993,7 +1249,7 @@ export function CandidatesTab({
                       value={newLogText}
                       onChange={(e) => setNewLogText(e.target.value)}
                       placeholder={ct.addLogPlaceholder}
-                      className="flex-1 rounded-xl border border-purple-200 bg-white px-3 py-2 text-xs text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:outline-none"
+                      className="flex-1 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
                     />
 
                     <button
@@ -1039,7 +1295,7 @@ export function CandidatesTab({
                     value={draftNotes}
                     onChange={(e) => setDraftNotes(e.target.value)}
                     placeholder={ct.recruiterNotesPlaceholder}
-                    className="w-full rounded-xl border border-purple-200 bg-white px-3.5 py-2.5 text-sm text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
+                    className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 text-sm text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
                   />
                 </div>
 
@@ -1115,7 +1371,7 @@ export function CandidatesTab({
               </div>
 
               {/* Drawer Footer */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-purple-200/80 bg-white/80 px-6 py-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-900/20 bg-[#EFE1B8]/90 px-6 py-4">
                 {confirmDelete ? (
                   <div className="flex items-center gap-2">
                     <button
@@ -1156,6 +1412,236 @@ export function CandidatesTab({
                   <span>{ct.saveChanges}</span>
                 </button>
               </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Manual Candidate Creation Modal */}
+      <AnimatePresence>
+        {createOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setCreateOpen(false)}
+              className="fixed inset-0 bg-[#2E1065]/45 backdrop-blur-sm"
+            />
+
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 14 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="glass-panel-strong relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl"
+            >
+              <div className="flex items-center justify-between border-b border-amber-900/15 px-6 py-4">
+                <div className="flex items-center gap-2">
+                  <UserPlus className="h-5 w-5 text-[#9333EA]" />
+                  <h2 className="font-sans text-lg font-extrabold text-[#2E1065]">
+                    {lang === 'pl'
+                      ? 'Dodaj kandydata ręcznie'
+                      : lang === 'ua'
+                        ? 'Додати кандидата вручну'
+                        : 'Добавить кандидата вручную'}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreateOpen(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleManualCreateSubmit} className="flex flex-1 flex-col overflow-hidden">
+                <div className="space-y-3.5 overflow-y-auto p-6">
+                  {manualError && (
+                    <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2 text-xs font-semibold text-rose-700">
+                      {manualError}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {dict.form.fullName} *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={150}
+                        value={manualName}
+                        onChange={(e) => setManualName(e.target.value)}
+                        placeholder={dict.form.fullNamePlaceholder}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-sm text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {dict.form.phone} *
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        maxLength={40}
+                        value={manualPhone}
+                        onChange={(e) => setManualPhone(e.target.value)}
+                        placeholder="+48 500 000 000"
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-sm text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        Telegram (@username)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={manualTelegram}
+                        onChange={(e) => setManualTelegram(e.target.value)}
+                        placeholder="@username"
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-sm text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {dict.form.currentCity}
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={manualCity}
+                        onChange={(e) => setManualCity(e.target.value)}
+                        placeholder="Warszawa / Kraków"
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-sm text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {dict.form.sphere}
+                      </label>
+                      <select
+                        value={manualCategoryId}
+                        onChange={(e) => setManualCategoryId(e.target.value)}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      >
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={cat.id}>
+                            {pickLocalized(cat.name, lang)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {ct.appliedFor}
+                      </label>
+                      <select
+                        value={manualVacancyId}
+                        onChange={(e) => setManualVacancyId(e.target.value)}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      >
+                        <option value="">{ct.generalBase}</option>
+                        {vacancies.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {pickLocalized(v.title, lang)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {dict.form.documentStatus}
+                      </label>
+                      <select
+                        value={manualDocStatus}
+                        onChange={(e) => setManualDocStatus(e.target.value as DocumentStatus)}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      >
+                        {DOC_STATUSES.map((ds) => (
+                          <option key={ds} value={ds}>
+                            {dict.documentStatuses[ds]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {dict.form.polishLevel}
+                      </label>
+                      <select
+                        value={manualPolish}
+                        onChange={(e) => setManualPolish(e.target.value as PolishLevel)}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      >
+                        {POLISH_LEVELS.map((pl) => (
+                          <option key={pl} value={pl}>
+                            {dict.polishLevels[pl]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-[#2E1065]">
+                    <input
+                      type="checkbox"
+                      checked={manualNeedsHousing}
+                      onChange={(e) => setManualNeedsHousing(e.target.checked)}
+                      className="h-4 w-4 accent-[#9333EA]"
+                    />
+                    <span>{dict.form.needsHousing}</span>
+                  </label>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                      {ct.recruiterNotes}
+                    </label>
+                    <textarea
+                      rows={2}
+                      maxLength={3000}
+                      value={manualNotes}
+                      onChange={(e) => setManualNotes(e.target.value)}
+                      placeholder={ct.recruiterNotesPlaceholder}
+                      className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-sm text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 border-t border-amber-900/15 bg-[#EFE1B8]/90 px-6 py-4">
+                  <button
+                    type="button"
+                    onClick={() => setCreateOpen(false)}
+                    className="min-h-[40px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-xs font-bold text-[#5B3E82]"
+                  >
+                    {dict.admin.vacanciesTab.cancel}
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={creatingManual}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-xs font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-60"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>{dict.admin.vacanciesTab.save}</span>
+                  </button>
+                </div>
+              </form>
             </motion.div>
           </div>
         )}

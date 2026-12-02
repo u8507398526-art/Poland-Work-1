@@ -4,6 +4,7 @@ import {
   Briefcase,
   CalendarClock,
   PhoneCall,
+  Plus,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -18,6 +19,8 @@ interface DashboardTabProps {
   categories: Category[];
   onOpenCandidate: (candidateId: string) => void;
   onGoToCandidates: () => void;
+  onGoToVacancies: () => void;
+  onCreateVacancy: () => void;
 }
 
 const STATUS_ORDER: CandidateStatus[] = ['new', 'in_progress', 'reserve', 'employed', 'rejected'];
@@ -45,6 +48,8 @@ export function DashboardTab({
   categories,
   onOpenCandidate,
   onGoToCandidates,
+  onGoToVacancies,
+  onCreateVacancy,
 }: DashboardTabProps) {
   const dict = translations[lang];
   const d = dict.admin.dashboard;
@@ -82,9 +87,47 @@ export function DashboardTab({
 
   return (
     <div className="space-y-6">
+      {/* Quick Vacancy Management Bar */}
+      <div className="glass-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4">
+        <div className="flex items-center gap-2.5">
+          <Briefcase className="h-5 w-5 text-[#9333EA]" />
+          <span className="text-sm font-extrabold text-[#2E1065]">
+            {dict.admin.tabs.vacancies} ({vacancies.length})
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onGoToVacancies}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-purple-200 bg-white px-3.5 py-2 text-xs font-bold text-[#6B21A8] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF] whitespace-nowrap"
+          >
+            <span>
+              {lang === 'ua'
+                ? 'Редагувати / видалити вакансії'
+                : lang === 'pl'
+                  ? 'Edytuj / usuń oferty'
+                  : 'Редактировать / удалить вакансии'}
+            </span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onCreateVacancy}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-xs font-bold text-white shadow-sm shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{dict.admin.vacanciesTab.addNew}</span>
+          </button>
+        </div>
+      </div>
+
       {/* KPI Stat Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="glass-panel rounded-2xl p-5">
+        <button
+          type="button"
+          onClick={onGoToVacancies}
+          className="glass-panel rounded-2xl p-5 text-left transition-colors hover:border-[#9333EA]"
+        >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#6B4C8A]">{d.activeVacancies}</span>
             <Briefcase className="h-4 w-4 text-[#9333EA]" />
@@ -92,7 +135,7 @@ export function DashboardTab({
           <div className="mt-3 font-mono text-3xl font-extrabold text-[#2E1065] tabular-nums">
             {activeVacanciesCount}
           </div>
-        </div>
+        </button>
 
         <div className="glass-panel rounded-2xl p-5">
           <div className="flex items-center justify-between">

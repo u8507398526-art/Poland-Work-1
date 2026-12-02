@@ -17,7 +17,9 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'u8507398526@gmail.com';
+      return isVerifiedUser() &&
+        request.auth.token.email is string &&
+        request.auth.token.email.lower() == 'u8507398526@gmail.com';
     }
 
     function isAdmin() {
@@ -36,7 +38,7 @@ service cloud.firestore {
     }
 
     function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
     }
 
     function isValidLocalizedText(obj, maxLen) {
@@ -65,7 +67,7 @@ service cloud.firestore {
         isValidLocalizedText(data.salary, 120) &&
         data.tags is list &&
         data.tags.size() <= 4 &&
-        data.tags.hasOnly(['housing', 'noExperience', 'forCouples', 'urgent']) &&
+        (data.tags.size() == 0 || data.tags.hasOnly(['housing', 'noExperience', 'forCouples', 'urgent'])) &&
         isValidLocalizedText(data.shortDescription, 600) &&
         isValidLocalizedText(data.fullDescription, 4000) &&
         data.status in ['active', 'archived'] &&
@@ -118,7 +120,7 @@ service cloud.firestore {
         data.hasDriverLicense is bool &&
         data.driverCategories is list &&
         data.driverCategories.size() <= 5 &&
-        data.driverCategories.hasOnly(['B', 'C', 'C+E', 'D', 'UDT']) &&
+        (data.driverCategories.size() == 0 || data.driverCategories.hasOnly(['B', 'C', 'C+E', 'D', 'UDT'])) &&
         data.hasOwnCar is bool &&
         data.needsHousing is bool &&
         data.comment is string && data.comment.size() <= 1500 &&
@@ -184,7 +186,7 @@ service cloud.firestore {
 
     // --- Collection 1: Vacancies ---
     match /vacancies/{vacancyId} {
-      allow get: if isValidId(vacancyId) && (existing().status == 'active' || isAdmin());
+      allow get: if isValidId(vacancyId) && (resource == null || existing().status == 'active' || isAdmin());
       allow list: if existing().status == 'active' || isBootstrappedAdmin();
       allow create: if isValidId(vacancyId) && isValidVacancy(incoming(), vacancyId) && isAdmin();
       allow update: if isValidVacancy(incoming(), vacancyId) &&

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="pw-bg" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2E1065" />
+      <stop offset="55%" stop-color="#6B21A8" />
+      <stop offset="100%" stop-color="#9333EA" />
+    </linearGradient>
+    <linearGradient id="pw-ring" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FDE047" />
+      <stop offset="50%" stop-color="#E879F9" />
+      <stop offset="100%" stop-color="#C084FC" />
+    </linearGradient>
+  </defs>
+  <rect x="3" y="3" width="58" height="58" rx="16" fill="url(#pw-bg)" stroke="url(#pw-ring)" stroke-width="3.2" />
+  <text
+    x="32"
+    y="41"
+    text-anchor="middle"
+    font-family="system-ui, -apple-system, sans-serif"
+    font-size="25"
+    font-weight="900"
+    letter-spacing="-1.5"
+    fill="#FAF0D7"
+  >PW</text>
+  <circle cx="51" cy="14" r="3.5" fill="#FDE047" />
+</svg>

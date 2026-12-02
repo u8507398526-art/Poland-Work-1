@@ -54,7 +54,7 @@ export function FloatingContactWidget({
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label={dict.vacancy.close}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-purple-200 bg-white text-[#5B3E82] hover:bg-[#F3E8FF]"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -64,14 +64,31 @@ export function FloatingContactWidget({
               {telHref && (
                 <a
                   href={telHref}
-                  className="flex min-h-[42px] w-full items-center justify-between rounded-xl bg-[#2E1065] px-4 py-2 text-xs font-bold text-white transition-opacity hover:opacity-95"
+                  className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl bg-[#2E1065] px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-95"
                 >
-                  <span className="inline-flex items-center gap-2">
-                    <Phone className="h-4 w-4 text-[#C084FC]" />
-                    <span>{cw.callNow}</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <Phone className="h-3.5 w-3.5 text-[#C084FC]" />
+                    <span>Viber / Tel</span>
                   </span>
                   <span className="font-mono text-[11px] text-purple-200 tabular-nums">
                     {contacts.phone}
+                  </span>
+                </a>
+              )}
+
+              {contacts.whatsapp && contacts.whatsapp !== contacts.phone && (
+                <a
+                  href={waHref || tgHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex min-h-[40px] w-full items-center justify-between gap-2 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2 text-xs font-bold text-[#2E1065] transition-colors hover:border-[#A855F7] hover:bg-[#F3E8FF]"
+                >
+                  <span className="inline-flex items-center gap-1.5 text-[#6B21A8]">
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    <span>WA / TG</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-[#2E1065] tabular-nums">
+                    {contacts.whatsapp}
                   </span>
                 </a>
               )}
@@ -116,7 +133,7 @@ export function FloatingContactWidget({
                   setOpen(false);
                   onOpenApplication();
                 }}
-                className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-purple-300 bg-[#F8F4FF] px-4 py-2 text-xs font-bold text-[#7E22CE] transition-colors hover:bg-[#F3E8FF]"
+                className="flex min-h-[40px] w-full items-center justify-center gap-2 rounded-xl border border-purple-300 bg-[#F3E8FF] px-4 py-2 text-xs font-bold text-[#7E22CE] transition-colors hover:bg-[#E9D5FF]"
               >
                 <UserPlus className="h-4 w-4" />
                 <span>{cw.leaveForm}</span>

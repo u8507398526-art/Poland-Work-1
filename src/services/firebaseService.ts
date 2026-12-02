@@ -246,7 +246,22 @@ export async function saveVacancyToCloud(vacancy: Vacancy): Promise<void> {
   const clean = sanitizeVacancyPayload(vacancy);
   const path = `vacancies/${clean.id}`;
   try {
-    await setDoc(doc(firestoreDb, 'vacancies', clean.id), clean);
+    const ref = doc(firestoreDb, 'vacancies', clean.id);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        title: clean.title,
+        cityId: clean.cityId,
+        categoryId: clean.categoryId,
+        salary: clean.salary,
+        tags: clean.tags,
+        shortDescription: clean.shortDescription,
+        fullDescription: clean.fullDescription,
+        status: clean.status,
+      });
+    } else {
+      await setDoc(ref, clean);
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }
@@ -355,57 +370,115 @@ export async function savePrivateTelegramToCloud(telegram: TelegramSettings): Pr
 }
 
 export async function seedCloudDatabaseIfEmpty(): Promise<boolean> {
-  try {
-    const configSnap = await getDoc(doc(firestoreDb, 'public_config', 'agency'));
-    const vacSnap = await getDocs(collection(firestoreDb, 'vacancies'));
+  const [configSnap, telegramSnap, vacSnap, candSnap] = await Promise.all([
+    getDoc(doc(firestoreDb, 'public_config', 'agency')),
+    getDoc(doc(firestoreDb, 'private_config', 'telegram')),
+    getDocs(collection(firestoreDb, 'vacancies')),
+    getDocs(collection(firestoreDb, 'candidates')),
+  ]);
 
-    if (configSnap.exists() && !vacSnap.empty) {
-      return false;
-    }
-
-    const seed = createSeedDatabase();
-    await replaceCloudDatabase(seed, false);
-    return true;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'seed');
+  // If the cloud database already has config and vacancies, do not overwrite live CRM data
+  if (configSnap.exists() && !vacSnap.empty) {
+    return false;
   }
+
+  const seed = createSeedDatabase();
+  let didSeed = false;
+
+  if (!configSnap.exists()) {
+    await savePublicConfigToCloud({
+      cities: seed.cities,
+      categories: seed.categories,
+      contacts: seed.contacts,
+    });
+    didSeed = true;
+  }
+
+  if (!telegramSnap.exists()) {
+    await savePrivateTelegramToCloud(seed.adminConfig.telegram);
+    didSeed = true;
+  }
+
+  if (vacSnap.empty) {
+    for (const v of seed.vacancies) {
+      const clean = sanitizeVacancyPayload(v);
+      const path = `vacancies/${clean.id}`;
+      try {
+        await setDoc(doc(firestoreDb, 'vacancies', clean.id), clean);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+    }
+    didSeed = true;
+  }
+
+  if (candSnap.empty) {
+    for (const c of seed.candidates) {
+      const clean = sanitizeCandidatePayload(c);
+      const path = `candidates/${clean.id}`;
+      try {
+        await setDoc(doc(firestoreDb, 'candidates', clean.id), clean);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+    }
+    didSeed = true;
+  }
+
+  return didSeed;
 }
 
 export async function replaceCloudDatabase(
   newDb: AppDatabase,
   wipeExisting: boolean
 ): Promise<void> {
-  try {
-    if (wipeExisting) {
-      const [existingVacs, existingCands] = await Promise.all([
-        getDocs(collection(firestoreDb, 'vacancies')),
-        getDocs(collection(firestoreDb, 'candidates')),
-      ]);
-      const delBatch = writeBatch(firestoreDb);
-      existingVacs.docs.forEach((d) => delBatch.delete(d.ref));
-      existingCands.docs.forEach((d) => delBatch.delete(d.ref));
+  if (wipeExisting) {
+    const [existingVacs, existingCands] = await Promise.all([
+      getDocs(collection(firestoreDb, 'vacancies')),
+      getDocs(collection(firestoreDb, 'candidates')),
+    ]);
+    const delBatch = writeBatch(firestoreDb);
+    existingVacs.docs.forEach((d) => delBatch.delete(d.ref));
+    existingCands.docs.forEach((d) => delBatch.delete(d.ref));
+    try {
       await delBatch.commit();
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, 'batch_wipe');
     }
+  }
 
-    await savePublicConfigToCloud({
-      cities: newDb.cities,
-      categories: newDb.categories,
-      contacts: newDb.contacts,
-    });
+  await savePublicConfigToCloud({
+    cities: newDb.cities,
+    categories: newDb.categories,
+    contacts: newDb.contacts,
+  });
 
-    await savePrivateTelegramToCloud(newDb.adminConfig.telegram);
+  await savePrivateTelegramToCloud(newDb.adminConfig.telegram);
 
-    const batch = writeBatch(firestoreDb);
-    newDb.vacancies.forEach((v) => {
-      const clean = sanitizeVacancyPayload(v);
-      batch.set(doc(firestoreDb, 'vacancies', clean.id), clean);
-    });
-    newDb.candidates.forEach((c) => {
-      const clean = sanitizeCandidatePayload(c);
-      batch.set(doc(firestoreDb, 'candidates', clean.id), clean);
-    });
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'batch_import');
+  for (const v of newDb.vacancies) {
+    await saveVacancyToCloud(v);
+  }
+
+  for (const c of newDb.candidates) {
+    const clean = sanitizeCandidatePayload(c);
+    const path = `candidates/${clean.id}`;
+    try {
+      const ref = doc(firestoreDb, 'candidates', clean.id);
+      const existingSnap = await getDoc(ref);
+      if (existingSnap.exists()) {
+        await updateDoc(ref, {
+          status: clean.status,
+          recruiterNotes: clean.recruiterNotes,
+          documentExpiryDate: clean.documentExpiryDate,
+          documentExpiryType: clean.documentExpiryType,
+          nextCallDate: clean.nextCallDate,
+          contactLogs: clean.contactLogs,
+        });
+      } else {
+        await setDoc(ref, clean);
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, path);
+    }
   }
 }

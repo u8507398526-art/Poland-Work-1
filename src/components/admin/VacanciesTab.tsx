@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Archive,
@@ -6,7 +6,9 @@ import {
   Copy,
   Edit3,
   Eye,
+  Languages,
   Link2,
+  Loader2,
   Plus,
   Search,
   Sparkles,
@@ -23,6 +25,7 @@ import {
   VacancyStatus,
   VacancyTag,
 } from '../../types';
+import { translateVacancyFields } from '../../services/translationService';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
 import { SocialPostModal } from './SocialPostModal';
 
@@ -31,6 +34,8 @@ interface VacanciesTabProps {
   vacancies: Vacancy[];
   cities: City[];
   categories: Category[];
+  autoOpenCreate?: boolean;
+  onConsumeAutoOpenCreate?: () => void;
   onSaveVacancy: (vacancy: Vacancy) => void;
   onDuplicateVacancy: (vacancy: Vacancy) => void;
   onToggleArchive: (vacancyId: string) => void;
@@ -49,6 +54,8 @@ export function VacanciesTab({
   vacancies,
   cities,
   categories,
+  autoOpenCreate,
+  onConsumeAutoOpenCreate,
   onSaveVacancy,
   onDuplicateVacancy,
   onToggleArchive,
@@ -69,6 +76,9 @@ export function VacanciesTab({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [multiLang, setMultiLang] = useState(false);
   const [editorLangTab, setEditorLangTab] = useState<Language>(lang);
+  const [autoTranslateOnSave, setAutoTranslateOnSave] = useState(true);
+  const [translating, setTranslating] = useState(false);
+  const [translateError, setTranslateError] = useState<string | null>(null);
 
   const [title, setTitle] = useState<LocalizedText>(emptyLocalized());
   const [salary, setSalary] = useState<LocalizedText>(emptyLocalized());
@@ -117,6 +127,8 @@ export function VacanciesTab({
   const openCreate = () => {
     setEditingId(null);
     setMultiLang(false);
+    setAutoTranslateOnSave(true);
+    setTranslateError(null);
     setEditorLangTab(lang);
     setTitle(emptyLocalized());
     setSalary(emptyLocalized());
@@ -129,11 +141,21 @@ export function VacanciesTab({
     setEditorOpen(true);
   };
 
+  useEffect(() => {
+    if (autoOpenCreate) {
+      openCreate();
+      onConsumeAutoOpenCreate?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoOpenCreate]);
+
   const openEdit = (v: Vacancy) => {
     setEditingId(v.id);
     const hasDistinctTranslations =
       v.title.ru !== v.title.ua || v.title.ru !== v.title.pl;
     setMultiLang(hasDistinctTranslations);
+    setAutoTranslateOnSave(!hasDistinctTranslations);
+    setTranslateError(null);
     setEditorLangTab(lang);
     setTitle({ ...v.title });
     setSalary({ ...v.salary });
@@ -167,10 +189,64 @@ export function VacanciesTab({
     );
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleTranslateNow = async () => {
+    const srcTitle = currentFieldValue(title).trim();
+    const srcSalary = currentFieldValue(salary).trim();
+    const srcShort = currentFieldValue(shortDesc).trim();
+    const srcFull = currentFieldValue(fullDesc).trim();
+
+    if (!srcTitle && !srcShort && !srcFull) {
+      setTranslateError(
+        lang === 'pl'
+          ? 'Wpisz najpierw tytuł lub opis oferty, aby przetłumaczyć.'
+          : lang === 'ua'
+            ? 'Спочатку введіть назву або опис вакансії для перекладу.'
+            : 'Сначала введите название или описание вакансии для перевода.'
+      );
+      return;
+    }
+
+    setTranslateError(null);
+    setTranslating(true);
+    try {
+      const translated = await translateVacancyFields({
+        title: srcTitle,
+        salary: srcSalary,
+        shortDescription: srcShort,
+        fullDescription: srcFull,
+        sourceLang: multiLang ? editorLangTab : undefined,
+      });
+      setTitle(translated.title);
+      setSalary(translated.salary);
+      setShortDesc(translated.shortDescription);
+      setFullDesc(translated.fullDescription);
+      setMultiLang(true);
+      setAutoTranslateOnSave(false);
+      onShowToast(
+        lang === 'pl'
+          ? 'Przetłumaczono na UA / PL / RU'
+          : lang === 'ua'
+            ? 'Перекладено на UA / PL / RU'
+            : 'Переведено на UA / PL / RU'
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Translation error';
+      setTranslateError(
+        lang === 'pl'
+          ? `Błąd automatycznego tłumaczenia: ${msg}`
+          : lang === 'ua'
+            ? `Помилка автоперекладу: ${msg}`
+            : `Ошибка автоперевода: ${msg}`
+      );
+    } finally {
+      setTranslating(false);
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const fallbackTitle = title.ru || title.ua || title.pl;
-    if (!fallbackTitle.trim()) return;
+    if (!fallbackTitle.trim() || translating) return;
 
     const normalize = (loc: LocalizedText): LocalizedText => {
       const fb = loc[lang]?.trim() || loc.ru.trim() || loc.ua.trim() || loc.pl.trim();
@@ -181,17 +257,54 @@ export function VacanciesTab({
       };
     };
 
+    let finalTitle = normalize(title);
+    let finalSalary = normalize(salary);
+    let finalShort = normalize(shortDesc);
+    let finalFull = normalize(fullDesc);
+
+    // Auto-translate to UA / PL / RU when saving in single-language mode
+    if (!multiLang && autoTranslateOnSave) {
+      setTranslateError(null);
+      setTranslating(true);
+      try {
+        const translated = await translateVacancyFields({
+          title: currentFieldValue(title).trim(),
+          salary: currentFieldValue(salary).trim(),
+          shortDescription: currentFieldValue(shortDesc).trim(),
+          fullDescription: currentFieldValue(fullDesc).trim(),
+        });
+        finalTitle = translated.title;
+        finalSalary = translated.salary;
+        finalShort = translated.shortDescription;
+        finalFull = translated.fullDescription;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Translation error';
+        setTranslateError(
+          lang === 'pl'
+            ? `Nie udało się przetłumaczyć (${msg}). Możesz spróbować ponownie lub kliknąć «Zapisz» jeszcze raz bez tłumaczenia.`
+            : lang === 'ua'
+              ? `Не вдалося перекласти (${msg}). Спробуйте ще раз або натисніть «Зберегти» повторно без перекладу.`
+              : `Не удалось перевести (${msg}). Попробуйте ещё раз или нажмите «Сохранить» повторно без перевода.`
+        );
+        setAutoTranslateOnSave(false);
+        setTranslating(false);
+        return;
+      } finally {
+        setTranslating(false);
+      }
+    }
+
     const existing = editingId ? vacancies.find((v) => v.id === editingId) : undefined;
 
     onSaveVacancy({
       id: editingId || `vac-${Date.now()}`,
-      title: normalize(title),
+      title: finalTitle,
       cityId,
       categoryId,
-      salary: normalize(salary),
+      salary: finalSalary,
       tags,
-      shortDescription: normalize(shortDesc),
-      fullDescription: normalize(fullDesc),
+      shortDescription: finalShort,
+      fullDescription: finalFull,
       status,
       createdAt: existing?.createdAt || new Date().toISOString(),
     });
@@ -199,7 +312,7 @@ export function VacanciesTab({
   };
 
   const inputBase =
-    'w-full rounded-xl border border-purple-200 bg-white/95 px-3.5 py-2.5 text-sm text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]';
+    'w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2.5 text-sm font-medium text-[#2E1065] placeholder:text-[#6B4C8A]/85 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]';
 
   return (
     <div className="space-y-5">
@@ -207,20 +320,20 @@ export function VacanciesTab({
       <div className="glass-panel flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-1 flex-col gap-2.5 sm:flex-row sm:items-center">
           <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#8E73B0]" />
+            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#6B4C8A]" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder={vt.searchPlaceholder}
-              className="w-full rounded-xl border border-purple-200 bg-white/90 py-2 pr-3.5 pl-10 text-sm text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:outline-none"
+              className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 py-2 pr-3.5 pl-10 text-sm text-[#2E1065] placeholder:text-[#6B4C8A]/85 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
             />
           </div>
 
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | VacancyStatus)}
-            className="rounded-xl border border-purple-200 bg-white/90 px-3.5 py-2 text-sm font-medium text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+            className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
           >
             <option value="all">{vt.allStatuses}</option>
             <option value="active">{dict.vacancy.active}</option>
@@ -274,17 +387,30 @@ export function VacanciesTab({
                     </span>
                   </div>
 
-                  <h3 className="mt-1.5 text-base font-extrabold text-[#2E1065]">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(v)}
+                    className="mt-1.5 block text-left text-base font-extrabold text-[#2E1065] transition-colors hover:text-[#7E22CE]"
+                  >
                     {pickLocalized(v.title, lang)}
-                  </h3>
+                  </button>
 
                   <p className="mt-1 line-clamp-1 text-xs text-[#5B3E82]">
                     {pickLocalized(v.shortDescription, lang)}
                   </p>
                 </div>
 
-                {/* Actions */}
+                {/* Actions — explicit readable labels for Edit, Delete, Link & Post */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEdit(v)}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-300 bg-[#F3E8FF] px-3 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] hover:text-[#2E1065] whitespace-nowrap"
+                  >
+                    <Edit3 className="h-3.5 w-3.5" />
+                    <span>{lang === 'ua' ? 'Редагувати' : lang === 'pl' ? 'Edytuj' : 'Редактировать'}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => handleCopyDirectLink(v.id)}
@@ -306,15 +432,6 @@ export function VacanciesTab({
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     <span>{vt.createPost}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => openEdit(v)}
-                    title={vt.editVacancy}
-                    className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-purple-200 bg-white/90 text-[#5B3E82] hover:border-[#C084FC] hover:bg-[#F3E8FF] hover:text-[#2E1065]"
-                  >
-                    <Edit3 className="h-4 w-4" />
                   </button>
 
                   <button
@@ -363,10 +480,10 @@ export function VacanciesTab({
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteId(v.id)}
-                      title={vt.delete}
-                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-purple-200 bg-white/90 text-rose-600 hover:border-rose-300 hover:bg-rose-50"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-rose-200 bg-white/95 px-3 py-1.5 text-xs font-bold text-rose-700 hover:border-rose-300 hover:bg-rose-50 whitespace-nowrap"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{vt.delete}</span>
                     </button>
                   )}
                 </div>
@@ -405,7 +522,7 @@ export function VacanciesTab({
                 <button
                   type="button"
                   onClick={() => setEditorOpen(false)}
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-purple-200 bg-white/80 text-[#5B3E82]"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -413,44 +530,98 @@ export function VacanciesTab({
 
               <form onSubmit={handleSave} className="flex flex-1 flex-col overflow-hidden">
                 <div className="space-y-4 overflow-y-auto p-6">
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-purple-200/80 bg-[#F8F4FF] p-3">
-                    <div className="inline-flex rounded-xl border border-purple-200 bg-white p-1">
-                      <button
-                        type="button"
-                        onClick={() => setMultiLang(false)}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
-                          !multiLang ? 'bg-[#9333EA] text-white' : 'text-[#5B3E82]'
-                        }`}
-                      >
-                        {vt.singleLangMode}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setMultiLang(true)}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
-                          multiLang ? 'bg-[#9333EA] text-white' : 'text-[#5B3E82]'
-                        }`}
-                      >
-                        {vt.multiLangMode}
-                      </button>
+                  <div className="space-y-3 rounded-2xl border border-amber-900/20 bg-[#F3E4BE]/90 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
+                        <button
+                          type="button"
+                          onClick={() => setMultiLang(false)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                            !multiLang ? 'bg-[#9333EA] text-white' : 'text-[#5B3E82]'
+                          }`}
+                        >
+                          {vt.singleLangMode}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMultiLang(true)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
+                            multiLang ? 'bg-[#9333EA] text-white' : 'text-[#5B3E82]'
+                          }`}
+                        >
+                          {vt.multiLangMode}
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {multiLang && (
+                          <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
+                            {(['ua', 'pl', 'ru'] as Language[]).map((l) => (
+                              <button
+                                key={l}
+                                type="button"
+                                onClick={() => setEditorLangTab(l)}
+                                className={`rounded-lg px-3 py-1 text-xs font-bold uppercase ${
+                                  editorLangTab === l
+                                    ? 'bg-[#9333EA] text-white'
+                                    : 'text-[#5B3E82]'
+                                }`}
+                              >
+                                {l}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={translating}
+                          onClick={handleTranslateNow}
+                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-purple-400/60 bg-[#F3E8FF] px-3 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] disabled:opacity-60 whitespace-nowrap"
+                        >
+                          {translating ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Languages className="h-3.5 w-3.5" />
+                          )}
+                          <span>
+                            {translating
+                              ? lang === 'pl'
+                                ? 'Tłumaczenie...'
+                                : lang === 'ua'
+                                  ? 'Перекладаємо...'
+                                  : 'Переводим...'
+                              : lang === 'pl'
+                                ? 'Przetłumacz UA/PL/RU'
+                                : lang === 'ua'
+                                  ? 'Перекласти UA/PL/RU'
+                                  : 'Перевести UA/PL/RU'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
 
-                    {multiLang && (
-                      <div className="inline-flex rounded-xl border border-purple-200 bg-white p-1">
-                        {(['ua', 'pl', 'ru'] as Language[]).map((l) => (
-                          <button
-                            key={l}
-                            type="button"
-                            onClick={() => setEditorLangTab(l)}
-                            className={`rounded-lg px-3 py-1 text-xs font-bold uppercase ${
-                              editorLangTab === l
-                                ? 'bg-[#9333EA] text-white'
-                                : 'text-[#5B3E82]'
-                            }`}
-                          >
-                            {l}
-                          </button>
-                        ))}
+                    {!multiLang && (
+                      <label className="flex cursor-pointer items-center gap-2.5 border-t border-amber-900/15 pt-2.5 text-xs font-bold text-[#2E1065]">
+                        <input
+                          type="checkbox"
+                          checked={autoTranslateOnSave}
+                          onChange={(e) => setAutoTranslateOnSave(e.target.checked)}
+                          className="h-4 w-4 shrink-0 accent-[#9333EA]"
+                        />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Automatycznie przetłumacz na UA, PL i RU przy zapisie'
+                            : lang === 'ua'
+                              ? 'Автоматично перекладати на UA, PL та RU під час збереження'
+                              : 'Автоматически переводить на UA, PL и RU при сохранении'}
+                        </span>
+                      </label>
+                    )}
+
+                    {translateError && (
+                      <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                        {translateError}
                       </div>
                     )}
                   </div>
@@ -550,7 +721,7 @@ export function VacanciesTab({
                             className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
                               active
                                 ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                                : 'border-purple-200 bg-white text-[#5B3E82]'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82]'
                             }`}
                           >
                             {dict.tags[t]}
@@ -587,19 +758,30 @@ export function VacanciesTab({
                   </div>
                 </div>
 
-                <div className="flex items-center justify-end gap-3 border-t border-purple-200/80 bg-white/70 px-6 py-4">
+                <div className="flex items-center justify-end gap-3 border-t border-amber-900/20 bg-[#EFE1B8]/90 px-6 py-4">
                   <button
                     type="button"
+                    disabled={translating}
                     onClick={() => setEditorOpen(false)}
-                    className="min-h-[42px] rounded-xl border border-purple-200 bg-white px-4 py-2 text-sm font-semibold text-[#5B3E82]"
+                    className="min-h-[42px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-sm font-semibold text-[#5B3E82] disabled:opacity-60"
                   >
                     {vt.cancel}
                   </button>
                   <button
                     type="submit"
-                    className="min-h-[42px] rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2 text-sm font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+                    disabled={translating}
+                    className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2 text-sm font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-70"
                   >
-                    {vt.save}
+                    {translating && <Loader2 className="h-4 w-4 animate-spin" />}
+                    <span>
+                      {translating
+                        ? lang === 'pl'
+                          ? 'Tłumaczenie i zapis...'
+                          : lang === 'ua'
+                            ? 'Перекладаємо й зберігаємо...'
+                            : 'Переводим и сохраняем...'
+                        : vt.save}
+                    </span>
                   </button>
                 </div>
               </form>

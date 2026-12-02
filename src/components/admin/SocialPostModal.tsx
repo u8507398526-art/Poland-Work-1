@@ -82,7 +82,7 @@ export function SocialPostModal({
               <button
                 type="button"
                 onClick={onClose}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-purple-200 bg-white/80 text-[#5B3E82] hover:bg-[#F3E8FF]"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -91,7 +91,7 @@ export function SocialPostModal({
             <div className="space-y-4 overflow-y-auto p-6">
               {/* Format & Language controls */}
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="inline-flex rounded-xl border border-purple-200 bg-white/80 p-1">
+                <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
                   <button
                     type="button"
                     onClick={() => setPlatform('telegram')}
@@ -118,7 +118,7 @@ export function SocialPostModal({
 
                 <div className="flex items-center gap-2">
                   <span className="text-xs font-semibold text-[#6B4C8A]">{vt.postLangLabel}:</span>
-                  <div className="inline-flex rounded-xl border border-purple-200 bg-white/80 p-1">
+                  <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
                     {(['ua', 'pl', 'ru'] as Language[]).map((l) => (
                       <button
                         key={l}
@@ -141,15 +141,15 @@ export function SocialPostModal({
                 rows={14}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                className="w-full rounded-2xl border border-purple-200 bg-white/95 p-4 text-sm leading-relaxed text-[#2E1065] focus:border-[#9333EA] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
+                className="w-full rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/95 p-4 text-sm leading-relaxed text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
               />
             </div>
 
-            <div className="flex items-center justify-end gap-3 border-t border-purple-200/80 bg-white/60 px-6 py-4">
+            <div className="flex items-center justify-end gap-3 border-t border-amber-900/20 bg-[#EFE1B8]/90 px-6 py-4">
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[42px] rounded-xl border border-purple-200 bg-white px-4 py-2 text-sm font-semibold text-[#5B3E82] hover:bg-[#F3E8FF]"
+                className="min-h-[42px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-sm font-semibold text-[#5B3E82] hover:bg-[#F3E8FF]"
               >
                 {dict.vacancy.close}
               </button>

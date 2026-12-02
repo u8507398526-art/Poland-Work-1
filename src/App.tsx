@@ -22,10 +22,15 @@ import { VacancyDetailModal } from './components/VacancyDetailModal';
 import { ApplicationModal } from './components/ApplicationModal';
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { AdminPanel } from './components/admin/AdminPanel';
-import { SalaryCalculatorAndFaq } from './components/SalaryCalculatorAndFaq';
+import { CurrencyRates, SalaryCalculatorAndFaq } from './components/SalaryCalculatorAndFaq';
 import { FloatingContactWidget } from './components/FloatingContactWidget';
+import { RodoPrivacyModal } from './components/RodoPrivacyModal';
+import {
+  CalculatorVacancyPreset,
+  extractVacancyCalculatorPreset,
+} from './utils/vacancySalaryParser';
 import { pickLocalized, translations } from './i18n/translations';
-import { createSeedDatabase } from './services/storageService';
+import { createSeedDatabase, DEFAULT_CONTACTS } from './services/storageService';
 import {
   checkIsAdminUser,
   createCandidateInCloud,
@@ -60,8 +65,8 @@ import {
   Vacancy,
   VacancyTag,
 } from './types';
+import heroWarsawImg from './assets/images/hero_warsaw_lilac_twilight_1796128695336.jpg';
 
-const HERO_IMAGE_URL = '/src/assets/images/hero_warsaw_lilac_twilight_1796128695336.jpg';
 const QUICK_TAGS: VacancyTag[] = ['housing', 'noExperience', 'forCouples', 'urgent'];
 
 function syncVacancyUrlParam(vacancyId: string | null) {
@@ -102,6 +107,22 @@ export default function App() {
   const [detailVacancy, setDetailVacancy] = useState<Vacancy | null>(null);
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [applyVacancy, setApplyVacancy] = useState<Vacancy | null>(null);
+  const [rodoModalOpen, setRodoModalOpen] = useState(false);
+  const [calculatorPreset, setCalculatorPreset] = useState<CalculatorVacancyPreset | null>(null);
+  const [currencyRates, setCurrencyRates] = useState<CurrencyRates>(() => {
+    try {
+      const raw = localStorage.getItem('polandwork_currency_rates');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.plnToEur > 0 && parsed?.plnToUah > 0) {
+          return { plnToEur: Number(parsed.plnToEur), plnToUah: Number(parsed.plnToUah) };
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { plnToEur: 0.233, plnToUah: 10.4 };
+  });
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const deepLinkHandledRef = useRef<string | null>(null);
 
@@ -150,19 +171,44 @@ export default function App() {
   }, [adminLoginOpen, isAdmin]);
 
   // 2. Public config Firestore listener (cities, categories, direct agency contacts)
+  const contactsMigratedRef = useRef(false);
   useEffect(() => {
     const unsub = subscribePublicConfig((config) => {
       if (!config) return;
       hasCloudConfigRef.current = true;
+      const isLegacyPlaceholder =
+        config.contacts?.phone === '+48 500 842 190' ||
+        config.contacts?.telegram === '@polandwork_hr' ||
+        config.contacts?.telegram === '@lilowork_hr';
+      const resolvedContacts = isLegacyPlaceholder ? DEFAULT_CONTACTS : config.contacts || DEFAULT_CONTACTS;
       setDb((prev) => ({
         ...prev,
         cities: config.cities.length > 0 ? config.cities : prev.cities,
         categories: config.categories.length > 0 ? config.categories : prev.categories,
-        contacts: config.contacts || prev.contacts,
+        contacts: resolvedContacts,
       }));
     });
     return () => unsub();
   }, []);
+
+  // One-time auto-sync real Poland Work contacts to Firestore if admin opens while legacy seed is stored
+  useEffect(() => {
+    if (!authReady || !isAdmin || contactsMigratedRef.current) return;
+    if (
+      db.contacts.phone === DEFAULT_CONTACTS.phone &&
+      db.contacts.whatsapp === DEFAULT_CONTACTS.whatsapp &&
+      hasCloudConfigRef.current
+    ) {
+      contactsMigratedRef.current = true;
+      savePublicConfigToCloud({
+        cities: db.cities,
+        categories: db.categories,
+        contacts: DEFAULT_CONTACTS,
+      }).catch(() => {
+        // Non-blocking sync
+      });
+    }
+  }, [authReady, isAdmin, db.contacts, db.cities, db.categories]);
 
   // 3. Vacancies Firestore listener (active only for visitors, all for verified admin)
   useEffect(() => {
@@ -307,6 +353,29 @@ export default function App() {
     setApplyModalOpen(true);
   };
 
+  const handleCalculateVacancy = (vacancy: Vacancy) => {
+    const preset = extractVacancyCalculatorPreset(vacancy, lang);
+    setCalculatorPreset(preset);
+    window.setTimeout(() => {
+      const el = document.getElementById('calculator');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+  };
+
+  const handleSaveCurrencyRates = (rates: CurrencyRates) => {
+    setCurrencyRates(rates);
+    try {
+      localStorage.setItem('polandwork_currency_rates', JSON.stringify(rates));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const handleCreateCandidateFromAdmin = async (candidate: Candidate) => {
+    await createCandidateInCloud(candidate);
+    showToast(dict.admin.settingsTab.saved);
+  };
+
   const handleCandidateSubmit = async (
     payload: Omit<
       Candidate,
@@ -449,18 +518,22 @@ export default function App() {
     <div className="relative min-h-screen text-[#2E1065]">
       <AuroraBackground />
 
+      <div className="relative z-10">
       {isAdminView && isAdmin ? (
         <AdminPanel
           lang={lang}
           onChangeLang={setLang}
           adminEmail={currentUser?.email || ''}
           db={db}
+          currencyRates={currencyRates}
+          onSaveCurrencyRates={handleSaveCurrencyRates}
           onExitToSite={() => setIsAdminView(false)}
           onLogout={handleLogout}
           onSaveVacancy={handleSaveVacancy}
           onDuplicateVacancy={handleDuplicateVacancy}
           onToggleArchive={handleToggleArchive}
           onDeleteVacancy={handleDeleteVacancy}
+          onCreateCandidate={handleCreateCandidateFromAdmin}
           onUpdateCandidate={handleUpdateCandidate}
           onDeleteCandidate={handleDeleteCandidate}
           onSaveContacts={handleSaveContacts}
@@ -522,7 +595,7 @@ export default function App() {
                 <div
                   role="group"
                   aria-label="Language"
-                  className="inline-flex rounded-xl border border-purple-200/90 bg-white/85 p-0.5"
+                  className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 p-0.5"
                 >
                   {(['ua', 'pl', 'ru'] as Language[]).map((code) => (
                     <button
@@ -591,7 +664,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => openApplication(null)}
-                    className="glass-panel inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold text-[#2E1065] transition-colors hover:border-[#C084FC] hover:bg-white/95 whitespace-nowrap"
+                    className="glass-panel inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold text-[#2E1065] transition-colors hover:border-[#C084FC] whitespace-nowrap"
                   >
                     <span>{dict.hero.secondaryCta}</span>
                     <ArrowUpRight className="h-4 w-4 text-[#9333EA]" />
@@ -610,7 +683,7 @@ export default function App() {
                   ) : (
                     <div className="relative h-full w-full overflow-hidden rounded-2xl">
                       <img
-                        src={HERO_IMAGE_URL}
+                        src={heroWarsawImg}
                         alt={dict.brandTagline}
                         referrerPolicy="no-referrer"
                         onError={() => setHeroImgFailed(true)}
@@ -683,7 +756,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={resetFilters}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-200 bg-white/85 px-3.5 py-1.5 text-xs font-bold text-[#7E22CE] transition-colors hover:bg-[#F3E8FF]"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-400/45 bg-[#F5E7C1]/95 px-3.5 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:bg-[#EDE0FF]"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
                     <span>{dict.filters.resetFilters}</span>
@@ -691,18 +764,18 @@ export default function App() {
                 )}
               </div>
 
-              {/* Glassmorphic Filter Panel */}
-              <div className="glass-panel mt-5 space-y-4 rounded-3xl p-4 sm:p-5">
+              {/* Warm Parchment Filter Panel */}
+              <div className="filter-panel-surface mt-5 space-y-4 rounded-3xl p-4 sm:p-5">
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
                   {/* Keyword search */}
                   <div className="relative md:col-span-6">
-                    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#8E73B0]" />
+                    <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#6B4C8A]" />
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder={dict.filters.searchPlaceholder}
-                      className="min-h-[44px] w-full rounded-2xl border border-purple-200/90 bg-white/90 py-2.5 pr-4 pl-10 text-sm text-[#2E1065] placeholder:text-[#8E73B0] transition-colors focus:border-[#9333EA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
+                      className="min-h-[44px] w-full rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/95 py-2.5 pr-4 pl-10 text-sm font-medium text-[#2E1065] placeholder:text-[#6B4C8A]/85 transition-colors focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
                     />
                   </div>
 
@@ -712,7 +785,7 @@ export default function App() {
                       aria-label={dict.filters.cityLabel}
                       value={selectedCityId}
                       onChange={(e) => setSelectedCityId(e.target.value)}
-                      className="min-h-[44px] w-full rounded-2xl border border-purple-200/90 bg-white/90 px-3.5 py-2.5 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
+                      className="min-h-[44px] w-full rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2.5 text-sm font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
                     >
                       <option value="">{dict.filters.allCities}</option>
                       {db.cities.map((c) => (
@@ -729,7 +802,7 @@ export default function App() {
                       aria-label={dict.filters.categoryLabel}
                       value={selectedCategoryId}
                       onChange={(e) => setSelectedCategoryId(e.target.value)}
-                      className="min-h-[44px] w-full rounded-2xl border border-purple-200/90 bg-white/90 px-3.5 py-2.5 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
+                      className="min-h-[44px] w-full rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2.5 text-sm font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
                     >
                       <option value="">{dict.filters.allCategories}</option>
                       {db.categories.map((cat) => (
@@ -753,7 +826,7 @@ export default function App() {
                         className={`inline-flex min-h-[38px] items-center rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
                           active
                             ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
-                            : 'border-purple-200/90 bg-white/85 text-[#5B3E82] hover:border-[#C084FC] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
+                            : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
                         }`}
                       >
                         {dict.tags[tag]}
@@ -765,18 +838,18 @@ export default function App() {
 
               {/* Floating Vacancy Grid */}
               {filteredVacancies.length === 0 ? (
-                <div className="glass-panel mt-8 flex flex-col items-center rounded-3xl px-6 py-14 text-center">
+                <div className="vacancy-card-surface mt-8 flex flex-col items-center rounded-3xl px-6 py-14 text-center">
                   <h3 className="text-lg font-extrabold text-[#2E1065]">
                     {dict.filters.emptyTitle}
                   </h3>
-                  <p className="mt-2 max-w-md text-sm text-[#5B3E82]">
+                  <p className="mt-2 max-w-md text-sm font-medium text-[#3B1F60]">
                     {dict.filters.emptyDesc}
                   </p>
                   <div className="mt-6 flex flex-wrap justify-center gap-3">
                     <button
                       type="button"
                       onClick={resetFilters}
-                      className="min-h-[44px] rounded-xl border border-purple-200 bg-white px-5 py-2.5 text-sm font-bold text-[#5B3E82] hover:bg-[#F3E8FF]"
+                      className="min-h-[44px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-5 py-2.5 text-sm font-bold text-[#3B1F60] hover:bg-[#F3E8FF]"
                     >
                       {dict.filters.resetFilters}
                     </button>
@@ -805,6 +878,7 @@ export default function App() {
                         index={idx}
                         onOpenDetail={openDetailVacancy}
                         onApply={(v) => openApplication(v)}
+                        onCalculate={handleCalculateVacancy}
                         onShareCopied={() => showToast(dict.vacancy.copied)}
                       />
                     ))}
@@ -845,21 +919,34 @@ export default function App() {
                     {telHref && (
                       <a
                         href={telHref}
-                        className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#2E1065] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF]"
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7]/95 px-2.5 py-1 text-[11px] font-bold text-[#2E1065] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF]"
                       >
                         <Phone className="h-3 w-3 text-[#9333EA]" />
                         <span className="font-mono tabular-nums">{db.contacts.phone}</span>
+                        <span className="text-[#7E22CE]">(Viber)</span>
                       </a>
                     )}
-                    {tgHref && (
+                    {db.contacts.whatsapp && db.contacts.whatsapp !== db.contacts.phone && (
                       <a
-                        href={tgHref}
+                        href={waHref || tgHref}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50/95 px-2.5 py-1 text-[11px] font-bold text-[#6B21A8] transition-colors hover:bg-purple-100"
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7]/95 px-2.5 py-1 text-[11px] font-bold text-[#2E1065] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF]"
                       >
-                        <Send className="h-3 w-3" />
-                        <span>Telegram</span>
+                        <MessageCircle className="h-3 w-3 text-[#166534]" />
+                        <span className="font-mono tabular-nums">{db.contacts.whatsapp}</span>
+                        <span className="text-[#6B21A8]">(WA / TG)</span>
+                      </a>
+                    )}
+                    {viberHref && (
+                      <a
+                        href={viberHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-200 bg-fuchsia-50/95 px-2.5 py-1 text-[11px] font-bold text-[#86198F] transition-colors hover:bg-fuchsia-100"
+                      >
+                        <Phone className="h-3 w-3" />
+                        <span>Viber</span>
                       </a>
                     )}
                     {waHref && (
@@ -873,15 +960,15 @@ export default function App() {
                         <span>WhatsApp</span>
                       </a>
                     )}
-                    {viberHref && (
+                    {tgHref && (
                       <a
-                        href={viberHref}
+                        href={tgHref}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-200 bg-fuchsia-50/95 px-2.5 py-1 text-[11px] font-bold text-[#86198F] transition-colors hover:bg-fuchsia-100"
+                        className="inline-flex items-center gap-1 rounded-lg border border-purple-200 bg-purple-50/95 px-2.5 py-1 text-[11px] font-bold text-[#6B21A8] transition-colors hover:bg-purple-100"
                       >
-                        <Phone className="h-3 w-3" />
-                        <span>Viber</span>
+                        <Send className="h-3 w-3" />
+                        <span>Telegram</span>
                       </a>
                     )}
                   </div>
@@ -908,10 +995,16 @@ export default function App() {
             </section>
 
             {/* Net Salary Calculator & FAQ Accordion */}
-            <SalaryCalculatorAndFaq lang={lang} onOpenApplication={() => openApplication(null)} />
+            <SalaryCalculatorAndFaq
+              lang={lang}
+              preset={calculatorPreset}
+              currencyRates={currencyRates}
+              onClearPreset={() => setCalculatorPreset(null)}
+              onOpenApplication={(v) => openApplication(v ?? null)}
+            />
 
             {/* Bottom General Resume CTA Banner */}
-            <section className="mt-20 overflow-hidden rounded-3xl bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#7E22CE] p-8 text-white shadow-xl shadow-purple-900/20 sm:p-10">
+            <section className="neon-card mt-20 overflow-hidden rounded-3xl bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#7E22CE] p-8 text-white sm:p-10">
               <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
                 <div className="max-w-2xl">
                   <h2
@@ -928,7 +1021,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => openApplication(null)}
-                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-white px-6 py-3 text-sm font-extrabold text-[#2E1065] shadow-md transition-transform hover:scale-[1.02] hover:bg-[#F3E8FF] whitespace-nowrap"
+                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#FAF0D7] px-6 py-3 text-sm font-extrabold text-[#2E1065] shadow-md transition-transform hover:scale-[1.02] hover:bg-[#F3E8FF] whitespace-nowrap"
                 >
                   <UserPlus className="h-4 w-4 text-[#9333EA]" />
                   <span>{dict.ctaBanner.button}</span>
@@ -953,21 +1046,32 @@ export default function App() {
                 {telHref && (
                   <a
                     href={telHref}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-200 bg-white/90 px-3 py-1.5 font-mono text-xs font-bold text-[#2E1065] tabular-nums transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF]"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-1.5 font-mono text-xs font-bold text-[#2E1065] tabular-nums transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF]"
                   >
                     <Phone className="h-3.5 w-3.5 text-[#9333EA]" />
                     <span>{db.contacts.phone}</span>
                   </a>
                 )}
-                {tgHref && (
+                {viberHref && (
                   <a
-                    href={tgHref}
+                    href={viberHref}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/90 px-3 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:bg-purple-100"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-fuchsia-200 bg-fuchsia-50/90 px-3 py-1.5 text-xs font-bold text-[#86198F] transition-colors hover:bg-fuchsia-100"
                   >
-                    <Send className="h-3.5 w-3.5" />
-                    <span>Telegram</span>
+                    <Phone className="h-3.5 w-3.5" />
+                    <span>Viber</span>
+                  </a>
+                )}
+                {db.contacts.whatsapp && db.contacts.whatsapp !== db.contacts.phone && (
+                  <a
+                    href={waHref || tgHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-1.5 font-mono text-xs font-bold text-[#2E1065] tabular-nums transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF]"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 text-[#166534]" />
+                    <span>{db.contacts.whatsapp}</span>
                   </a>
                 )}
                 {waHref && (
@@ -981,15 +1085,15 @@ export default function App() {
                     <span>WhatsApp</span>
                   </a>
                 )}
-                {viberHref && (
+                {tgHref && (
                   <a
-                    href={viberHref}
+                    href={tgHref}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-fuchsia-200 bg-fuchsia-50/90 px-3 py-1.5 text-xs font-bold text-[#86198F] transition-colors hover:bg-fuchsia-100"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-200 bg-purple-50/90 px-3 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:bg-purple-100"
                   >
-                    <Phone className="h-3.5 w-3.5" />
-                    <span>Viber</span>
+                    <Send className="h-3.5 w-3.5" />
+                    <span>Telegram</span>
                   </a>
                 )}
                 {workingHours && (
@@ -1004,6 +1108,16 @@ export default function App() {
               <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
+                  onClick={() => setRodoModalOpen(true)}
+                  className="text-xs font-bold text-[#5B3E82] underline decoration-purple-300 underline-offset-2 transition-colors hover:text-[#2E1065]"
+                >
+                  {dict.footer.rodoPolicyLink}
+                </button>
+                <span aria-hidden="true" className="text-purple-300">
+                  ·
+                </span>
+                <button
+                  type="button"
                   onClick={() => openApplication(null)}
                   className="text-xs font-bold text-[#7E22CE] hover:text-[#2E1065]"
                 >
@@ -1015,7 +1129,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={handleOpenAdminClick}
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-200 bg-white/90 px-3.5 py-1.5 text-xs font-bold text-[#5B3E82] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF] hover:text-[#2E1065]"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-1.5 text-xs font-bold text-[#3B1F60] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF] hover:text-[#2E1065]"
                 >
                   <Lock className="h-3.5 w-3.5 text-[#9333EA]" />
                   <span>{dict.footer.adminAccess}</span>
@@ -1032,6 +1146,7 @@ export default function App() {
           />
         </motion.div>
       )}
+      </div>
 
       {/* Modals */}
       <VacancyDetailModal
@@ -1044,6 +1159,7 @@ export default function App() {
         lang={lang}
         onClose={closeDetailVacancy}
         onApply={(v) => openApplication(v)}
+        onCalculate={handleCalculateVacancy}
         onShareCopied={() => showToast(dict.vacancy.copied)}
       />
 
@@ -1053,7 +1169,15 @@ export default function App() {
         categories={db.categories}
         lang={lang}
         onClose={() => setApplyModalOpen(false)}
+        onOpenRodo={() => setRodoModalOpen(true)}
         onSubmitCandidate={handleCandidateSubmit}
+      />
+
+      <RodoPrivacyModal
+        isOpen={rodoModalOpen}
+        lang={lang}
+        contacts={db.contacts}
+        onClose={() => setRodoModalOpen(false)}
       />
 
       <AdminLoginModal

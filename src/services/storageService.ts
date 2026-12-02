@@ -34,10 +34,10 @@ export const DEFAULT_CATEGORIES: Category[] = [
 ];
 
 export const DEFAULT_CONTACTS: AgencyContacts = {
-  phone: '+48 500 842 190',
-  telegram: '@polandwork_hr',
-  whatsapp: '+48 500 842 190',
-  viber: '+48 500 842 190',
+  phone: '+48 451 641 095',
+  telegram: '+38 097 508 90 11',
+  whatsapp: '+38 097 508 90 11',
+  viber: '+48 451 641 095',
   workingHours: {
     ru: 'Пн–Сб: 08:00–20:00',
     ua: 'Пн–Сб: 08:00–20:00',
