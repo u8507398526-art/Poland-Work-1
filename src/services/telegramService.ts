@@ -108,12 +108,95 @@ export function formatCandidateTelegramMessage(
   return lines.join('\n');
 }
 
+export async function syncTelegramConfigToServer(
+  idToken: string,
+  settings: TelegramSettings
+): Promise<boolean> {
+  if (!idToken) return false;
+  try {
+    const response = await fetch('/api/telegram-sync', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        botToken: settings.botToken.trim(),
+        chatId: settings.chatId.trim(),
+        enabled: Boolean(settings.enabled),
+      }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function sendTelegramNotification(
   settings: TelegramSettings,
   candidate: Candidate,
   category: Category | undefined,
   lang: Language = 'ru'
 ): Promise<{ sent: boolean; reason?: string }> {
+  const dict = translations[lang];
+  const vacancyLabel = candidate.vacancyTitleSnapshot || dict.admin.candidatesTab.generalBase;
+  const sphereLabel = candidate.customSphere
+    ? candidate.customSphere
+    : category
+      ? pickLocalized(category.name, lang)
+      : '—';
+  const activeMessengers = [
+    candidate.messengers.telegram ? 'Telegram' : '',
+    candidate.messengers.whatsapp ? 'WhatsApp' : '',
+    candidate.messengers.viber ? 'Viber' : '',
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const driverLabel = candidate.hasDriverLicense
+    ? `${dict.form.yes} (${candidate.driverCategories.join(', ') || '—'})${candidate.hasOwnCar ? ` · 🚗 ${dict.admin.candidatesTab.ownCarYes}` : ''}`
+    : dict.form.no;
+
+  // Primary path: secure server-side relay (/api/notify-telegram) that works for ALL public visitors
+  // without ever exposing the bot token to the browser.
+  try {
+    const relayRes = await fetch('/api/notify-telegram', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        fullName: candidate.fullName,
+        phone: candidate.phone,
+        rodoAccepted: candidate.rodoAccepted,
+        vacancyLabel,
+        sphereLabel,
+        currentCity: candidate.currentCity,
+        age: candidate.age,
+        documentLabel: dict.documentStatuses[candidate.documentStatus],
+        polishLabel: dict.polishLevels[candidate.polishLevel],
+        sanepidLabel: dict.sanepidStatuses[candidate.sanepid],
+        driverLabel,
+        housingLabel: candidate.needsHousing ? dict.form.yes : dict.form.no,
+        experience: candidate.experience,
+        comment: candidate.comment,
+        activeMessengers,
+        telegramUsername: candidate.telegramUsername,
+      }),
+    });
+
+    if (relayRes.ok) {
+      const relayData = (await relayRes.json()) as { sent?: boolean; reason?: string };
+      if (relayData.sent) {
+        return { sent: true };
+      }
+      // If server relay isn't configured yet, fall through only when logged-in admin has local settings
+      if (relayData.reason !== 'not_configured') {
+        return { sent: false, reason: relayData.reason };
+      }
+    }
+  } catch {
+    // Fall through to admin-only direct fallback if available
+  }
+
+  // Admin-only fallback if admin themselves submitted a test form before server sync
   if (!settings.enabled || !settings.botToken.trim() || !settings.chatId.trim()) {
     return { sent: false, reason: 'not_configured' };
   }

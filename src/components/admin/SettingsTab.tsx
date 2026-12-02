@@ -587,7 +587,7 @@ export function SettingsTab({
                 type="button"
                 disabled={testingTg}
                 onClick={handleTestTelegram}
-                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-purple-300 bg-white px-4 py-2 text-xs font-bold text-[#7E22CE] hover:bg-[#F3E8FF] disabled:opacity-60"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl border border-purple-300 bg-[#FAF0D7] px-4 py-2 text-xs font-bold text-[#7E22CE] hover:bg-[#F3E8FF] disabled:opacity-60"
               >
                 <Send className="h-3.5 w-3.5" />
                 <span>{testingTg ? st.sendingTest : st.sendTest}</span>
@@ -595,13 +595,20 @@ export function SettingsTab({
             </div>
           </div>
 
-          <div className="rounded-2xl border border-purple-200/80 bg-[#F8F4FF] p-4 lg:col-span-5">
+          <div className="rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/70 p-4 lg:col-span-5">
             <h3 className="text-xs font-extrabold text-[#2E1065]">{st.botGuideTitle}</h3>
-            <ol className="mt-2.5 list-decimal space-y-2 pl-4 text-xs leading-relaxed text-[#5B3E82]">
+            <ol className="mt-2.5 list-decimal space-y-2 pl-4 text-xs leading-relaxed text-[#3B1F60]">
               {st.botGuideSteps.map((step, i) => (
                 <li key={i}>{step}</li>
               ))}
             </ol>
+            <p className="mt-3 rounded-xl border border-purple-300/60 bg-[#FAF0D7]/90 px-3 py-2 text-[11px] leading-relaxed font-semibold text-[#5B3E82]">
+              {lang === 'pl'
+                ? 'Dla publikacji na Vercel dodaj także TELEGRAM_BOT_TOKEN oraz TELEGRAM_CHAT_ID w Vercel → Settings → Environment Variables, aby powiadomienia przychodziły od wszystkich kandydatów.'
+                : lang === 'ua'
+                  ? 'Для публікації на Vercel також додайте TELEGRAM_BOT_TOKEN та TELEGRAM_CHAT_ID у Vercel → Settings → Environment Variables, щоб сповіщення приходили від усіх кандидатів.'
+                  : 'Для публикации на Vercel также добавьте TELEGRAM_BOT_TOKEN и TELEGRAM_CHAT_ID в Vercel → Settings → Environment Variables, чтобы уведомления приходили от всех кандидатов.'}
+            </p>
           </div>
         </form>
       </section>

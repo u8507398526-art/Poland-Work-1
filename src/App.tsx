@@ -56,6 +56,7 @@ import {
   buildWhatsAppLink,
   sanitizePhoneE164,
   sendTelegramNotification,
+  syncTelegramConfigToServer,
 } from './services/telegramService';
 import {
   AgencyContacts,
@@ -244,13 +245,21 @@ export default function App() {
         ...prev,
         adminConfig: { ...prev.adminConfig, telegram },
       }));
+      if (currentUser) {
+        currentUser
+          .getIdToken()
+          .then((token) => syncTelegramConfigToServer(token, telegram))
+          .catch(() => {
+            // Non-blocking preview server sync
+          });
+      }
     });
 
     return () => {
       unsubCandidates();
       unsubTelegram();
     };
-  }, [authReady, isAdmin]);
+  }, [authReady, isAdmin, currentUser]);
 
   // 5. Direct Vacancy Deep Link (?vacancy=<id>)
   useEffect(() => {
@@ -485,6 +494,10 @@ export default function App() {
 
   const handleUpdateTelegram = async (telegram: TelegramSettings) => {
     await savePrivateTelegramToCloud(telegram);
+    if (currentUser) {
+      const token = await currentUser.getIdToken();
+      await syncTelegramConfigToServer(token, telegram);
+    }
   };
 
   const handleImportDatabase = async (newDb: AppDatabase) => {
