@@ -136,6 +136,17 @@ export function VacanciesTab({
   const [privateFactoryName, setPrivateFactoryName] = useState('');
   const [privateNote, setPrivateNote] = useState('');
 
+  const activeVacancyNumberMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    let counter = 1;
+    vacancies.forEach((v) => {
+      if (v.status === 'active') {
+        map[v.id] = counter++;
+      }
+    });
+    return map;
+  }, [vacancies]);
+
   const factoryOptions = useMemo(() => {
     const counts = new Map<string, number>();
     vacancies.forEach((v) => {
@@ -149,12 +160,20 @@ export function VacanciesTab({
 
   const filteredVacancies = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const numericQuery = q.replace(/^[#№\s]+/, '');
+    const isPureNumber = /^\d+$/.test(numericQuery);
+
     return vacancies.filter((v) => {
       if (statusFilter !== 'all' && v.status !== statusFilter) return false;
       const pNote = vacancyNotes[v.id];
       if (factoryFilter && (pNote?.factoryName?.trim() || '') !== factoryFilter) return false;
       if (!q) return true;
+      const num = activeVacancyNumberMap[v.id];
+      if (isPureNumber && num !== undefined && String(num) === numericQuery) {
+        return true;
+      }
       const haystack = [
+        num !== undefined ? `№${num} #${num} № ${num}` : '',
         v.title.ru,
         v.title.ua,
         v.title.pl,
@@ -167,7 +186,7 @@ export function VacanciesTab({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [vacancies, vacancyNotes, search, statusFilter, factoryFilter]);
+  }, [vacancies, vacancyNotes, activeVacancyNumberMap, search, statusFilter, factoryFilter]);
 
   const openInlineNote = (vId: string) => {
     const existing = vacancyNotes[vId];
@@ -411,10 +430,10 @@ export function VacanciesTab({
               onChange={(e) => setSearch(e.target.value)}
               placeholder={
                 lang === 'pl'
-                  ? 'Szukaj po ofercie, zakładzie lub notatce...'
+                  ? 'Szukaj po numerze (np. 2), ofercie lub zakładzie...'
                   : lang === 'ua'
-                    ? 'Пошук за вакансією, заводом або нотаткою...'
-                    : 'Поиск по вакансии, заводу или заметке...'
+                    ? 'Пошук за номером (напр. 2), вакансією або заводом...'
+                    : 'Поиск по номеру (напр. 2), вакансии или заводу...'
               }
               className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 py-2 pr-3.5 pl-10 text-sm text-[#2E1065] placeholder:text-[#6B4C8A]/85 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
             />
@@ -469,6 +488,7 @@ export function VacanciesTab({
           const category = categories.find((c) => c.id === v.categoryId);
           const pNote = vacancyNotes[v.id];
           const isEditingInlineNote = inlineNoteVacancyId === v.id;
+          const activeNumber = activeVacancyNumberMap[v.id];
 
           return (
             <div
@@ -480,6 +500,11 @@ export function VacanciesTab({
               <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B4C8A]">
+                    {v.status === 'active' && activeNumber !== undefined && (
+                      <span className="rounded-md border border-purple-300/90 bg-[#F3E8FF] px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#6B21A8] tabular-nums">
+                        № {activeNumber}
+                      </span>
+                    )}
                     <span
                       className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
                         v.status === 'active'

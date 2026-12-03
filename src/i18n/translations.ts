@@ -65,6 +65,9 @@ export interface TranslationDict {
     audienceMen: string;
     audienceWomen: string;
     audienceCouples: string;
+    showAllVacancies: string;
+    collapseVacancies: string;
+    showingOf: string;
   };
   tags: Record<VacancyTag, string>;
   vacancy: {
@@ -400,6 +403,9 @@ export const translations: Record<Language, TranslationDict> = {
       audienceMen: 'Мужчины',
       audienceWomen: 'Женщины',
       audienceCouples: 'Пары',
+      showAllVacancies: 'Показать все вакансии',
+      collapseVacancies: 'Свернуть список',
+      showingOf: 'Показано {shown} из {total}',
     },
     tags: {
       housing: 'С жильём',
@@ -821,6 +827,9 @@ export const translations: Record<Language, TranslationDict> = {
       audienceMen: 'Чоловіки',
       audienceWomen: 'Жінки',
       audienceCouples: 'Пари',
+      showAllVacancies: 'Показати всі вакансії',
+      collapseVacancies: 'Згорнути список',
+      showingOf: 'Показано {shown} з {total}',
     },
     tags: {
       housing: 'З житлом',
@@ -1242,6 +1251,9 @@ export const translations: Record<Language, TranslationDict> = {
       audienceMen: 'Mężczyźni',
       audienceWomen: 'Kobiety',
       audienceCouples: 'Pary',
+      showAllVacancies: 'Pokaż wszystkie oferty',
+      collapseVacancies: 'Zwiń listę',
+      showingOf: 'Pokazano {shown} z {total}',
     },
     tags: {
       housing: 'Zakwaterowanie',

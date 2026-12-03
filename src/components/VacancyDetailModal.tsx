@@ -24,6 +24,7 @@ import {
 
 interface VacancyDetailModalProps {
   vacancy: Vacancy | null;
+  vacancyNumber?: number;
   city?: City;
   category?: Category;
   contacts: AgencyContacts;
@@ -45,6 +46,7 @@ const TAG_STYLES: Record<VacancyTag, string> = {
 
 export function VacancyDetailModal({
   vacancy,
+  vacancyNumber,
   city,
   category,
   contacts,
@@ -61,15 +63,16 @@ export function VacancyDetailModal({
   const tgHref = buildTelegramLink(contacts.telegram, contacts.phone);
   const waBaseHref = buildWhatsAppLink(contacts.whatsapp || contacts.phone);
   const vacancyTitle = vacancy ? pickLocalized(vacancy.title, lang) : '';
+  const waTitleWithNumber = vacancyNumber ? `№${vacancyNumber} «${vacancyTitle}»` : `«${vacancyTitle}»`;
   const waHref =
     waBaseHref && vacancyTitle
-      ? `${waBaseHref}?text=${encodeURIComponent(`${dict.vacancy.checkAvailabilityPrefill} «${vacancyTitle}»`)}`
+      ? `${waBaseHref}?text=${encodeURIComponent(`${dict.vacancy.checkAvailabilityPrefill} ${waTitleWithNumber}`)}`
       : waBaseHref;
   const viberHref = buildViberLink(contacts.viber || contacts.phone);
 
   const handleShare = async () => {
     if (!vacancy) return;
-    const text = buildShareableVacancyText(vacancy, city, category, lang);
+    const text = buildShareableVacancyText(vacancy, city, category, lang, vacancyNumber);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -113,6 +116,11 @@ export function VacancyDetailModal({
             <div className="flex items-start justify-between gap-4 border-b border-purple-200/80 px-6 py-5 sm:px-8">
               <div>
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-[#6B4C8A]">
+                  {vacancyNumber !== undefined && (
+                    <span className="inline-flex items-center rounded-lg border border-purple-300/80 bg-[#F3E8FF] px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#6B21A8] tabular-nums">
+                      № {vacancyNumber}
+                    </span>
+                  )}
                   {city && (
                     <span className="inline-flex items-center gap-1 text-[#7E22CE]">
                       <MapPin className="h-3.5 w-3.5" />

@@ -7,6 +7,7 @@ import { buildShareableVacancyText } from '../utils/postGenerator';
 
 interface FloatingVacancyCardProps {
   vacancy: Vacancy;
+  vacancyNumber?: number;
   city?: City;
   category?: Category;
   lang: Language;
@@ -28,6 +29,7 @@ const TAG_STYLES: Record<VacancyTag, string> = {
 
 export function FloatingVacancyCard({
   vacancy,
+  vacancyNumber,
   city,
   category,
   lang,
@@ -66,7 +68,7 @@ export function FloatingVacancyCard({
 
   const handleShareClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    const text = buildShareableVacancyText(vacancy, city, category, lang);
+    const text = buildShareableVacancyText(vacancy, city, category, lang, vacancyNumber);
     try {
       await navigator.clipboard.writeText(text);
     } catch {
@@ -127,17 +129,24 @@ export function FloatingVacancyCard({
         className="vacancy-card-surface group flex h-full cursor-pointer flex-col justify-between rounded-2xl p-6 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9333EA]"
       >
         <div>
-          {/* Clean unboxed top location & category metadata */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-bold text-[#4A2B73]">
-            <span className="inline-flex items-center gap-1 text-[#7E22CE]">
-              <MapPin className="h-3.5 w-3.5 shrink-0" />
-              {cityName}
-            </span>
-            {categoryName && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span>{categoryName}</span>
-              </>
+          {/* Clean top location, category & active vacancy number */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-bold text-[#4A2B73]">
+              <span className="inline-flex items-center gap-1 text-[#7E22CE]">
+                <MapPin className="h-3.5 w-3.5 shrink-0" />
+                {cityName}
+              </span>
+              {categoryName && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span>{categoryName}</span>
+                </>
+              )}
+            </div>
+            {vacancyNumber !== undefined && (
+              <span className="shrink-0 rounded-lg border border-purple-300/80 bg-[#F3E8FF]/95 px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#6B21A8] tabular-nums">
+                № {vacancyNumber}
+              </span>
             )}
           </div>
 

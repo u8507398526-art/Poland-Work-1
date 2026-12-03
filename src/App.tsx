@@ -7,6 +7,8 @@ import {
   Building2,
   Camera,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Copy,
   FileCheck2,
@@ -118,6 +120,10 @@ export default function App() {
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [selectedAudience, setSelectedAudience] = useState<AudienceFilter>('');
   const [selectedTags, setSelectedTags] = useState<VacancyTag[]>([]);
+  const [showAllVacancies, setShowAllVacancies] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false
+  );
 
   // Public modals state
   const [detailVacancy, setDetailVacancy] = useState<Vacancy | null>(null);
@@ -155,6 +161,19 @@ export default function App() {
     localStorage.setItem('polandwork_lang', lang);
     document.documentElement.lang = lang === 'ua' ? 'uk' : lang;
   }, [lang]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(max-width: 767px)');
+    const sync = () => setIsMobileViewport(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+
+  useEffect(() => {
+    setShowAllVacancies(false);
+  }, [searchQuery, selectedCityId, selectedCategoryId, selectedAudience, selectedTags]);
 
   // 1. Firebase Auth listener
   useEffect(() => {
@@ -319,8 +338,20 @@ export default function App() {
     [db.vacancies]
   );
 
+  // Canonical 1..N numbering exclusively for active vacancies (archived vacancies have no number)
+  const activeVacancyNumberMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    activeVacancies.forEach((v, idx) => {
+      map[v.id] = idx + 1;
+    });
+    return map;
+  }, [activeVacancies]);
+
   const filteredVacancies = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const numericQuery = q.replace(/^[#№\s]+/, '');
+    const isPureNumber = /^\d+$/.test(numericQuery);
+
     return activeVacancies.filter((v) => {
       if (selectedCityId && v.cityId !== selectedCityId) return false;
       if (selectedCategoryId && v.categoryId !== selectedCategoryId) return false;
@@ -335,9 +366,14 @@ export default function App() {
         return false;
       }
       if (q) {
+        const num = activeVacancyNumberMap[v.id];
+        if (isPureNumber && num !== undefined && String(num) === numericQuery) {
+          return true;
+        }
         const city = db.cities.find((c) => c.id === v.cityId);
         const category = db.categories.find((c) => c.id === v.categoryId);
         const hay = [
+          num !== undefined ? `№${num} #${num} № ${num}` : '',
           v.title.ru,
           v.title.ua,
           v.title.pl,
@@ -362,6 +398,7 @@ export default function App() {
     });
   }, [
     activeVacancies,
+    activeVacancyNumberMap,
     searchQuery,
     selectedCityId,
     selectedCategoryId,
@@ -370,6 +407,12 @@ export default function App() {
     db.cities,
     db.categories,
   ]);
+
+  const initialVisibleVacancies = isMobileViewport ? 4 : 6;
+  const visibleVacancies = showAllVacancies
+    ? filteredVacancies
+    : filteredVacancies.slice(0, initialVisibleVacancies);
+  const hiddenVacanciesCount = Math.max(0, filteredVacancies.length - visibleVacancies.length);
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
@@ -1011,27 +1054,66 @@ export default function App() {
                   </div>
                 </div>
               ) : (
-                <motion.div
-                  layout
-                  className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
-                >
-                  <AnimatePresence mode="popLayout">
-                    {filteredVacancies.map((vacancy, idx) => (
-                      <FloatingVacancyCard
-                        key={vacancy.id}
-                        vacancy={vacancy}
-                        city={db.cities.find((c) => c.id === vacancy.cityId)}
-                        category={db.categories.find((c) => c.id === vacancy.categoryId)}
-                        lang={lang}
-                        index={idx}
-                        onOpenDetail={openDetailVacancy}
-                        onApply={(v) => openApplication(v)}
-                        onCalculate={handleCalculateVacancy}
-                        onShareCopied={() => showToast(dict.vacancy.copied)}
-                      />
-                    ))}
-                  </AnimatePresence>
-                </motion.div>
+                <>
+                  <motion.div
+                    layout
+                    className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+                  >
+                    <AnimatePresence mode="popLayout">
+                      {visibleVacancies.map((vacancy, idx) => (
+                        <FloatingVacancyCard
+                          key={vacancy.id}
+                          vacancy={vacancy}
+                          vacancyNumber={activeVacancyNumberMap[vacancy.id]}
+                          city={db.cities.find((c) => c.id === vacancy.cityId)}
+                          category={db.categories.find((c) => c.id === vacancy.categoryId)}
+                          lang={lang}
+                          index={idx}
+                          onOpenDetail={openDetailVacancy}
+                          onApply={(v) => openApplication(v)}
+                          onCalculate={handleCalculateVacancy}
+                          onShareCopied={() => showToast(dict.vacancy.copied)}
+                        />
+                      ))}
+                    </AnimatePresence>
+                  </motion.div>
+
+                  {filteredVacancies.length > initialVisibleVacancies && (
+                    <div className="mt-8 flex flex-col items-center justify-center gap-3">
+                      <p className="font-mono text-xs font-bold text-[#4A2B73] tabular-nums">
+                        {dict.filters.showingOf
+                          .replace('{shown}', String(visibleVacancies.length))
+                          .replace('{total}', String(filteredVacancies.length))}
+                      </p>
+
+                      {!showAllVacancies ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowAllVacancies(true)}
+                          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-7 py-3 text-sm font-extrabold text-white shadow-lg shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-purple-500/35 active:scale-[0.98]"
+                        >
+                          <span>
+                            {dict.filters.showAllVacancies} (+{hiddenVacanciesCount})
+                          </span>
+                          <ChevronDown className="h-4 w-4 shrink-0" />
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowAllVacancies(false);
+                            const el = document.getElementById('vacancies');
+                            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                          }}
+                          className="glass-panel inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-purple-400/55 px-6 py-2.5 text-sm font-extrabold text-[#2E1065] transition-colors hover:border-[#9333EA] hover:bg-[#F3E8FF]"
+                        >
+                          <span>{dict.filters.collapseVacancies}</span>
+                          <ChevronUp className="h-4 w-4 shrink-0 text-[#9333EA]" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </section>
 
@@ -1387,6 +1469,7 @@ export default function App() {
       {/* Modals */}
       <VacancyDetailModal
         vacancy={detailVacancy}
+        vacancyNumber={detailVacancy ? activeVacancyNumberMap[detailVacancy.id] : undefined}
         city={detailVacancy ? db.cities.find((c) => c.id === detailVacancy.cityId) : undefined}
         category={
           detailVacancy ? db.categories.find((c) => c.id === detailVacancy.categoryId) : undefined
@@ -1402,6 +1485,7 @@ export default function App() {
       <ApplicationModal
         isOpen={applyModalOpen}
         vacancy={applyVacancy}
+        vacancyNumber={applyVacancy ? activeVacancyNumberMap[applyVacancy.id] : undefined}
         categories={db.categories}
         lang={lang}
         onClose={() => setApplyModalOpen(false)}

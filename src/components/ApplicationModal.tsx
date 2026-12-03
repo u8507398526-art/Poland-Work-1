@@ -17,6 +17,7 @@ import { sanitizePhoneDigits } from '../services/telegramService';
 interface ApplicationModalProps {
   isOpen: boolean;
   vacancy: Vacancy | null;
+  vacancyNumber?: number;
   categories: Category[];
   lang: Language;
   onClose: () => void;
@@ -51,6 +52,7 @@ const SANEPID_STATUSES: SanepidStatus[] = ['has', 'no', 'willing'];
 export function ApplicationModal({
   isOpen,
   vacancy,
+  vacancyNumber,
   categories,
   lang,
   onClose,
@@ -148,9 +150,12 @@ export function ApplicationModal({
     setSubmitting(true);
     try {
       const parsedAge = age.trim() ? Number.parseInt(age.trim(), 10) : null;
+      const rawTitle = vacancy ? pickLocalized(vacancy.title, lang) : '';
+      const numberedSnapshot =
+        vacancy && vacancyNumber ? `№${vacancyNumber} · ${rawTitle}` : rawTitle;
       await onSubmitCandidate({
         vacancyId: vacancy ? vacancy.id : null,
-        vacancyTitleSnapshot: vacancy ? pickLocalized(vacancy.title, lang) : '',
+        vacancyTitleSnapshot: numberedSnapshot,
         fullName: fullName.trim(),
         phone: phone.trim(),
         messengers,
@@ -212,7 +217,9 @@ export function ApplicationModal({
                 </h2>
                 {vacancy && (
                   <p className="mt-1 text-xs font-semibold text-[#9333EA]">
-                    {dict.form.selectedVacancy}: {pickLocalized(vacancy.title, lang)}
+                    {dict.form.selectedVacancy}:{' '}
+                    {vacancyNumber ? `№${vacancyNumber} · ` : ''}
+                    {pickLocalized(vacancy.title, lang)}
                   </p>
                 )}
               </div>

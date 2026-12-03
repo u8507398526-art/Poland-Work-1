@@ -15,10 +15,12 @@ export function buildShareableVacancyText(
   vacancy: Vacancy,
   city: City | undefined,
   category: Category | undefined,
-  lang: Language
+  lang: Language,
+  vacancyNumber?: number
 ): string {
   const dict = translations[lang];
   const title = pickLocalized(vacancy.title, lang);
+  const numberedTitle = vacancyNumber ? `№${vacancyNumber} · ${title}` : title;
   const cityName = city ? pickLocalized(city.name, lang) : '';
   const categoryName = category ? pickLocalized(category.name, lang) : '';
   const salary = pickLocalized(vacancy.salary, lang);
@@ -27,7 +29,7 @@ export function buildShareableVacancyText(
   const directUrl = buildVacancyDirectUrl(vacancy.id);
 
   const lines = [
-    `💜 ${title}`,
+    `💜 ${numberedTitle}`,
     cityName ? `📍 ${dict.filters.cityLabel}: ${cityName}` : '',
     categoryName ? `💼 ${dict.filters.categoryLabel}: ${categoryName}` : '',
     `💰 ${salary}`,
