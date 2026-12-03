@@ -316,7 +316,7 @@ export function SalaryCalculatorAndFaq({
         <div className="paper-ink-shadow max-w-2xl">
           <div className="inline-flex items-center gap-2 text-xs font-extrabold text-[#7E22CE]">
             <HelpCircle className="h-4 w-4" />
-            <span>Poland Work FAQ</span>
+            <span>Help Work FAQ</span>
           </div>
           <h2 className="mt-2 text-2xl font-extrabold tracking-tight text-[#2E1065] sm:text-3xl">
             {faq.sectionTitle}

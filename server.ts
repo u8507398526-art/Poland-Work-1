@@ -195,7 +195,7 @@ function formatServerCandidateTelegramHtml(
   const viberUrl = digits ? `viber://chat?number=%2B${digits}` : '';
 
   const lines = [
-    `💜 <b>Новая заявка Poland Work</b>`,
+    `💜 <b>Новая заявка Help Work</b>`,
     `📌 <b>Вакансия:</b> ${escapeTelegramHtml(vacancyLabel)}`,
     ``,
     `👤 <b>Кандидат:</b> ${escapeTelegramHtml(fullName)}`,
@@ -364,7 +364,7 @@ async function createServer() {
       ].join('\n');
 
       const systemInstruction = [
-        'You are a professional recruitment translator for a Polish staffing agency (Poland Work).',
+        'You are a professional recruitment translator for a European staffing agency (Help Work — Poland & EU).',
         'Translate job vacancy fields accurately and idiomatically into Ukrainian (ua), Polish (pl), and Russian (ru).',
         'Rules:',
         '- Automatically detect the input language; keep the original language version accurate and polished.',
@@ -497,7 +497,7 @@ async function createServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Poland Work server running on http://0.0.0.0:${PORT}`);
+    console.log(`Help Work server running on http://0.0.0.0:${PORT}`);
   });
 }
 

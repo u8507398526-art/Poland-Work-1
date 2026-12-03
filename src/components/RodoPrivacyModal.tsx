@@ -33,15 +33,15 @@ const RODO_CONTENT: Record<Language, RodoContent> = {
   ru: {
     title: 'Политика конфиденциальности и RODO',
     subtitle: 'Информация об обработке персональных данных кандидатов (Регламент ЕС 2016/679 — RODO / GDPR)',
-    updated: 'Актуальная редакция для Poland Work',
+    updated: 'Актуальная редакция для Help Work',
     sections: [
       {
         heading: '1. Администратор персональных данных',
-        body: 'Администратором ваших персональных данных является агентство по трудоустройству Poland Work (Польша). Мы обрабатываем данные исключительно в целях подбора легальных вакансий и сопровождения трудоустройства на территории Республики Польша.',
+        body: 'Администратором ваших персональных данных является агентство по трудоустройству Help Work. Мы обрабатываем данные исключительно в целях подбора легальных вакансий и сопровождения трудоустройства на территории Польши и стран Евросоюза.',
       },
       {
         heading: '2. Какие данные мы собираем',
-        body: 'Мы собираем только те сведения, которые вы добровольно указываете в анкете кандидата: имя и фамилия, номер телефона, мессенджеры (Telegram, WhatsApp, Viber), возраст, текущий город, желаемая сфера работы, опыт, статус пребывания в Польше, знание языка, наличие водительских прав, потребность в жилье и ваш комментарий.',
+        body: 'Мы собираем только те сведения, которые вы добровольно указываете в анкете кандидата: имя и фамилия, номер телефона, мессенджеры (Telegram, WhatsApp, Viber), возраст, текущий город, желаемая сфера работы, опыт, статус пребывания в ЕС, знание языка, наличие водительских прав, потребность в жилье и ваш комментарий.',
       },
       {
         heading: '3. Цель и правовое основание обработки',
@@ -49,7 +49,7 @@ const RODO_CONTENT: Record<Language, RodoContent> = {
       },
       {
         heading: '4. Передача и хранение данных',
-        body: 'Персональные данные могут передаваться исключительно проверенным польским работодателям, участвующим в процессе вашего трудоустройства, а также уполномоченным рекрутерам Poland Work. Мы не продаём и не передаём ваши данные третьим лицам для сторонней рекламы. Данные хранятся до завершения рекрутации либо до момента отзыва вашего согласия (но не дольше 24 месяцев).',
+        body: 'Персональные данные могут передаваться исключительно проверенным работодателям в Польше и странах ЕС, участвующим в процессе вашего трудоустройства, а также уполномоченным рекрутерам Help Work. Мы не продаём и не передаём ваши данные третьим лицам для сторонней рекламы. Данные хранятся до завершения рекрутации либо до момента отзыва вашего согласия (но не дольше 24 месяцев).',
       },
       {
         heading: '5. Ваши права согласно RODO',
@@ -62,15 +62,15 @@ const RODO_CONTENT: Record<Language, RodoContent> = {
   ua: {
     title: 'Політика конфіденційності та RODO',
     subtitle: 'Інформація про обробку персональних даних кандидатів (Регламент ЄС 2016/679 — RODO / GDPR)',
-    updated: 'Актуальна редакція для Poland Work',
+    updated: 'Актуальна редакція для Help Work',
     sections: [
       {
         heading: '1. Адміністратор персональних даних',
-        body: 'Адміністратором ваших персональних даних є агентство з працевлаштування Poland Work (Польща). Ми обробляємо дані виключно з метою підбору легальних вакансій та супроводу працевлаштування на території Республіки Польща.',
+        body: 'Адміністратором ваших персональних даних є агентство з працевлаштування Help Work. Ми обробляємо дані виключно з метою підбору легальних вакансій та супроводу працевлаштування на території Польщі та країн Євросоюзу.',
       },
       {
         heading: '2. Які дані ми збираємо',
-        body: 'Ми збираємо лише ті відомості, які ви добровільно вказуєте в анкеті кандидата: ім’я та прізвище, номер телефону, месенджери (Telegram, WhatsApp, Viber), вік, поточне місто, бажана сфера роботи, досвід, статус перебування в Польщі, рівень мови, водійські права, потреба у житлі та ваш коментар.',
+        body: 'Ми збираємо лише ті відомості, які ви добровільно вказуєте в анкеті кандидата: ім’я та прізвище, номер телефону, месенджери (Telegram, WhatsApp, Viber), вік, поточне місто, бажана сфера роботи, досвід, статус перебування в ЄС, рівень мови, водійські права, потреба у житлі та ваш коментар.',
       },
       {
         heading: '3. Мета та правова підстава обробки',
@@ -78,7 +78,7 @@ const RODO_CONTENT: Record<Language, RodoContent> = {
       },
       {
         heading: '4. Передача та зберігання даних',
-        body: 'Персональні дані можуть передаватися виключно перевіреним польським роботодавцям, які беруть участь у вашому працевлаштуванні, а також уповноваженим рекрутерам Poland Work. Ми не продаємо та не передаємо ваші дані третім особам для сторонньої реклами. Дані зберігаються до завершення рекрутації або до моменту відкликання згоди (але не довше 24 місяців).',
+        body: 'Персональні дані можуть передаватися виключно перевіреним роботодавцям у Польщі та країнах ЄС, які беруть участь у вашому працевлаштуванні, а також уповноваженим рекрутерам Help Work. Ми не продаємо та не передаємо ваші дані третім особам для сторонньої реклами. Дані зберігаються до завершення рекрутації або до моменту відкликання згоди (але не довше 24 місяців).',
       },
       {
         heading: '5. Ваші права згідно з RODO',
@@ -91,11 +91,11 @@ const RODO_CONTENT: Record<Language, RodoContent> = {
   pl: {
     title: 'Polityka prywatności i klauzula RODO',
     subtitle: 'Informacja o przetwarzaniu danych osobowych kandydatów (Rozporządzenie UE 2016/679 — RODO)',
-    updated: 'Aktualna wersja dla Poland Work',
+    updated: 'Aktualna wersja dla Help Work',
     sections: [
       {
         heading: '1. Administrator danych osobowych',
-        body: 'Administratorem Twoich danych osobowych jest agencja zatrudnienia Poland Work (Polska). Przetwarzamy dane wyłącznie w celu prowadzenia legalnych procesów rekrutacyjnych i wsparcia zatrudnienia na terytorium Rzeczypospolitej Polskiej.',
+        body: 'Administratorem Twoich danych osobowych jest agencja zatrudnienia Help Work. Przetwarzamy dane wyłącznie w celu prowadzenia legalnych procesów rekrutacyjnych i wsparcia zatrudnienia na terytorium Polski oraz krajów Unii Europejskiej.',
       },
       {
         heading: '2. Zakres przetwarzanych danych',
@@ -107,7 +107,7 @@ const RODO_CONTENT: Record<Language, RodoContent> = {
       },
       {
         heading: '4. Udostępnianie i okres przechowywania danych',
-        body: 'Dane mogą być udostępniane wyłącznie zweryfikowanym pracodawcom w Polsce uczestniczącym w procesie rekrutacji oraz upoważnionym rekruterom Poland Work. Nie sprzedajemy danych podmiotom trzecim. Dane są przechowywane do zakończenia rekrutacji lub do cofnięcia zgody (nie dłużej niż 24 miesiące).',
+        body: 'Dane mogą być udostępniane wyłącznie zweryfikowanym pracodawcom w Polsce i krajach UE uczestniczącym w procesie rekrutacji oraz upoważnionym rekruterom Help Work. Nie sprzedajemy danych podmiotom trzecim. Dane są przechowywane do zakończenia rekrutacji lub do cofnięcia zgody (nie dłużej niż 24 miesiące).',
       },
       {
         heading: '5. Twoje prawa wynikające z RODO',

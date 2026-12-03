@@ -363,7 +363,7 @@ export interface TranslationDict {
 
 export const translations: Record<Language, TranslationDict> = {
   ru: {
-    brandTagline: 'Официальная работа в Польше',
+    brandTagline: 'Официальная работа в Польше и в странах Евросоюза',
     nav: {
       vacancies: 'Вакансии',
       calculator: 'Калькулятор',
@@ -374,8 +374,8 @@ export const translations: Record<Language, TranslationDict> = {
       backToSite: 'На сайт',
     },
     hero: {
-      kicker: 'Проверенные работодатели по всей Польше',
-      title: 'Официальная работа в Польше с жильём и поддержкой на каждом этапе',
+      kicker: 'Официальная работа в Польше и в странах Евросоюза',
+      title: 'Официальная работа в Польше и в странах Евросоюза с жильём и поддержкой на каждом этапе',
       subtitle:
         'Подбираем проверенные вакансии на складах, производстве, в логистике и сервисе. Бесплатное оформление, помощь с документами и сопровождение на вашем языке.',
       primaryCta: 'Смотреть вакансии',
@@ -437,7 +437,7 @@ export const translations: Record<Language, TranslationDict> = {
     },
     contactsWidget: {
       fabLabel: 'Связаться',
-      title: 'Свяжитесь с Poland Work',
+      title: 'Свяжитесь с Help Work',
       subtitle: 'Позвоните или напишите в удобный мессенджер',
       callNow: 'Позвонить',
       leaveForm: 'Оставить анкету',
@@ -487,7 +487,7 @@ export const translations: Record<Language, TranslationDict> = {
           a: 'В Польше сотрудники младше 26 лет освобождены от подоходного налога PIT (до лимита 85 528 зл в год), благодаря чему ставка нетто на руки выше примерно на 10–12%.',
         },
         {
-          q: 'Сколько стоят услуги агентства Poland Work для кандидата?',
+          q: 'Сколько стоят услуги агентства Help Work для кандидата?',
           a: 'Все услуги по подбору вакансии, консультации и оформлению на работу для соискателей полностью бесплатны.',
         },
       ],
@@ -524,8 +524,8 @@ export const translations: Record<Language, TranslationDict> = {
       copied: 'Список документов скопирован',
     },
     footer: {
-      rights: 'Официальное агентство по трудоустройству в Польше',
-      location: 'Варшава · Краков · Вроцлав · Познань · Гданьск',
+      rights: 'Официальная работа в Польше и в странах Евросоюза',
+      location: 'Польша · Германия · Испания · Франция · Норвегия',
       leaveResume: 'Оставить анкету в базу',
       adminAccess: 'Админ-панель (CRM)',
       rodoPolicyLink: 'Политика RODO',
@@ -626,7 +626,7 @@ export const translations: Record<Language, TranslationDict> = {
       note: 'Заметка',
     },
     admin: {
-      panelTitle: 'Poland Work CRM',
+      panelTitle: 'Help Work CRM',
       loginTitle: 'Вход в облачную CRM',
       loginSubtitle: 'Авторизация через Google для управления вакансиями, контактами и базой кандидатов в Firebase',
       googleLoginButton: 'Войти через Google',
@@ -789,7 +789,7 @@ export const translations: Record<Language, TranslationDict> = {
   },
 
   ua: {
-    brandTagline: 'Офіційна робота в Польщі',
+    brandTagline: 'Офіційна робота в Польщі та країнах Євросоюзу',
     nav: {
       vacancies: 'Вакансії',
       calculator: 'Калькулятор',
@@ -800,8 +800,8 @@ export const translations: Record<Language, TranslationDict> = {
       backToSite: 'На сайт',
     },
     hero: {
-      kicker: 'Перевірені роботодавці по всій Польщі',
-      title: 'Офіційна робота в Польщі з житлом та підтримкою на кожному етапі',
+      kicker: 'Офіційна робота в Польщі та країнах Євросоюзу',
+      title: 'Офіційна робота в Польщі та країнах Євросоюзу з житлом і підтримкою на кожному етапі',
       subtitle:
         'Підбираємо перевірені вакансії на складах, виробництві, у логістиці та сервісі. Безкоштовне оформлення, допомога з документами та супровід вашою мовою.',
       primaryCta: 'Дивитись вакансії',
@@ -863,7 +863,7 @@ export const translations: Record<Language, TranslationDict> = {
     },
     contactsWidget: {
       fabLabel: 'Зв’язатися',
-      title: 'Зв’яжіться з Poland Work',
+      title: 'Зв’яжіться з Help Work',
       subtitle: 'Зателефонуйте або напишіть у зручний месенджер',
       callNow: 'Зателефонувати',
       leaveForm: 'Залишити анкету',
@@ -913,7 +913,7 @@ export const translations: Record<Language, TranslationDict> = {
           a: 'У Польщі працівники віком до 26 років звільнені від податку PIT (до ліміту 85 528 зл на рік), завдяки чому ставка нетто на руки вища приблизно на 10–12%.',
         },
         {
-          q: 'Скільки коштують послуги агентства Poland Work для кандидата?',
+          q: 'Скільки коштують послуги агентства Help Work для кандидата?',
           a: 'Усі послуги з підбору вакансії, консультації та оформлення на роботу для кандидатів повністю безкоштовні.',
         },
       ],
@@ -950,8 +950,8 @@ export const translations: Record<Language, TranslationDict> = {
       copied: 'Список документів скопійовано',
     },
     footer: {
-      rights: 'Офіційне агентство працевлаштування в Польщі',
-      location: 'Варшава · Краків · Вроцлав · Познань · Гданськ',
+      rights: 'Офіційна робота в Польщі та країнах Євросоюзу',
+      location: 'Польща · Німеччина · Іспанія · Франція · Норвегія',
       leaveResume: 'Залишити анкету в базу',
       adminAccess: 'Адмін-панель (CRM)',
       rodoPolicyLink: 'Політика RODO',
@@ -1052,7 +1052,7 @@ export const translations: Record<Language, TranslationDict> = {
       note: 'Нотатка',
     },
     admin: {
-      panelTitle: 'Poland Work CRM',
+      panelTitle: 'Help Work CRM',
       loginTitle: 'Вхід у хмарну CRM',
       loginSubtitle: 'Авторизація через Google для керування вакансіями, контактами та базою кандидатів у Firebase',
       googleLoginButton: 'Увійти через Google',
@@ -1215,7 +1215,7 @@ export const translations: Record<Language, TranslationDict> = {
   },
 
   pl: {
-    brandTagline: 'Legalna praca w Polsce',
+    brandTagline: 'Oficjalna praca w Polsce i krajach Unii Europejskiej',
     nav: {
       vacancies: 'Oferty pracy',
       calculator: 'Kalkulator',
@@ -1226,8 +1226,8 @@ export const translations: Record<Language, TranslationDict> = {
       backToSite: 'Wróć na stronę',
     },
     hero: {
-      kicker: 'Sprawdzeni pracodawcy w całej Polsce',
-      title: 'Legalna praca w Polsce z zakwaterowaniem i pełnym wsparciem',
+      kicker: 'Oficjalna praca w Polsce i krajach Unii Europejskiej',
+      title: 'Oficjalna praca w Polsce i krajach Unii Europejskiej z zakwaterowaniem i pełnym wsparciem',
       subtitle:
         'Dobieramy sprawdzone oferty w magazynach, produkcji, logistyce i usługach. Bezpłatna rekrutacja, legalizacja pobytu i opieka koordynatora w Twoim języku.',
       primaryCta: 'Przeglądaj oferty',
@@ -1289,7 +1289,7 @@ export const translations: Record<Language, TranslationDict> = {
     },
     contactsWidget: {
       fabLabel: 'Kontakt',
-      title: 'Skontaktuj się z Poland Work',
+      title: 'Skontaktuj się z Help Work',
       subtitle: 'Zadzwoń lub napisz na wybrany komunikator',
       callNow: 'Zadzwoń',
       leaveForm: 'Zostaw ankietę',
@@ -1339,7 +1339,7 @@ export const translations: Record<Language, TranslationDict> = {
           a: 'Osoby poniżej 26 lat są w Polsce zwolnione z podatku PIT do limitu 85 528 zł rocznie, co zwiększa stawkę na rękę o ok. 10–12%.',
         },
         {
-          q: 'Czy usługi agencji Poland Work są płatne dla kandydatów?',
+          q: 'Czy usługi agencji Help Work są płatne dla kandydatów?',
           a: 'Nie, rekrutacja, konsultacje oraz pomoc w formalnościach są dla kandydatów całkowicie bezpłatne.',
         },
       ],
@@ -1376,8 +1376,8 @@ export const translations: Record<Language, TranslationDict> = {
       copied: 'Skopiowano listę dokumentów',
     },
     footer: {
-      rights: 'Oficjalna agencja zatrudnienia w Polsce',
-      location: 'Warszawa · Kraków · Wrocław · Poznań · Gdańsk',
+      rights: 'Oficjalna praca w Polsce i krajach Unii Europejskiej',
+      location: 'Polska · Niemcy · Hiszpania · Francja · Norwegia',
       leaveResume: 'Zostaw zgłoszenie w bazie',
       adminAccess: 'Panel admina (CRM)',
       rodoPolicyLink: 'Polityka RODO',
@@ -1478,7 +1478,7 @@ export const translations: Record<Language, TranslationDict> = {
       note: 'Notatka',
     },
     admin: {
-      panelTitle: 'Poland Work CRM',
+      panelTitle: 'Help Work CRM',
       loginTitle: 'Logowanie do CRM w chmurze',
       loginSubtitle: 'Zaloguj się przez Google, aby zarządzać ofertami, kontaktami i bazą kandydatów w Firebase',
       googleLoginButton: 'Zaloguj przez Google',

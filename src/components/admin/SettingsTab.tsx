@@ -302,7 +302,7 @@ export function SettingsTab({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `polandwork_backup_${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `helpwork_backup_${new Date().toISOString().slice(0, 10)}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -368,7 +368,7 @@ export function SettingsTab({
                 maxLength={100}
                 value={tgHandle}
                 onChange={(e) => setTgHandle(e.target.value)}
-                placeholder="@polandwork_hr"
+                placeholder="@helpwork_hr"
                 className={inputBase}
               />
             </div>

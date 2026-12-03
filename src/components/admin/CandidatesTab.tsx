@@ -397,7 +397,7 @@ export function CandidatesTab({
         {
           id: 'call',
           label: 'Zaproszenie na rozmowę',
-          text: `Dzień dobry, ${firstName}! Piszę z agencji Poland Work w sprawie Twojego zgłoszenia${vacancyPart}. Kiedy możemy krótko porozmawiać telefonicznie o szczegółach oferty i terminie startu?`,
+          text: `Dzień dobry, ${firstName}! Piszę z agencji Help Work w sprawie Twojego zgłoszenia${vacancyPart}. Kiedy możemy krótko porozmawiać telefonicznie o szczegółach oferty i terminie startu?`,
         },
         {
           id: 'docs',
@@ -407,7 +407,7 @@ export function CandidatesTab({
         {
           id: 'arrival',
           label: 'Przyjazd i zakwaterowanie',
-          text: `Dzień dobry, ${firstName}! Potwierdzamy Twoje przyjęcie do pracy w Poland Work. Wkrótce wyślemy dokładny adres zakwaterowania oraz numer koordynatora na miejscu. Daj znać, o której godzinie planujesz przyjazd.`,
+          text: `Dzień dobry, ${firstName}! Potwierdzamy Twoje przyjęcie do pracy w Help Work. Wkrótce wyślemy dokładny adres zakwaterowania oraz numer koordynatora na miejscu. Daj znać, o której godzinie planujesz przyjazd.`,
         },
       ];
     }
@@ -416,7 +416,7 @@ export function CandidatesTab({
         {
           id: 'call',
           label: 'Запрошення на дзвінок',
-          text: `Доброго дня, ${firstName}! Пишемо з агентства Poland Work щодо вашої анкети${vacancyPart}. Коли вам зручно коротко зідзвонитися, щоб обговорити ставку, житло та дату виходу?`,
+          text: `Доброго дня, ${firstName}! Пишемо з агентства Help Work щодо вашої анкети${vacancyPart}. Коли вам зручно коротко зідзвонитися, щоб обговорити ставку, житло та дату виходу?`,
         },
         {
           id: 'docs',
@@ -426,7 +426,7 @@ export function CandidatesTab({
         {
           id: 'arrival',
           label: 'Приїзд та житло',
-          text: `Доброго дня, ${firstName}! Підтверджуємо ваш виїзд на роботу через Poland Work. Надсилаємо деталі заселення та контакти координатора. Напишіть, будь ласка, о котрій годині ви плануєте приїхати.`,
+          text: `Доброго дня, ${firstName}! Підтверджуємо ваш виїзд на роботу через Help Work. Надсилаємо деталі заселення та контакти координатора. Напишіть, будь ласка, о котрій годині ви плануєте приїхати.`,
         },
       ];
     }
@@ -434,7 +434,7 @@ export function CandidatesTab({
       {
         id: 'call',
         label: 'Приглашение на созвон',
-        text: `Здравствуйте, ${firstName}! Пишем из агентства Poland Work по вашей анкете${vacancyPart}. Подскажите, когда вам удобно созвониться, чтобы обсудить ставку, жильё и дату выхода?`,
+        text: `Здравствуйте, ${firstName}! Пишем из агентства Help Work по вашей анкете${vacancyPart}. Подскажите, когда вам удобно созвониться, чтобы обсудить ставку, жильё и дату выхода?`,
       },
       {
         id: 'docs',
@@ -444,7 +444,7 @@ export function CandidatesTab({
       {
         id: 'arrival',
         label: 'Приезд и заселение',
-        text: `Здравствуйте, ${firstName}! Подтверждаем ваш выход на работу с Poland Work. Сейчас пришлём точный адрес жилья и контакт координатора на месте. Напишите, во сколько вы ориентировочно приезжаете.`,
+        text: `Здравствуйте, ${firstName}! Подтверждаем ваш выход на работу с Help Work. Сейчас пришлём точный адрес жилья и контакт координатора на месте. Напишите, во сколько вы ориентировочно приезжаете.`,
       },
     ];
   };
@@ -731,7 +731,7 @@ export function CandidatesTab({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `polandwork_candidates_${new Date().toISOString().slice(0, 10)}.csv`;
+    link.download = `helpwork_candidates_${new Date().toISOString().slice(0, 10)}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);

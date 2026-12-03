@@ -75,7 +75,7 @@ export function buildShareableVacancyText(
     shortDesc,
     '',
     `🔗 ${directUrl}`,
-    `Poland Work · ${dict.brandTagline}`,
+    `Help Work · ${dict.brandTagline}`,
   ].filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''));
 
   return lines.join('\n').trim();
@@ -147,7 +147,7 @@ export function generateSocialPost(
       ctaFb: `📩 Подробнее и быстрая анкета по ссылке: ${directUrl}\nИли напишите "+" в комментариях — свяжемся в Telegram / WhatsApp / Viber!`,
       ctaTg: `👉 Откликнуться на вакансию и уточнить актуальность:\n${directUrl}`,
       ctaViber: `📲 Чтобы записаться или уточнить актуальность — пишите в личные сообщения или заполните анкету:\n${directUrl}`,
-      hashtags: `${baseCountryTags} ${cityHash ? `#${cityHash}` : ''} #PolandWork`.trim(),
+      hashtags: `${baseCountryTags} ${cityHash ? `#${cityHash}` : ''} #HelpWork`.trim(),
     },
     ua: {
       urgentBadge: `🔥 ТЕРМІНОВИЙ НАБІР ${countryInUpper}!`,
@@ -166,7 +166,7 @@ export function generateSocialPost(
       ctaFb: `📩 Деталі та швидка анкета за посиланням: ${directUrl}\nАбо ставте "+" у коментарях — зв’яжемося у Telegram / WhatsApp / Viber!`,
       ctaTg: `👉 Відгукнутися на вакансію та уточнити актуальність:\n${directUrl}`,
       ctaViber: `📲 Щоб записатися або уточнити актуальність — пишіть в особисті або заповніть анкету:\n${directUrl}`,
-      hashtags: `${baseCountryTags} ${cityHash ? `#${cityHash}` : ''} #PolandWork`.trim(),
+      hashtags: `${baseCountryTags} ${cityHash ? `#${cityHash}` : ''} #HelpWork`.trim(),
     },
     pl: {
       urgentBadge: `🔥 PILNA REKRUTACJA ${countryInUpper}!`,
@@ -185,7 +185,7 @@ export function generateSocialPost(
       ctaFb: `📩 Szczegóły i szybka aplikacja tutaj: ${directUrl}\nLub zostaw "+" w komentarzu — skontaktujemy się przez Telegram / WhatsApp / Viber!`,
       ctaTg: `👉 Aplikuj na tę ofertę bezpośrednio tutaj:\n${directUrl}`,
       ctaViber: `📲 Napisz wiadomość prywatną lub wypełnij szybki formularz:\n${directUrl}`,
-      hashtags: `${baseCountryTags} ${cityHash ? `#${cityHash}` : ''} #PolandWork`.trim(),
+      hashtags: `${baseCountryTags} ${cityHash ? `#${cityHash}` : ''} #HelpWork`.trim(),
     },
   }[lang];
 

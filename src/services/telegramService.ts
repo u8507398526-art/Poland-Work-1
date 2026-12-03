@@ -180,7 +180,7 @@ export function formatCandidateTelegramMessage(
       : '';
 
   const lines = [
-    `💜 <b>Новая заявка Poland Work</b>`,
+    `💜 <b>Новая заявка Help Work</b>`,
     `📌 <b>Вакансия:</b> ${escapeHtml(vacancyLabel)}`,
     ``,
     `👤 <b>Кандидат:</b> ${escapeHtml(candidate.fullName)}`,
@@ -354,7 +354,7 @@ export async function sendTestTelegramMessage(
 
   const url = `https://api.telegram.org/bot${encodeURIComponent(botToken.trim())}/sendMessage`;
   const text = [
-    `💜 <b>Poland Work CRM — Тестовое уведомление</b>`,
+    `💜 <b>Help Work CRM — Тестовое уведомление</b>`,
     `✅ Связь с Telegram-ботом успешно настроена!`,
     `Новые анкеты кандидатов будут автоматически приходить в этот чат.`,
   ].join('\n');

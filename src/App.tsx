@@ -413,7 +413,7 @@ export default function App() {
     const itemList = {
       '@context': 'https://schema.org',
       '@type': 'ItemList',
-      name: 'Poland Work — Актуальные вакансии в Польше и Европе',
+      name: 'Help Work — Официальная работа в Польше и странах Евросоюза',
       numberOfItems: activeVacancies.length,
       itemListElement: activeVacancies.map((v, idx) => {
         const city = db.cities.find((c) => c.id === v.cityId);
@@ -434,7 +434,7 @@ export default function App() {
             employmentType: 'FULL_TIME',
             hiringOrganization: {
               '@type': 'Organization',
-              name: 'Poland Work',
+              name: 'Help Work',
             },
             jobLocation: {
               '@type': 'Place',
@@ -882,7 +882,7 @@ export default function App() {
                 href="#"
                 className="brand-mark text-xl font-extrabold tracking-tight text-[#2E1065] whitespace-nowrap shrink-0 sm:text-2xl"
               >
-                Poland <span className="text-[#9333EA]">Work</span>
+                Help <span className="text-[#9333EA]">Work</span>
               </a>
 
               {/* Zone 2: Clean nav links + language switcher */}
@@ -1592,12 +1592,12 @@ export default function App() {
             </section>
           </main>
 
-          {/* Footer with Poland Work branding, Direct Contacts & Admin CRM Login */}
+          {/* Footer with Help Work branding, Direct Contacts & Admin CRM Login */}
           <footer className="border-t border-purple-400/35 bg-[#F7EDD8]/84 backdrop-blur-md">
             <div className="mx-auto flex max-w-[1240px] flex-col justify-between gap-6 px-4 py-9 sm:px-6 lg:flex-row lg:items-center lg:px-8">
               <div>
                 <div className="brand-mark text-xl font-extrabold tracking-tight text-[#2E1065]">
-                  Poland <span className="text-[#9333EA]">Work</span>
+                  Help <span className="text-[#9333EA]">Work</span>
                 </div>
                 <p className="mt-1 text-xs font-semibold text-[#3B1F60]">{dict.footer.rights}</p>
                 <p className="mt-0.5 text-xs font-medium text-[#5B3E82]">{dict.footer.location}</p>

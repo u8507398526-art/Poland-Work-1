@@ -819,7 +819,7 @@ export function PayoutsTab({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `polandwork_payouts_${getTodayIsoDate()}.csv`;
+    link.download = `helpwork_payouts_${getTodayIsoDate()}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
