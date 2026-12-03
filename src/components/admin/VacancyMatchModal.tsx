@@ -5,19 +5,26 @@ import {
   Briefcase,
   Calendar,
   Check,
+  CheckSquare,
   Copy,
+  Eye,
   Home,
   Lock,
   MapPin,
   MessageCircle,
   Send,
   Sparkles,
+  Square,
   Stethoscope,
   X,
 } from 'lucide-react';
 import { pickLocalized, translations } from '../../i18n/translations';
 import { getCityCountryCode, getCountryByCode } from '../../services/storageService';
-import { buildTelegramLink, buildWhatsAppLink } from '../../services/telegramService';
+import {
+  buildTelegramLink,
+  buildViberLink,
+  buildWhatsAppLink,
+} from '../../services/telegramService';
 import {
   ApplicantType,
   Candidate,
@@ -80,6 +87,9 @@ export function VacancyMatchModal({
   const [cityMode, setCityMode] = useState<CityMode>('__candidate_first__');
   const [hideIncompatible, setHideIncompatible] = useState(false);
   const [copiedVacancyId, setCopiedVacancyId] = useState<string | null>(null);
+  const [selectedVacancyIds, setSelectedVacancyIds] = useState<string[]>([]);
+  const [copiedBundle, setCopiedBundle] = useState(false);
+  const [showBundlePreview, setShowBundlePreview] = useState(false);
 
   const activeVacancies = useMemo(
     () => vacancies.filter((v) => v.status === 'active'),
@@ -121,6 +131,9 @@ export function VacancyMatchModal({
     setCityMode('__candidate_first__');
     setHideIncompatible(false);
     setCopiedVacancyId(null);
+    setSelectedVacancyIds([]);
+    setCopiedBundle(false);
+    setShowBundlePreview(false);
   }, [candidate, activeVacancies]);
 
   const categoryCounts = useMemo(() => {
@@ -210,6 +223,16 @@ export function VacancyMatchModal({
       } as Record<PreferredHours, string>,
       noNights: 'Без ночных',
       noCold: 'Только тёплое',
+      addToBundle: 'В подборку',
+      inBundle: 'В подборке',
+      bundleLimit: 'Можно выбрать до 5 вакансий за раз',
+      bundleSelected: 'Выбрано в подборку',
+      bundleClear: 'Очистить',
+      bundlePreview: 'Текст',
+      bundleCopy: 'Копировать подборку',
+      bundleCopied: 'Подборка скопирована!',
+      bundleCopiedOpen: 'Подборка скопирована — вставьте в чат',
+      sendViber: 'Viber',
     },
     ua: {
       title: 'Швидкий підбір вакансії для кандидата',
@@ -282,6 +305,16 @@ export function VacancyMatchModal({
       } as Record<PreferredHours, string>,
       noNights: 'Без нічних',
       noCold: 'Тільки тепле',
+      addToBundle: 'У підбірку',
+      inBundle: 'У підбірці',
+      bundleLimit: 'Можна вибрати до 5 вакансій за раз',
+      bundleSelected: 'Вибрано у підбірку',
+      bundleClear: 'Очистити',
+      bundlePreview: 'Текст',
+      bundleCopy: 'Копіювати підбірку',
+      bundleCopied: 'Підбірку скопійовано!',
+      bundleCopiedOpen: 'Підбірку скопійовано — вставте у чат',
+      sendViber: 'Viber',
     },
     pl: {
       title: 'Szybki dobór oferty pracy dla kandydata',
@@ -354,6 +387,16 @@ export function VacancyMatchModal({
       } as Record<PreferredHours, string>,
       noNights: 'Bez nocnych',
       noCold: 'Tylko ciepłe',
+      addToBundle: 'Do zestawu',
+      inBundle: 'Wybrano',
+      bundleLimit: 'Można wybrać maks. 5 ofert naraz',
+      bundleSelected: 'Wybrano do zestawu',
+      bundleClear: 'Wyczyść',
+      bundlePreview: 'Podgląd',
+      bundleCopy: 'Kopiuj zestaw',
+      bundleCopied: 'Zestaw ofert skopiowany!',
+      bundleCopiedOpen: 'Zestaw skopiowany — wklej do czatu',
+      sendViber: 'Viber',
     },
   }[lang];
 
@@ -703,6 +746,119 @@ export function VacancyMatchModal({
     );
   };
 
+  const toggleSelectVacancy = (vacancyId: string) => {
+    setSelectedVacancyIds((prev) => {
+      if (prev.includes(vacancyId)) {
+        return prev.filter((id) => id !== vacancyId);
+      }
+      if (prev.length >= 5) {
+        onShowToast(ui.bundleLimit);
+        return prev;
+      }
+      return [...prev, vacancyId];
+    });
+  };
+
+  const selectedVacanciesList = useMemo(
+    () =>
+      selectedVacancyIds
+        .map((id) => activeVacancies.find((v) => v.id === id))
+        .filter((v): v is Vacancy => Boolean(v)),
+    [selectedVacancyIds, activeVacancies]
+  );
+
+  const buildBundleMessage = (cand: Candidate, list: Vacancy[]): string => {
+    if (list.length === 1) {
+      return buildOfferMessage(cand, list[0]);
+    }
+    const firstName = cand.fullName.trim().split(/\s+/)[0] || '';
+    const header =
+      lang === 'pl'
+        ? `Dzień dobry${firstName ? `, ${firstName}` : ''}! Otrzymałam Pani/Pana zgłoszenie i dobrałam ${list.length} najlepsze aktualne oferty:`
+        : lang === 'ua'
+          ? `Доброго дня${firstName ? `, ${firstName}` : ''}! Отримала вашу анкету та підібрала ${list.length} найкращі актуальні вакансії:`
+          : `Здравствуйте${firstName ? `, ${firstName}` : ''}! Получила вашу анкету и подобрала ${list.length} лучшие актуальные вакансии:`;
+
+    const footer =
+      lang === 'pl'
+        ? 'Proszę napisać numer oferty, która najbardziej Pani/Panu pasuje — omówimy szczegóły i termin przyjazdu!'
+        : lang === 'ua'
+          ? 'Напишіть, будь ласка, номер вакансії, яка вам найбільше підходить — обговоримо деталі та дату заїзду!'
+          : 'Напишите, пожалуйста, номер вакансии, которая вам больше всего подходит — обсудим детали и дату заезда!';
+
+    const blocks = list.map((v, idx) => {
+      const vTitle = pickLocalized(v.title, lang);
+      const vSalary = pickLocalized(v.salary, lang);
+      const vCity = cities.find((c) => c.id === v.cityId);
+      const vCountry = getCountryByCode(getCityCountryCode(vCity));
+      const cityName = vCity ? pickLocalized(vCity.name, lang) : pickLocalized(vCountry.name, lang);
+      const num = activeNumberMap[v.id];
+      const directUrl = buildVacancyDirectUrl(v.id);
+      const arrivalPart = v.nextArrivalDate ? formatDayMonth(v.nextArrivalDate, lang) : '';
+      const spotsPart =
+        typeof v.spotsLeft === 'number' && v.spotsLeft > 0
+          ? formatSpotsLeft(v.spotsLeft, lang)
+          : '';
+      const hasHousing = v.tags.includes('housing');
+      const housingLine = hasHousing
+        ? lang === 'pl'
+          ? '🏠 Zakwaterowanie zapewnione'
+          : lang === 'ua'
+            ? '🏠 Житло надається'
+            : '🏠 Жильё предоставляется'
+        : '';
+      const arrivalLabel =
+        lang === 'pl' ? 'Przyjazd' : lang === 'ua' ? 'Заїзд' : 'Заезд';
+      const arrivalCombined = [arrivalPart ? `${arrivalLabel}: ${arrivalPart}` : '', spotsPart]
+        .filter(Boolean)
+        .join(' · ');
+      const sanepidLine = v.requiresSanepid
+        ? lang === 'pl'
+          ? '🩺 Wymagany sanepid (pomagamy wyrobić)'
+          : lang === 'ua'
+            ? '🩺 Потрібна санкнижка (допомагаємо оформити)'
+            : '🩺 Нужна санкнижка (помогаем оформить)'
+        : '';
+      const linkLabel = lang === 'pl' ? 'Szczegóły' : lang === 'ua' ? 'Деталі' : 'Подробнее';
+
+      return [
+        `${idx + 1}) ${num ? `№${num} · ` : ''}${vTitle}`,
+        `📍 ${vCountry.flag} ${cityName}`,
+        `💰 ${vSalary}`,
+        housingLine,
+        arrivalCombined ? `📅 ${arrivalCombined}` : '',
+        sanepidLine,
+        `🔗 ${linkLabel}: ${directUrl}`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+    });
+
+    return [header, '', ...blocks.flatMap((b) => [b, '']), footer].join('\n');
+  };
+
+  const copyTextReliable = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+  };
+
+  const handleCopyBundle = async (toastOverride?: string) => {
+    if (!candidate || selectedVacanciesList.length === 0) return;
+    const text = buildBundleMessage(candidate, selectedVacanciesList);
+    await copyTextReliable(text);
+    setCopiedBundle(true);
+    onShowToast(toastOverride || ui.bundleCopied);
+    window.setTimeout(() => setCopiedBundle(false), 2200);
+  };
+
   const candSphereLabels = useMemo(() => {
     if (!candidate) return [] as string[];
     const names = candidateSphereIds
@@ -1021,18 +1177,39 @@ export function VacancyMatchModal({
                     .filter(Boolean)
                     .join(' · ');
 
+                  const isSelected = selectedVacancyIds.includes(v.id);
+
                   return (
                     <div
                       key={v.id}
                       className={`rounded-2xl border p-4 shadow-xs transition-colors ${
-                        evalResult.hasHardConflict
-                          ? 'border-amber-500/45 bg-[#FAF0D7]/80 opacity-90'
-                          : 'border-amber-900/15 bg-[#FAF0D7]/95 hover:border-[#C084FC]'
+                        isSelected
+                          ? 'border-[#9333EA] bg-[#F3E8FF]/65 ring-2 ring-[#9333EA]/25'
+                          : evalResult.hasHardConflict
+                            ? 'border-amber-500/45 bg-[#FAF0D7]/80 opacity-90'
+                            : 'border-amber-900/15 bg-[#FAF0D7]/95 hover:border-[#C084FC]'
                       }`}
                     >
                       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleSelectVacancy(v.id)}
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                                isSelected
+                                  ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                  : 'border-purple-300 bg-white/80 text-[#6B21A8] hover:border-[#9333EA] hover:bg-[#F3E8FF]'
+                              }`}
+                            >
+                              {isSelected ? (
+                                <CheckSquare className="h-3.5 w-3.5 shrink-0" />
+                              ) : (
+                                <Square className="h-3.5 w-3.5 shrink-0" />
+                              )}
+                              <span>{isSelected ? ui.inBundle : ui.addToBundle}</span>
+                            </button>
+
                             {activeNum !== undefined && (
                               <span className="rounded-md border border-purple-300 bg-[#F3E8FF] px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#6B21A8] tabular-nums">
                                 № {activeNum}
@@ -1160,6 +1337,124 @@ export function VacancyMatchModal({
                 })
               )}
             </div>
+
+            {/* Sticky Multi-Vacancy Shortlist Bundle Action Bar */}
+            {selectedVacanciesList.length > 0 && (() => {
+              const bundleText = buildBundleMessage(candidate, selectedVacanciesList);
+              const waBase = buildWhatsAppLink(candidate.phone);
+              const waBundleHref = waBase
+                ? `${waBase}?text=${encodeURIComponent(bundleText)}`
+                : '';
+              const tgBundleHref = buildTelegramLink(
+                candidate.telegramUsername,
+                candidate.phone
+              );
+              const viberBundleHref = buildViberLink(candidate.phone);
+
+              return (
+                <div className="shrink-0 border-t-2 border-[#9333EA]/40 bg-[#EFE1B8] px-5 py-3.5 shadow-[0_-8px_24px_rgba(46,16,101,0.12)]">
+                  {showBundlePreview && (
+                    <div className="mb-3 max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-3 font-mono text-[11px] font-medium text-[#2E1065]">
+                      {bundleText}
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 rounded-xl bg-[#9333EA] px-2.5 py-1 text-xs font-extrabold text-white">
+                        <CheckSquare className="h-3.5 w-3.5" />
+                        <span>
+                          {ui.bundleSelected}: {selectedVacanciesList.length}
+                        </span>
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {selectedVacanciesList.map((sv) => (
+                          <button
+                            key={sv.id}
+                            type="button"
+                            onClick={() => toggleSelectVacancy(sv.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-purple-300 bg-[#FAF0D7] px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#6B21A8] hover:bg-rose-50 hover:text-rose-800"
+                            title={pickLocalized(sv.title, lang)}
+                          >
+                            <span>№{activeNumberMap[sv.id] ?? '•'}</span>
+                            <X className="h-3 w-3" />
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowBundlePreview((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-1 text-[11px] font-bold text-[#5B3E82] hover:bg-[#F3E8FF]"
+                      >
+                        <Eye className="h-3 w-3" />
+                        <span>{ui.bundlePreview}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedVacancyIds([]);
+                          setShowBundlePreview(false);
+                        }}
+                        className="text-[11px] font-bold text-[#6B4C8A] underline-offset-2 hover:text-rose-700 hover:underline"
+                      >
+                        {ui.bundleClear}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyBundle()}
+                        className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#2E1065] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#4C1D95] whitespace-nowrap"
+                      >
+                        {copiedBundle ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-300" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>{ui.bundleCopy}</span>
+                      </button>
+
+                      {waBundleHref && (
+                        <a
+                          href={waBundleHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#166534] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:opacity-90 whitespace-nowrap"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span>{ui.sendWa}</span>
+                        </a>
+                      )}
+
+                      {tgBundleHref && (
+                        <a
+                          href={tgBundleHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => void handleCopyBundle(ui.bundleCopiedOpen)}
+                          className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#7E22CE] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:opacity-90 whitespace-nowrap"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          <span>{ui.openTg}</span>
+                        </a>
+                      )}
+
+                      {viberBundleHref && (
+                        <a
+                          href={viberBundleHref}
+                          onClick={() => void handleCopyBundle(ui.bundleCopiedOpen)}
+                          className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl border border-purple-400 bg-[#6B21A8] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:opacity-90 whitespace-nowrap"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span>{ui.sendViber}</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
           </motion.div>
         </div>
       )}

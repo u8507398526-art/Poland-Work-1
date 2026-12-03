@@ -12,6 +12,7 @@ import {
   Clock,
   Copy,
   FileCheck2,
+  Heart,
   Lock,
   MessageCircle,
   Phone,
@@ -19,6 +20,7 @@ import {
   Search,
   Send,
   UserPlus,
+  X,
 } from 'lucide-react';
 import { auth } from './firebase';
 import { AuroraBackground } from './components/AuroraBackground';
@@ -143,6 +145,21 @@ export default function App() {
   const [detailVacancy, setDetailVacancy] = useState<Vacancy | null>(null);
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [applyVacancy, setApplyVacancy] = useState<Vacancy | null>(null);
+  const [applyFavoritesMode, setApplyFavoritesMode] = useState(false);
+  const [favoriteVacancyIds, setFavoriteVacancyIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('helpwork_favorite_vacancies');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return parsed.filter((x): x is string => typeof x === 'string').slice(0, 10);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [];
+  });
   const [rodoModalOpen, setRodoModalOpen] = useState(false);
   const [calculatorPreset, setCalculatorPreset] = useState<CalculatorVacancyPreset | null>(null);
   const [currencyRates, setCurrencyRates] = useState<CurrencyRates>(() => {
@@ -580,8 +597,73 @@ export default function App() {
     setSelectedTags([]);
   };
 
+  const favoriteVacancies = useMemo(
+    () =>
+      favoriteVacancyIds
+        .map((id) => activeVacancies.find((v) => v.id === id))
+        .filter((v): v is Vacancy => Boolean(v)),
+    [favoriteVacancyIds, activeVacancies]
+  );
+
+  const persistFavorites = (nextIds: string[]) => {
+    setFavoriteVacancyIds(nextIds);
+    try {
+      localStorage.setItem('helpwork_favorite_vacancies', JSON.stringify(nextIds));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const toggleFavoriteVacancy = (vacancy: Vacancy) => {
+    const exists = favoriteVacancyIds.includes(vacancy.id);
+    if (exists) {
+      persistFavorites(favoriteVacancyIds.filter((id) => id !== vacancy.id));
+      showToast(
+        lang === 'pl'
+          ? 'Usunięto z ulubionych'
+          : lang === 'ua'
+            ? 'Прибрано з обраного'
+            : 'Убрано из избранного'
+      );
+      return;
+    }
+    if (favoriteVacancyIds.length >= 10) {
+      showToast(
+        lang === 'pl'
+          ? 'Można zapisać maksymalnie 10 ofert'
+          : lang === 'ua'
+            ? 'Можна зберегти максимум 10 вакансій'
+            : 'Можно сохранить максимум 10 вакансий'
+      );
+      return;
+    }
+    persistFavorites([...favoriteVacancyIds, vacancy.id]);
+    showToast(
+      lang === 'pl'
+        ? 'Dodano do ulubionych'
+        : lang === 'ua'
+          ? 'Додано в обране'
+          : 'Добавлено в избранное'
+    );
+  };
+
+  const removeFavoriteById = (vacancyId: string) => {
+    persistFavorites(favoriteVacancyIds.filter((id) => id !== vacancyId));
+  };
+
+  const clearFavorites = () => {
+    persistFavorites([]);
+  };
+
   const openApplication = (vacancy: Vacancy | null) => {
+    setApplyFavoritesMode(false);
     setApplyVacancy(vacancy);
+    setApplyModalOpen(true);
+  };
+
+  const openFavoritesApplication = () => {
+    setApplyVacancy(null);
+    setApplyFavoritesMode(true);
     setApplyModalOpen(true);
   };
 
@@ -615,6 +697,7 @@ export default function App() {
       | 'createdAt'
       | 'status'
       | 'recruiterNotes'
+      | 'reputationTags'
       | 'documentExpiryDate'
       | 'documentExpiryType'
       | 'nextCallDate'
@@ -627,6 +710,7 @@ export default function App() {
       createdAt: new Date().toISOString(),
       status: 'new',
       recruiterNotes: '',
+      reputationTags: [],
       documentExpiryDate: '',
       documentExpiryType:
         payload.documentStatus === 'karta_pobytu'
@@ -1313,6 +1397,8 @@ export default function App() {
                           category={db.categories.find((c) => c.id === vacancy.categoryId)}
                           lang={lang}
                           index={idx}
+                          isFavorite={favoriteVacancyIds.includes(vacancy.id)}
+                          onToggleFavorite={toggleFavoriteVacancy}
                           onOpenDetail={openDetailVacancy}
                           onApply={(v) => openApplication(v)}
                           onCalculate={handleCalculateVacancy}
@@ -1700,6 +1786,54 @@ export default function App() {
             </div>
           </footer>
 
+          {/* Sticky Floating Favorites Bar (1 application for all saved vacancies) */}
+          <AnimatePresence>
+            {favoriteVacancies.length > 0 && (
+              <motion.div
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: 16 }}
+                className="fixed bottom-4 left-4 z-40 flex max-w-[calc(100vw-6.5rem)] items-center gap-2 rounded-2xl border-2 border-rose-300/90 bg-[#FAF0D7]/95 px-3.5 py-2.5 shadow-xl shadow-purple-900/20 backdrop-blur-md sm:bottom-6 sm:left-6 sm:max-w-md"
+              >
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#2E1065]">
+                  <Heart className="h-4 w-4 shrink-0 fill-rose-500 text-rose-600" />
+                  <span className="whitespace-nowrap">
+                    {lang === 'pl'
+                      ? 'Ulubione'
+                      : lang === 'ua'
+                        ? 'Обране'
+                        : 'Избранное'}
+                    : <span className="font-mono text-rose-700">{favoriteVacancies.length}</span>
+                  </span>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={openFavoritesApplication}
+                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition-all hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+                >
+                  <span>
+                    {lang === 'pl'
+                      ? 'Aplikuj na wszystkie'
+                      : lang === 'ua'
+                        ? 'Відгукнутися на всі'
+                        : 'Откликнуться на все'}
+                  </span>
+                  <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={clearFavorites}
+                  aria-label="Clear favorites"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-900/20 bg-[#EFE1B8]/80 text-[#5B3E82] hover:bg-rose-100 hover:text-rose-800"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {/* Compact Floating Direct Contact Widget */}
           <FloatingContactWidget
             contacts={db.contacts}
@@ -1720,6 +1854,8 @@ export default function App() {
         }
         contacts={db.contacts}
         lang={lang}
+        isFavorite={detailVacancy ? favoriteVacancyIds.includes(detailVacancy.id) : false}
+        onToggleFavorite={toggleFavoriteVacancy}
         onClose={closeDetailVacancy}
         onApply={(v) => openApplication(v)}
         onCalculate={handleCalculateVacancy}
@@ -1730,9 +1866,23 @@ export default function App() {
         isOpen={applyModalOpen}
         vacancy={applyVacancy}
         vacancyNumber={applyVacancy ? activeVacancyNumberMap[applyVacancy.id] : undefined}
+        favoriteVacancies={applyFavoritesMode ? favoriteVacancies : []}
+        activeVacancies={activeVacancies}
+        cities={db.cities}
+        activeNumberMap={activeVacancyNumberMap}
         categories={db.categories}
         lang={lang}
-        onClose={() => setApplyModalOpen(false)}
+        onClose={() => {
+          setApplyModalOpen(false);
+          setApplyFavoritesMode(false);
+        }}
+        onRemoveFavoriteVacancy={removeFavoriteById}
+        onClearFavorites={clearFavorites}
+        onOpenVacancyDetail={(v) => {
+          setApplyModalOpen(false);
+          setApplyFavoritesMode(false);
+          openDetailVacancy(v);
+        }}
         onOpenRodo={() => setRodoModalOpen(true)}
         onSubmitCandidate={handleCandidateSubmit}
       />

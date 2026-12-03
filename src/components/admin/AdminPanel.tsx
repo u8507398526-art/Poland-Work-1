@@ -296,6 +296,7 @@ export function AdminPanel({
               candidates={db.candidates}
               categories={db.categories}
               payouts={payouts}
+              agencies={agencies}
               onOpenCandidate={handleOpenCandidate}
               onGoToCandidates={() => setActiveTab('candidates')}
               onGoToVacancies={() => setActiveTab('vacancies')}
@@ -304,6 +305,7 @@ export function AdminPanel({
                 setAutoOpenCreateVacancy(true);
                 setActiveTab('vacancies');
               }}
+              onShowToast={onShowToast}
             />
           )}
 

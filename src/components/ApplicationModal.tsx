@@ -1,12 +1,25 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Camera, CheckCircle2, FileCheck2, Send, X } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Calendar,
+  Camera,
+  CheckCircle2,
+  FileCheck2,
+  Heart,
+  MapPin,
+  RotateCcw,
+  Send,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
 import {
   ApplicantType,
   Candidate,
   CandidateLocation,
   Category,
+  City,
   CountryCode,
   DocumentStatus,
   DriverCategory,
@@ -17,17 +30,85 @@ import {
   SanepidStatus,
   StartUrgency,
   Vacancy,
+  VacancyPolishRequirement,
 } from '../types';
-import { EUROPEAN_COUNTRIES } from '../services/storageService';
+import {
+  EUROPEAN_COUNTRIES,
+  getCityCountryCode,
+  getCountryByCode,
+} from '../services/storageService';
 import { sanitizePhoneDigits } from '../services/telegramService';
+import { formatDayMonth, formatSpotsLeft } from '../utils/dateUtils';
+
+const DRAFT_STORAGE_KEY = 'helpwork_application_draft_v1';
+
+const POLISH_RANK: Record<PolishLevel | VacancyPolishRequirement, number> = {
+  none: 0,
+  basic: 1,
+  conversational: 2,
+  fluent: 3,
+};
+
+interface SavedApplicationDraft {
+  fullName?: string;
+  phone?: string;
+  messengers?: { telegram: boolean; whatsapp: boolean; viber: boolean };
+  telegramUsername?: string;
+  applicantType?: ApplicantType;
+  age?: string;
+  currentCity?: string;
+  currentLocation?: CandidateLocation;
+  startUrgency?: StartUrgency;
+  relocationReadiness?: RelocationReadiness;
+  preferredCountries?: CountryCode[];
+  selectedCategoryIds?: string[];
+  customSphereEnabled?: boolean;
+  customSphere?: string;
+  nightShiftsOk?: boolean;
+  preferredHours?: PreferredHours;
+  coldEnvironmentOk?: boolean;
+  experience?: string;
+  documentStatus?: DocumentStatus;
+  polishLevel?: PolishLevel;
+  sanepid?: SanepidStatus;
+  hasDriverLicense?: boolean;
+  driverCategories?: DriverCategory[];
+  hasOwnCar?: boolean;
+  needsHousing?: boolean;
+  comment?: string;
+}
+
+interface SubmittedMatchProfile {
+  categoryIds: string[];
+  currentCity: string;
+  applicantType: ApplicantType;
+  relocationReadiness: RelocationReadiness;
+  preferredCountries: CountryCode[];
+  currentLocation: CandidateLocation;
+  nightShiftsOk: boolean;
+  coldEnvironmentOk: boolean;
+  polishLevel: PolishLevel;
+  hasDriverLicense: boolean;
+  driverCategories: DriverCategory[];
+  needsHousing: boolean;
+  age: number | null;
+  excludedVacancyIds: string[];
+}
 
 interface ApplicationModalProps {
   isOpen: boolean;
   vacancy: Vacancy | null;
   vacancyNumber?: number;
+  favoriteVacancies?: Vacancy[];
+  activeVacancies?: Vacancy[];
+  cities?: City[];
+  activeNumberMap?: Record<string, number>;
   categories: Category[];
   lang: Language;
   onClose: () => void;
+  onRemoveFavoriteVacancy?: (vacancyId: string) => void;
+  onClearFavorites?: () => void;
+  onOpenVacancyDetail?: (vacancy: Vacancy) => void;
   onOpenRodo?: () => void;
   onSubmitCandidate: (
     candidate: Omit<
@@ -36,6 +117,7 @@ interface ApplicationModalProps {
       | 'createdAt'
       | 'status'
       | 'recruiterNotes'
+      | 'reputationTags'
       | 'documentExpiryDate'
       | 'documentExpiryType'
       | 'nextCallDate'
@@ -215,9 +297,16 @@ export function ApplicationModal({
   isOpen,
   vacancy,
   vacancyNumber,
+  favoriteVacancies = [],
+  activeVacancies = [],
+  cities = [],
+  activeNumberMap = {},
   categories,
   lang,
   onClose,
+  onRemoveFavoriteVacancy,
+  onClearFavorites,
+  onOpenVacancyDetail,
   onOpenRodo,
   onSubmitCandidate,
 }: ApplicationModalProps) {
@@ -260,19 +349,204 @@ export function ApplicationModal({
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [draftRestored, setDraftRestored] = useState(false);
+  const [submittedProfile, setSubmittedProfile] = useState<SubmittedMatchProfile | null>(null);
+  const draftHydratedRef = useRef(false);
+
+  const isMultiFavoritesMode = !vacancy && favoriteVacancies.length > 0;
+
+  const clearSavedDraft = () => {
+    try {
+      localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    setDraftRestored(false);
+  };
 
   useEffect(() => {
-    if (isOpen) {
-      setError('');
-      setSubmitted(false);
-      setSubmitting(false);
+    if (!isOpen) {
+      draftHydratedRef.current = false;
+      return;
+    }
+
+    setError('');
+    setSubmitted(false);
+    setSubmitting(false);
+    setSubmittedProfile(null);
+
+    let loadedDraft: SavedApplicationDraft | null = null;
+    try {
+      const raw = localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as SavedApplicationDraft;
+        const hasMeaningfulContent = Boolean(
+          parsed.fullName?.trim() ||
+            parsed.phone?.trim() ||
+            parsed.currentCity?.trim() ||
+            parsed.experience?.trim() ||
+            parsed.comment?.trim() ||
+            parsed.telegramUsername?.trim() ||
+            parsed.applicantType
+        );
+        if (hasMeaningfulContent) {
+          loadedDraft = parsed;
+        }
+      }
+    } catch {
+      loadedDraft = null;
+    }
+
+    if (loadedDraft) {
+      setFullName(loadedDraft.fullName || '');
+      setPhone(loadedDraft.phone || '');
+      if (loadedDraft.messengers) setMessengers(loadedDraft.messengers);
+      setTelegramUsername(loadedDraft.telegramUsername || '');
+      setApplicantType(loadedDraft.applicantType || '');
+      setAge(loadedDraft.age || '');
+      setCurrentCity(loadedDraft.currentCity || '');
+      if (loadedDraft.currentLocation) setCurrentLocation(loadedDraft.currentLocation);
+      if (loadedDraft.startUrgency) setStartUrgency(loadedDraft.startUrgency);
+      if (loadedDraft.relocationReadiness) setRelocationReadiness(loadedDraft.relocationReadiness);
+      if (Array.isArray(loadedDraft.preferredCountries) && loadedDraft.preferredCountries.length > 0) {
+        setPreferredCountries(loadedDraft.preferredCountries);
+      }
+      setCustomSphereEnabled(Boolean(loadedDraft.customSphereEnabled));
+      setCustomSphere(loadedDraft.customSphere || '');
+      if (typeof loadedDraft.nightShiftsOk === 'boolean') setNightShiftsOk(loadedDraft.nightShiftsOk);
+      if (loadedDraft.preferredHours) setPreferredHours(loadedDraft.preferredHours);
+      if (typeof loadedDraft.coldEnvironmentOk === 'boolean') {
+        setColdEnvironmentOk(loadedDraft.coldEnvironmentOk);
+      }
+      setExperience(loadedDraft.experience || '');
+      if (loadedDraft.documentStatus) setDocumentStatus(loadedDraft.documentStatus);
+      if (loadedDraft.polishLevel) setPolishLevel(loadedDraft.polishLevel);
+      if (loadedDraft.sanepid) setSanepid(loadedDraft.sanepid);
+      if (typeof loadedDraft.hasDriverLicense === 'boolean') {
+        setHasDriverLicense(loadedDraft.hasDriverLicense);
+      }
+      if (Array.isArray(loadedDraft.driverCategories)) {
+        setDriverCategories(loadedDraft.driverCategories);
+      }
+      if (typeof loadedDraft.hasOwnCar === 'boolean') setHasOwnCar(loadedDraft.hasOwnCar);
+      if (typeof loadedDraft.needsHousing === 'boolean') setNeedsHousing(loadedDraft.needsHousing);
+      setComment(loadedDraft.comment || '');
+      setDraftRestored(true);
+
+      const draftCats = Array.isArray(loadedDraft.selectedCategoryIds)
+        ? loadedDraft.selectedCategoryIds
+        : [];
+      if (vacancy?.categoryId) {
+        setSelectedCategoryIds(Array.from(new Set([vacancy.categoryId, ...draftCats])).slice(0, 10));
+      } else if (favoriteVacancies.length > 0) {
+        const favCats = favoriteVacancies.map((v) => v.categoryId).filter(Boolean);
+        setSelectedCategoryIds(Array.from(new Set([...favCats, ...draftCats])).slice(0, 10));
+      } else if (draftCats.length > 0) {
+        setSelectedCategoryIds(draftCats);
+      } else if (categories.length > 0) {
+        setSelectedCategoryIds([categories[0].id]);
+      }
+    } else {
+      setDraftRestored(false);
       if (vacancy) {
         setSelectedCategoryIds(vacancy.categoryId ? [vacancy.categoryId] : []);
+      } else if (favoriteVacancies.length > 0) {
+        const favCats = Array.from(
+          new Set(favoriteVacancies.map((v) => v.categoryId).filter(Boolean))
+        ).slice(0, 10);
+        setSelectedCategoryIds(
+          favCats.length > 0 ? favCats : categories.length > 0 ? [categories[0].id] : []
+        );
       } else if (categories.length > 0) {
         setSelectedCategoryIds([categories[0].id]);
       }
     }
+
+    draftHydratedRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, vacancy, categories]);
+
+  // Auto-save form draft to localStorage while candidate is filling out the form (never saves rodoAccepted)
+  useEffect(() => {
+    if (!isOpen || submitted || !draftHydratedRef.current) return;
+    const hasMeaningfulContent = Boolean(
+      fullName.trim() ||
+        phone.trim() ||
+        currentCity.trim() ||
+        experience.trim() ||
+        comment.trim() ||
+        telegramUsername.trim() ||
+        applicantType
+    );
+    if (!hasMeaningfulContent) return;
+
+    const timer = window.setTimeout(() => {
+      try {
+        const draft: SavedApplicationDraft = {
+          fullName,
+          phone,
+          messengers,
+          telegramUsername,
+          applicantType,
+          age,
+          currentCity,
+          currentLocation,
+          startUrgency,
+          relocationReadiness,
+          preferredCountries,
+          selectedCategoryIds,
+          customSphereEnabled,
+          customSphere,
+          nightShiftsOk,
+          preferredHours,
+          coldEnvironmentOk,
+          experience,
+          documentStatus,
+          polishLevel,
+          sanepid,
+          hasDriverLicense,
+          driverCategories,
+          hasOwnCar,
+          needsHousing,
+          comment,
+        };
+        localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
+      } catch {
+        // ignore storage quota errors
+      }
+    }, 350);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    isOpen,
+    submitted,
+    fullName,
+    phone,
+    messengers,
+    telegramUsername,
+    applicantType,
+    age,
+    currentCity,
+    currentLocation,
+    startUrgency,
+    relocationReadiness,
+    preferredCountries,
+    selectedCategoryIds,
+    customSphereEnabled,
+    customSphere,
+    nightShiftsOk,
+    preferredHours,
+    coldEnvironmentOk,
+    experience,
+    documentStatus,
+    polishLevel,
+    sanepid,
+    hasDriverLicense,
+    driverCategories,
+    hasOwnCar,
+    needsHousing,
+    comment,
+  ]);
 
   const resetForm = () => {
     setFullName('');
@@ -304,6 +578,102 @@ export function ApplicationModal({
     setRodoAccepted(false);
     setError('');
   };
+
+  // Compute top 2–3 instant matching active vacancies for the success screen (strictly public fields only)
+  const instantMatches = useMemo(() => {
+    if (!submittedProfile || activeVacancies.length === 0) return [] as Vacancy[];
+
+    const scored = activeVacancies
+      .filter((v) => !submittedProfile.excludedVacancyIds.includes(v.id))
+      .map((v) => {
+        let score = 0;
+        const vCity = cities.find((c) => c.id === v.cityId);
+        const vCountryCode = getCityCountryCode(vCity);
+
+        if (submittedProfile.categoryIds.includes(v.categoryId)) score += 35;
+
+        const allowedCountries: CountryCode[] =
+          submittedProfile.relocationReadiness === 'eu_wide'
+            ? submittedProfile.preferredCountries.length > 0
+              ? submittedProfile.preferredCountries
+              : ['PL', 'DE']
+            : ['PL'];
+        if (allowedCountries.includes(vCountryCode)) score += 18;
+        else score -= 45;
+
+        const candCityNorm = submittedProfile.currentCity.trim().toLowerCase();
+        if (candCityNorm && vCity) {
+          const matchesCity = [vCity.name.ru, vCity.name.ua, vCity.name.pl].some(
+            (n) =>
+              n.toLowerCase().includes(candCityNorm) || candCityNorm.includes(n.toLowerCase())
+          );
+          if (matchesCity) score += 30;
+          else if (submittedProfile.relocationReadiness === 'local_only') score -= 35;
+        }
+
+        const isCouple =
+          submittedProfile.applicantType === 'couple' ||
+          submittedProfile.applicantType === 'two_people';
+        if (isCouple) {
+          if (v.tags.includes('forCouples')) score += 25;
+          else score -= 50;
+        } else if (submittedProfile.applicantType === 'man') {
+          if (v.tags.includes('forMen') || v.tags.includes('forCouples')) score += 15;
+          else if (v.tags.includes('forWomen')) score -= 50;
+        } else if (submittedProfile.applicantType === 'woman') {
+          if (v.tags.includes('forWomen') || v.tags.includes('forCouples')) score += 15;
+          else if (v.tags.includes('forMen')) score -= 50;
+        }
+
+        if (
+          v.locationRequirement === 'in_poland_only' &&
+          submittedProfile.currentLocation !== 'in_poland'
+        ) {
+          score -= 45;
+        }
+
+        if (submittedProfile.needsHousing) {
+          if (v.tags.includes('housing')) score += 15;
+          else score -= 30;
+        }
+
+        if (!submittedProfile.nightShiftsOk) {
+          if (v.shiftType === 'day_only') score += 14;
+          else score -= 28;
+        }
+
+        if (!submittedProfile.coldEnvironmentOk && v.temperatureType === 'cool') {
+          score -= 30;
+        }
+
+        const reqPolish = v.polishRequirement || 'none';
+        if (reqPolish !== 'none') {
+          if (POLISH_RANK[submittedProfile.polishLevel] >= POLISH_RANK[reqPolish]) score += 10;
+          else score -= 25;
+        }
+
+        const reqDrivers = v.requiredDriverCategories || [];
+        if (reqDrivers.length > 0) {
+          const hasMatch =
+            submittedProfile.hasDriverLicense &&
+            reqDrivers.some((dc) => submittedProfile.driverCategories.includes(dc));
+          if (hasMatch) score += 16;
+          else score -= 35;
+        }
+
+        if (submittedProfile.age !== null && submittedProfile.age < 26 && v.hasPit0Bonus) {
+          score += 12;
+        }
+
+        return { vacancy: v, score };
+      })
+      .filter((entry) => entry.score >= -15)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3)
+      .map((entry) => entry.vacancy);
+
+    return scored;
+  }, [submittedProfile, activeVacancies, cities]);
 
   const toggleDriverCategory = (cat: DriverCategory) => {
     setDriverCategories((prev) =>
@@ -348,9 +718,35 @@ export function ApplicationModal({
     setSubmitting(true);
     try {
       const parsedAge = age.trim() ? Number.parseInt(age.trim(), 10) : null;
-      const rawTitle = vacancy ? pickLocalized(vacancy.title, lang) : '';
-      const numberedSnapshot =
-        vacancy && vacancyNumber ? `№${vacancyNumber} · ${rawTitle}` : rawTitle;
+      const safeAge = parsedAge && !Number.isNaN(parsedAge) ? parsedAge : null;
+
+      let targetVacancyId: string | null = vacancy ? vacancy.id : null;
+      let numberedSnapshot = '';
+      let interestedIds: string[] = [];
+
+      if (vacancy) {
+        const rawTitle = pickLocalized(vacancy.title, lang);
+        numberedSnapshot = vacancyNumber ? `№${vacancyNumber} · ${rawTitle}` : rawTitle;
+        interestedIds = [vacancy.id];
+      } else if (favoriteVacancies.length > 0) {
+        targetVacancyId = favoriteVacancies[0].id;
+        interestedIds = favoriteVacancies.map((fv) => fv.id).slice(0, 10);
+        const prefix =
+          lang === 'pl'
+            ? `Ulubione (${favoriteVacancies.length}): `
+            : lang === 'ua'
+              ? `Обрані (${favoriteVacancies.length}): `
+              : `Избранные (${favoriteVacancies.length}): `;
+        const joined = favoriteVacancies
+          .map((fv) => {
+            const num = activeNumberMap[fv.id];
+            const t = pickLocalized(fv.title, lang);
+            return num ? `№${num} ${t}` : t;
+          })
+          .join(', ');
+        numberedSnapshot = `${prefix}${joined}`.slice(0, 240);
+      }
+
       const finalCategoryIds = selectedCategoryIds.slice(0, 10);
       const finalCountries: CountryCode[] =
         relocationReadiness === 'eu_wide'
@@ -359,14 +755,32 @@ export function ApplicationModal({
             : ['PL', 'DE']
           : ['PL'];
 
+      const profileSnapshot: SubmittedMatchProfile = {
+        categoryIds: finalCategoryIds,
+        currentCity: currentCity.trim(),
+        applicantType,
+        relocationReadiness,
+        preferredCountries: finalCountries,
+        currentLocation,
+        nightShiftsOk,
+        coldEnvironmentOk,
+        polishLevel,
+        hasDriverLicense,
+        driverCategories: hasDriverLicense ? driverCategories : [],
+        needsHousing,
+        age: safeAge,
+        excludedVacancyIds: interestedIds,
+      };
+
       await onSubmitCandidate({
-        vacancyId: vacancy ? vacancy.id : null,
+        vacancyId: targetVacancyId,
         vacancyTitleSnapshot: numberedSnapshot,
+        interestedVacancyIds: interestedIds,
         fullName: fullName.trim(),
         phone: phone.trim(),
         messengers,
         telegramUsername: telegramUsername.trim(),
-        age: parsedAge && !Number.isNaN(parsedAge) ? parsedAge : null,
+        age: safeAge,
         currentCity: currentCity.trim(),
         categoryId: finalCategoryIds[0] || '',
         categoryIds: finalCategoryIds,
@@ -390,6 +804,12 @@ export function ApplicationModal({
         comment: comment.trim(),
         rodoAccepted,
       });
+
+      clearSavedDraft();
+      if (isMultiFavoritesMode) {
+        onClearFavorites?.();
+      }
+      setSubmittedProfile(profileSnapshot);
       setSubmitted(true);
       resetForm();
     } finally {
@@ -435,7 +855,15 @@ export function ApplicationModal({
             <div className="flex items-start justify-between gap-4 border-b border-purple-200/80 px-6 py-5">
               <div>
                 <h2 className="text-xl font-extrabold tracking-tight text-[#2E1065]">
-                  {vacancy ? dict.form.titleApply : dict.form.titleReserve}
+                  {vacancy
+                    ? dict.form.titleApply
+                    : isMultiFavoritesMode
+                      ? lang === 'pl'
+                        ? `Aplikacja na wybrane oferty (${favoriteVacancies.length})`
+                        : lang === 'ua'
+                          ? `Відгук на обрані вакансії (${favoriteVacancies.length})`
+                          : `Отклик на избранные вакансии (${favoriteVacancies.length})`
+                      : dict.form.titleReserve}
                 </h2>
                 {vacancy && (
                   <p className="mt-1 text-xs font-semibold text-[#9333EA]">
@@ -477,8 +905,100 @@ export function ApplicationModal({
                   {dict.form.successSubtitle}
                 </p>
 
+                {/* Instant Top Matching Active Vacancies (Public fields only) */}
+                {instantMatches.length > 0 && (
+                  <div className="mt-6 w-full rounded-2xl border border-purple-300/90 bg-[#F3E8FF]/70 p-4 text-left">
+                    <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-[#7E22CE]">
+                      <Sparkles className="h-4 w-4 shrink-0" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Te aktualne oferty również pasują do Twoich odpowiedzi'
+                          : lang === 'ua'
+                            ? 'Вам також чудово підходять ці актуальні вакансії'
+                            : 'Вам также отлично подходят эти актуальные вакансии'}
+                      </span>
+                    </div>
+                    <div className="mt-3 space-y-2">
+                      {instantMatches.map((mv) => {
+                        const mCity = cities.find((c) => c.id === mv.cityId);
+                        const mCountry = getCountryByCode(getCityCountryCode(mCity));
+                        const mNum = activeNumberMap[mv.id];
+                        const mArrival = [
+                          mv.nextArrivalDate
+                            ? `${lang === 'pl' ? 'Przyjazd' : lang === 'ua' ? 'Заїзд' : 'Заезд'} ${formatDayMonth(mv.nextArrivalDate, lang)}`
+                            : '',
+                          typeof mv.spotsLeft === 'number' && mv.spotsLeft > 0
+                            ? formatSpotsLeft(mv.spotsLeft, lang)
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ');
+
+                        return (
+                          <div
+                            key={mv.id}
+                            className="flex flex-col justify-between gap-2 rounded-xl border border-amber-900/15 bg-[#FAF0D7]/95 p-3 sm:flex-row sm:items-center"
+                          >
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {mNum !== undefined && (
+                                  <span className="rounded-md border border-purple-300 bg-[#F3E8FF] px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-[#6B21A8]">
+                                    №{mNum}
+                                  </span>
+                                )}
+                                <span className="truncate text-xs font-extrabold text-[#2E1065]">
+                                  {pickLocalized(mv.title, lang)}
+                                </span>
+                              </div>
+                              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] font-semibold text-[#5B3E82]">
+                                <span className="inline-flex items-center gap-0.5 text-[#7E22CE]">
+                                  <MapPin className="h-3 w-3" />
+                                  {mCountry.flag}{' '}
+                                  {mCity
+                                    ? pickLocalized(mCity.name, lang)
+                                    : pickLocalized(mCountry.name, lang)}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                                <span className="font-mono font-extrabold text-[#9333EA] tabular-nums">
+                                  {pickLocalized(mv.salary, lang)}
+                                </span>
+                                {mArrival && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="inline-flex items-center gap-0.5 font-bold text-amber-950">
+                                      <Calendar className="h-3 w-3" />
+                                      {mArrival}
+                                    </span>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+
+                            {onOpenVacancyDetail && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenVacancyDetail(mv)}
+                                className="inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border border-purple-300 bg-[#F3E8FF] px-3 py-1.5 text-xs font-extrabold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] whitespace-nowrap"
+                              >
+                                <span>
+                                  {lang === 'pl'
+                                    ? 'Zobacz'
+                                    : lang === 'ua'
+                                      ? 'Детальніше'
+                                      : 'Подробнее'}
+                                </span>
+                                <ArrowUpRight className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* Documents to prepare next */}
-                <div className="mt-6 w-full rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/95 p-4 text-left">
+                <div className="mt-5 w-full rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/95 p-4 text-left">
                   <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-[#7E22CE]">
                     <FileCheck2 className="h-4 w-4 shrink-0" />
                     <span>{dict.documentsChecklist.title}</span>
@@ -510,7 +1030,79 @@ export function ApplicationModal({
             ) : (
               <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
                 <div className="space-y-5 overflow-y-auto px-6 py-5">
-                  {!vacancy && (
+                  {/* Auto-saved Draft Restored Banner */}
+                  {draftRestored && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50/90 px-3.5 py-2 text-xs font-bold text-emerald-950">
+                      <span>
+                        {lang === 'pl'
+                          ? 'Szkic formularza został przywrócony — możesz kontynuować'
+                          : lang === 'ua'
+                            ? 'Чернетку анкети відновлено — можна продовжити заповнення'
+                            : 'Черновик анкеты восстановлен — можно продолжить заполнение'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          clearSavedDraft();
+                          resetForm();
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/70 bg-white/80 px-2 py-0.5 text-[11px] font-extrabold text-emerald-900 hover:bg-emerald-100"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>
+                          {lang === 'pl' ? 'Wyczyść' : lang === 'ua' ? 'Очистити' : 'Очистить'}
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Selected Favorite Vacancies Chips (1 Application for Multiple Saved Vacancies) */}
+                  {isMultiFavoritesMode && (
+                    <div className="space-y-2 rounded-2xl border border-rose-300/80 bg-rose-50/70 p-3.5">
+                      <div className="flex items-center gap-1.5 text-xs font-extrabold text-rose-950">
+                        <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-600" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Jedna ankieta na wszystkie wybrane oferty:'
+                            : lang === 'ua'
+                              ? 'Одна анкета одразу на всі обрані вакансії:'
+                              : 'Одна анкета сразу на все выбранные вакансии:'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {favoriteVacancies.map((fv) => {
+                          const fNum = activeNumberMap[fv.id];
+                          return (
+                            <span
+                              key={fv.id}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-purple-300 bg-[#FAF0D7] px-2.5 py-1 text-xs font-bold text-[#2E1065]"
+                            >
+                              {fNum !== undefined && (
+                                <span className="font-mono text-[11px] font-extrabold text-[#7E22CE]">
+                                  №{fNum}
+                                </span>
+                              )}
+                              <span className="max-w-[200px] truncate">
+                                {pickLocalized(fv.title, lang)}
+                              </span>
+                              {onRemoveFavoriteVacancy && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRemoveFavoriteVacancy(fv.id)}
+                                  className="text-[#6B4C8A] hover:text-rose-700"
+                                  aria-label="Remove"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {!vacancy && !isMultiFavoritesMode && (
                     <div className="rounded-2xl border border-purple-300/70 bg-[#F3E8FF]/85 px-4 py-3 text-xs leading-relaxed font-semibold text-[#3B1F60]">
                       {dict.form.reserveHint}
                     </div>

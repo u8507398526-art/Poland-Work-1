@@ -6,10 +6,13 @@ import {
   Building2,
   CalendarClock,
   Car,
+  Check,
   CheckCircle2,
+  ClipboardCheck,
   Clock,
   Copy,
   Download,
+  Eye,
   History,
   Home,
   Kanban,
@@ -24,6 +27,7 @@ import {
   Save,
   Search,
   Send,
+  ShieldAlert,
   Sparkles,
   Stethoscope,
   Trash2,
@@ -35,6 +39,7 @@ import { pickLocalized, translations } from '../../i18n/translations';
 import {
   Candidate,
   CandidatePayout,
+  CandidateReputationTag,
   CandidateStatus,
   Category,
   City,
@@ -57,6 +62,7 @@ import {
   buildTelegramLink,
   buildViberLink,
   buildWhatsAppLink,
+  sanitizePhoneDigits,
   sanitizePhoneE164,
 } from '../../services/telegramService';
 import { addDaysToIsoDate, formatShortDate, getExpiryInfo } from '../../utils/dateUtils';
@@ -123,6 +129,189 @@ const CONTACT_CHANNELS: ContactLogChannel[] = ['phone', 'telegram', 'whatsapp', 
 
 const PAYOUT_CURRENCIES: PayoutCurrency[] = ['PLN', 'EUR', 'USD', 'UAH'];
 const PAYOUT_WORK_STAGES: PayoutWorkStage[] = ['departed', 'started', 'completed', 'left_early'];
+const REPUTATION_TAGS: CandidateReputationTag[] = [
+  'reliable',
+  'vip',
+  'no_answer',
+  'no_show',
+  'left_early',
+];
+
+const REPUTATION_TAG_STYLES: Record<CandidateReputationTag, { active: string; badge: string }> = {
+  reliable: {
+    active: 'border-emerald-700 bg-emerald-700 text-white',
+    badge: 'border-emerald-300 bg-emerald-100 text-emerald-900',
+  },
+  vip: {
+    active: 'border-[#7E22CE] bg-[#7E22CE] text-white',
+    badge: 'border-purple-300 bg-[#F3E8FF] text-[#6B21A8]',
+  },
+  no_answer: {
+    active: 'border-amber-600 bg-amber-600 text-white',
+    badge: 'border-amber-400 bg-amber-100 text-amber-950',
+  },
+  no_show: {
+    active: 'border-rose-700 bg-rose-700 text-white',
+    badge: 'border-rose-300 bg-rose-100 text-rose-900',
+  },
+  left_early: {
+    active: 'border-rose-700 bg-rose-700 text-white',
+    badge: 'border-rose-300 bg-rose-100 text-rose-900',
+  },
+};
+
+function getReputationLabel(tag: CandidateReputationTag, lang: Language): string {
+  const map: Record<Language, Record<CandidateReputationTag, string>> = {
+    ru: {
+      reliable: 'Надёжный',
+      vip: 'VIP / приоритет',
+      no_answer: 'Не берёт трубку',
+      no_show: 'Не доехал',
+      left_early: 'Бросил смену',
+    },
+    ua: {
+      reliable: 'Надійний',
+      vip: 'VIP / пріоритет',
+      no_answer: 'Не бере слухавку',
+      no_show: 'Не доїхав',
+      left_early: 'Кинув зміну',
+    },
+    pl: {
+      reliable: 'Rzetelny',
+      vip: 'VIP / priorytet',
+      no_answer: 'Nie odbiera',
+      no_show: 'Nie dojechał',
+      left_early: 'Porzucił pracę',
+    },
+  };
+  return map[lang][tag];
+}
+
+function normalizePhoneTail(phone: string): string {
+  const digits = sanitizePhoneDigits(phone);
+  if (digits.length < 7) return '';
+  return digits.slice(-9);
+}
+
+function buildAgencyCandidateSummary(
+  c: Candidate,
+  categories: Category[],
+  targetLang: Language,
+  includePhone: boolean
+): string {
+  const t = translations[targetLang];
+  const spheres = formatCandidateSpheres(c, categories, targetLang);
+  const applicant = formatApplicantTypeLabel(c.applicantType, targetLang);
+  const location = formatCurrentLocationLabel(c.currentLocation, targetLang);
+  const urgency = formatStartUrgencyLabel(c.startUrgency, targetLang);
+  const relocation = formatRelocationLabel(c.relocationReadiness, c.preferredCountries, targetLang);
+  const conditions = formatWorkConditionsSummary(c, targetLang);
+
+  const driverValue = c.hasDriverLicense
+    ? `${t.form.yes}${c.driverCategories.length > 0 ? ` (${c.driverCategories.join(', ')})` : ''}${
+        c.hasOwnCar
+          ? targetLang === 'pl'
+            ? ' · własne auto'
+            : targetLang === 'ua'
+              ? ' · власне авто'
+              : ' · своё авто'
+          : ''
+      }`
+    : t.form.no;
+
+  const ageValue =
+    c.age !== null
+      ? `${c.age} ${t.admin.candidatesTab.ageYears}${c.age < 26 ? ' (PIT-0)' : ''}`
+      : '';
+
+  const labels =
+    targetLang === 'pl'
+      ? {
+          header: '📋 Karta kandydata — Help Work',
+          name: 'Imię i nazwisko',
+          phone: 'Telefon',
+          age: 'Wiek',
+          applicant: 'Kto szuka',
+          location: 'Lokalizacja / start',
+          city: 'Miasto obecnie',
+          relocation: 'Relokacja',
+          spheres: 'Branże',
+          docs: 'Dokumenty',
+          polish: 'Język polski',
+          sanepid: 'Sanepid',
+          driver: 'Prawo jazdy / UDT',
+          housing: 'Zakwaterowanie',
+          conditions: 'Warunki pracy',
+          experience: 'Doświadczenie',
+          housingYes: 'Potrzebne',
+          housingNo: 'Własne',
+        }
+      : targetLang === 'ua'
+        ? {
+            header: '📋 Анкета кандидата — Help Work',
+            name: 'ПІБ',
+            phone: 'Телефон',
+            age: 'Вік',
+            applicant: 'Хто шукає',
+            location: 'Де зараз / вихід',
+            city: 'Місто зараз',
+            relocation: 'Переїзд',
+            spheres: 'Сфери',
+            docs: 'Документи',
+            polish: 'Польська мова',
+            sanepid: 'Санкнижка',
+            driver: 'Права / UDT',
+            housing: 'Житло',
+            conditions: 'Умови роботи',
+            experience: 'Досвід',
+            housingYes: 'Потрібне',
+            housingNo: 'Своє',
+          }
+        : {
+            header: '📋 Анкета кандидата — Help Work',
+            name: 'ФИО',
+            phone: 'Телефон',
+            age: 'Возраст',
+            applicant: 'Кто ищет',
+            location: 'Где сейчас / выход',
+            city: 'Город сейчас',
+            relocation: 'Переезд',
+            spheres: 'Сферы',
+            docs: 'Документы',
+            polish: 'Польский язык',
+            sanepid: 'Санкнижка',
+            driver: 'Права / UDT',
+            housing: 'Жильё',
+            conditions: 'Условия работы',
+            experience: 'Опыт',
+            housingYes: 'Нужно',
+            housingNo: 'Своё',
+          };
+
+  // Strictly clean agency summary — NEVER includes private recruiterNotes, reputationTags, contactLogs, or payouts
+  return [
+    labels.header,
+    `• ${labels.name}: ${c.fullName}`,
+    includePhone ? `• ${labels.phone}: ${c.phone}` : '',
+    ageValue ? `• ${labels.age}: ${ageValue}` : '',
+    applicant ? `• ${labels.applicant}: ${applicant}` : '',
+    location || urgency
+      ? `• ${labels.location}: ${[location, urgency].filter(Boolean).join(' · ')}`
+      : '',
+    c.currentCity ? `• ${labels.city}: ${c.currentCity}` : '',
+    relocation ? `• ${labels.relocation}: ${relocation}` : '',
+    spheres !== '—' ? `• ${labels.spheres}: ${spheres}` : '',
+    `• ${labels.docs}: ${t.documentStatuses[c.documentStatus]}`,
+    `• ${labels.polish}: ${t.polishLevels[c.polishLevel]}`,
+    `• ${labels.sanepid}: ${t.sanepidStatuses[c.sanepid]}`,
+    `• ${labels.driver}: ${driverValue}`,
+    `• ${labels.housing}: ${c.needsHousing ? labels.housingYes : labels.housingNo}`,
+    conditions ? `• ${labels.conditions}: ${conditions}` : '',
+    c.experience ? `• ${labels.experience}: ${c.experience}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
 
 function getTodayIsoLocal(): string {
   const d = new Date();
@@ -279,6 +468,7 @@ export function CandidatesTab({
   const [matchingCandidateId, setMatchingCandidateId] = useState<string | null>(null);
   const [draftStatus, setDraftStatus] = useState<CandidateStatus>('new');
   const [draftNotes, setDraftNotes] = useState('');
+  const [draftReputationTags, setDraftReputationTags] = useState<CandidateReputationTag[]>([]);
   const [draftExpiryDate, setDraftExpiryDate] = useState('');
   const [draftExpiryType, setDraftExpiryType] = useState<DocumentExpiryType>('work_visa');
   const [draftNextCallDate, setDraftNextCallDate] = useState('');
@@ -286,6 +476,12 @@ export function CandidatesTab({
   const [newLogChannel, setNewLogChannel] = useState<ContactLogChannel>('phone');
   const [newLogText, setNewLogText] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // 1-Click Agency Card state (RU / UA / PL)
+  const [agencyCardLang, setAgencyCardLang] = useState<Language>('pl');
+  const [agencyCardIncludePhone, setAgencyCardIncludePhone] = useState(true);
+  const [agencyCardCopied, setAgencyCardCopied] = useState(false);
+  const [showAgencyCardPreview, setShowAgencyCardPreview] = useState(false);
 
   // Candidate payout draft state (synced with /candidate_payouts)
   const [draftPayoutAgency, setDraftPayoutAgency] = useState('');
@@ -358,6 +554,7 @@ export function CandidatesTab({
         rodoAccepted: true,
         status: 'new',
         recruiterNotes: manualNotes.trim(),
+        reputationTags: [],
         documentExpiryDate: '',
         documentExpiryType:
           manualDocStatus === 'karta_pobytu'
@@ -473,6 +670,7 @@ export function CandidatesTab({
         ...selectedCandidate,
         status: draftStatus,
         recruiterNotes: draftNotes.trim(),
+        reputationTags: draftReputationTags,
         documentExpiryDate: draftExpiryDate,
         documentExpiryType: draftExpiryType,
         nextCallDate: draftNextCallDate,
@@ -505,9 +703,41 @@ export function CandidatesTab({
     return map;
   }, [payouts]);
 
+  const duplicatesByPhoneTail = useMemo(() => {
+    const map: Record<string, Candidate[]> = {};
+    candidates.forEach((c) => {
+      const tail = normalizePhoneTail(c.phone);
+      if (!tail) return;
+      if (!map[tail]) map[tail] = [];
+      map[tail].push(c);
+    });
+    Object.values(map).forEach((arr) =>
+      arr.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    );
+    return map;
+  }, [candidates]);
+
+  const getOtherDuplicates = (cand: Candidate): Candidate[] => {
+    const tail = normalizePhoneTail(cand.phone);
+    if (!tail) return [];
+    return (duplicatesByPhoneTail[tail] || []).filter((item) => item.id !== cand.id);
+  };
+
+  const manualPhoneDuplicates = useMemo(() => {
+    const tail = normalizePhoneTail(manualPhone);
+    if (!tail) return [] as Candidate[];
+    return duplicatesByPhoneTail[tail] || [];
+  }, [manualPhone, duplicatesByPhoneTail]);
+
   const selectedCandidate = useMemo(
     () => candidates.find((c) => c.id === selectedId) || null,
     [candidates, selectedId]
+  );
+
+  const selectedCandidateDuplicates = useMemo(
+    () => (selectedCandidate ? getOtherDuplicates(selectedCandidate) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedCandidate, duplicatesByPhoneTail]
   );
 
   const selectedCandidatePayout = useMemo(
@@ -554,12 +784,15 @@ export function CandidatesTab({
     if (selectedCandidate) {
       setDraftStatus(selectedCandidate.status);
       setDraftNotes(selectedCandidate.recruiterNotes);
+      setDraftReputationTags(selectedCandidate.reputationTags || []);
       setDraftExpiryDate(selectedCandidate.documentExpiryDate);
       setDraftExpiryType(selectedCandidate.documentExpiryType || 'work_visa');
       setDraftNextCallDate(selectedCandidate.nextCallDate || '');
       setDraftContactLogs(selectedCandidate.contactLogs || []);
       setNewLogText('');
       setConfirmDelete(false);
+      setAgencyCardCopied(false);
+      setShowAgencyCardPreview(false);
 
       const linkedPayout = payoutsByCandidateId[selectedCandidate.id] || null;
       const defaultFactory =
@@ -755,6 +988,7 @@ export function CandidatesTab({
         ...selectedCandidate,
         status: draftStatus,
         recruiterNotes: draftNotes,
+        reputationTags: draftReputationTags,
         documentExpiryDate: draftExpiryDate,
         documentExpiryType: draftExpiryType,
         nextCallDate: draftNextCallDate,
@@ -762,6 +996,54 @@ export function CandidatesTab({
       });
       onShowToast(ct.savedToast);
     }
+  };
+
+  const handleToggleReputationTag = (tag: CandidateReputationTag) => {
+    if (!selectedCandidate) return;
+    const nextTags = draftReputationTags.includes(tag)
+      ? draftReputationTags.filter((t) => t !== tag)
+      : [...draftReputationTags, tag];
+    setDraftReputationTags(nextTags);
+    onUpdateCandidate({
+      ...selectedCandidate,
+      status: draftStatus,
+      recruiterNotes: draftNotes,
+      reputationTags: nextTags,
+      documentExpiryDate: draftExpiryDate,
+      documentExpiryType: draftExpiryType,
+      nextCallDate: draftNextCallDate,
+      contactLogs: draftContactLogs,
+    });
+  };
+
+  const handleCopyAgencyCard = async () => {
+    if (!selectedCandidate) return;
+    const text = buildAgencyCandidateSummary(
+      selectedCandidate,
+      categories,
+      agencyCardLang,
+      agencyCardIncludePhone
+    );
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+    setAgencyCardCopied(true);
+    const langTag = agencyCardLang.toUpperCase();
+    onShowToast(
+      lang === 'pl'
+        ? `Karta kandydata (${langTag}) skopiowana`
+        : lang === 'ua'
+          ? `Анкету для агентства (${langTag}) скопійовано`
+          : `Анкета для агентства (${langTag}) скопирована`
+    );
+    window.setTimeout(() => setAgencyCardCopied(false), 2200);
   };
 
   const persistCandidatePayoutIfFilled = async (candidate: Candidate) => {
@@ -822,6 +1104,7 @@ export function CandidatesTab({
       ...selectedCandidate,
       status: draftStatus,
       recruiterNotes: draftNotes,
+      reputationTags: draftReputationTags,
       documentExpiryDate: draftExpiryDate,
       documentExpiryType: draftExpiryType,
       nextCallDate: draftNextCallDate,
@@ -1252,6 +1535,24 @@ export function CandidatesTab({
                         </div>
 
                         <div className="mt-2 flex flex-wrap gap-1">
+                          {getOtherDuplicates(c).length > 0 && (
+                            <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/70 bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-950">
+                              <AlertTriangle className="h-3 w-3 shrink-0" />
+                              {lang === 'pl'
+                                ? `Duplikat ×${getOtherDuplicates(c).length + 1}`
+                                : lang === 'ua'
+                                  ? `Повтор ×${getOtherDuplicates(c).length + 1}`
+                                  : `Повтор ×${getOtherDuplicates(c).length + 1}`}
+                            </span>
+                          )}
+                          {(c.reputationTags || []).map((tag) => (
+                            <span
+                              key={tag}
+                              className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${REPUTATION_TAG_STYLES[tag].badge}`}
+                            >
+                              {getReputationLabel(tag, lang)}
+                            </span>
+                          ))}
                           {applicantLabel && (
                             <span className="inline-flex items-center rounded-md border border-purple-200 bg-[#F3E8FF] px-1.5 py-0.5 text-[10px] font-bold text-[#6B21A8]">
                               {applicantLabel}
@@ -1393,6 +1694,24 @@ export function CandidatesTab({
                       >
                         {dict.candidateStatuses[c.status]}
                       </span>
+                      {getOtherDuplicates(c).length > 0 && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/80 bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-950">
+                          <AlertTriangle className="h-3 w-3 shrink-0" />
+                          {lang === 'pl'
+                            ? `Ponowne zgłoszenie (×${getOtherDuplicates(c).length + 1})`
+                            : lang === 'ua'
+                              ? `Повторна заявка (×${getOtherDuplicates(c).length + 1})`
+                              : `Повторная заявка (×${getOtherDuplicates(c).length + 1})`}
+                        </span>
+                      )}
+                      {(c.reputationTags || []).map((tag) => (
+                        <span
+                          key={tag}
+                          className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-extrabold ${REPUTATION_TAG_STYLES[tag].badge}`}
+                        >
+                          {getReputationLabel(tag, lang)}
+                        </span>
+                      ))}
                       {locationLabel && (
                         <span
                           className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
@@ -1620,6 +1939,66 @@ export function CandidatesTab({
 
               {/* Drawer Body */}
               <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+                {/* Duplicate Phone Warning Banner */}
+                {selectedCandidateDuplicates.length > 0 && (
+                  <div className="space-y-2 rounded-2xl border-2 border-amber-500/80 bg-amber-50/95 p-3.5 shadow-xs">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-amber-950">
+                      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+                      <span>
+                        {lang === 'pl'
+                          ? `Uwaga: ten numer jest już w bazie (${selectedCandidateDuplicates.length} inne zgłoszenia)`
+                          : lang === 'ua'
+                            ? `Повторна заявка: цей номер вже є в базі (ще ${selectedCandidateDuplicates.length})`
+                            : `Повторная заявка: этот номер уже есть в базе (ещё ${selectedCandidateDuplicates.length})`}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5">
+                      {selectedCandidateDuplicates.map((dup) => (
+                        <div
+                          key={dup.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/90 bg-[#FAF0D7]/90 px-3 py-2 text-xs"
+                        >
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-extrabold text-[#2E1065]">{dup.fullName}</span>
+                              <span className="font-mono text-[11px] text-[#6B4C8A] tabular-nums">
+                                {formatShortDate(dup.createdAt, lang)}
+                              </span>
+                              <span
+                                className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${STATUS_STYLES[dup.status]}`}
+                              >
+                                {dict.candidateStatuses[dup.status]}
+                              </span>
+                              {(dup.reputationTags || []).map((tag) => (
+                                <span
+                                  key={tag}
+                                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${REPUTATION_TAG_STYLES[tag].badge}`}
+                                >
+                                  {getReputationLabel(tag, lang)}
+                                </span>
+                              ))}
+                            </div>
+                            {(dup.vacancyTitleSnapshot || dup.recruiterNotes) && (
+                              <p className="line-clamp-1 text-[11px] text-[#5B3E82]">
+                                {dup.vacancyTitleSnapshot}
+                                {dup.vacancyTitleSnapshot && dup.recruiterNotes ? ' · ' : ''}
+                                {dup.recruiterNotes}
+                              </p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedId(dup.id)}
+                            className="shrink-0 rounded-lg border border-purple-300 bg-[#F3E8FF] px-2.5 py-1 text-[11px] font-extrabold text-[#6B21A8] hover:bg-[#E9D5FF]"
+                          >
+                            {lang === 'pl' ? 'Otwórz' : lang === 'ua' ? 'Відкрити' : 'Открыть'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* 1-Click Smart Vacancy Picker CTA */}
                 <button
                   type="button"
@@ -1690,6 +2069,119 @@ export function CandidatesTab({
                       Viber
                     </a>
                   </div>
+                </div>
+
+                {/* 1-Click Agency Candidate Card (RU / UA / PL — without private notes) */}
+                <div className="space-y-2.5 rounded-2xl border border-purple-300/90 bg-[#F3E8FF]/65 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#2E1065]">
+                      <ClipboardCheck className="h-4 w-4 text-[#7E22CE]" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Karta dla agencji w 1 klik'
+                          : lang === 'ua'
+                            ? 'Анкета для агентства в 1 клік'
+                            : 'Анкета для агентства в 1 клик'}
+                      </span>
+                    </div>
+                    <span className="rounded-md border border-purple-300 bg-[#FAF0D7] px-2 py-0.5 text-[10px] font-bold text-[#6B21A8]">
+                      {lang === 'pl'
+                        ? 'Bez prywatnych notatek'
+                        : lang === 'ua'
+                          ? 'Без особистих нотаток'
+                          : 'Без личных заметок'}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-0.5">
+                      {(
+                        [
+                          { code: 'ru', label: '🇷🇺 RU' },
+                          { code: 'ua', label: '🇺🇦 UA' },
+                          { code: 'pl', label: '🇵🇱 PL' },
+                        ] as { code: Language; label: string }[]
+                      ).map((opt) => (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => setAgencyCardLang(opt.code)}
+                          className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition-colors ${
+                            agencyCardLang === opt.code
+                              ? 'bg-[#7E22CE] text-white shadow-xs'
+                              : 'text-[#5B3E82] hover:text-[#2E1065]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setAgencyCardIncludePhone((v) => !v)}
+                        className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition-colors ${
+                          agencyCardIncludePhone
+                            ? 'border-emerald-500/70 bg-emerald-50 text-emerald-900'
+                            : 'border-amber-900/20 bg-[#FAF0D7] text-[#6B4C8A]'
+                        }`}
+                      >
+                        📞 {agencyCardIncludePhone
+                          ? lang === 'pl'
+                            ? 'Z telefonem'
+                            : lang === 'ua'
+                              ? 'З телефоном'
+                              : 'С телефоном'
+                          : lang === 'pl'
+                            ? 'Bez telefonu'
+                            : lang === 'ua'
+                              ? 'Без телефону'
+                              : 'Без телефона'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setShowAgencyCardPreview((v) => !v)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-1 text-[11px] font-bold text-[#5B3E82] hover:bg-[#FFF8E6]"
+                      >
+                        <Eye className="h-3 w-3" />
+                        <span>
+                          {lang === 'pl' ? 'Podgląd' : lang === 'ua' ? 'Текст' : 'Текст'}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleCopyAgencyCard}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-xl bg-[#2E1065] px-3 py-1 text-xs font-extrabold text-white shadow-xs hover:bg-[#4C1D95]"
+                      >
+                        {agencyCardCopied ? (
+                          <Check className="h-3.5 w-3.5 text-emerald-300" />
+                        ) : (
+                          <Copy className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {lang === 'pl'
+                            ? `Kopiuj (${agencyCardLang.toUpperCase()})`
+                            : lang === 'ua'
+                              ? `Копіювати (${agencyCardLang.toUpperCase()})`
+                              : `Копировать (${agencyCardLang.toUpperCase()})`}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {showAgencyCardPreview && (
+                    <pre className="max-h-44 overflow-y-auto whitespace-pre-wrap rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-3 font-mono text-[11px] leading-relaxed text-[#2E1065]">
+                      {buildAgencyCandidateSummary(
+                        selectedCandidate,
+                        categories,
+                        agencyCardLang,
+                        agencyCardIncludePhone
+                      )}
+                    </pre>
+                  )}
                 </div>
 
                 {/* Quick Personalized Message Templates */}
@@ -1764,6 +2256,46 @@ export function CandidatesTab({
                         {dict.candidateStatuses[st]}
                       </button>
                     ))}
+                  </div>
+                </div>
+
+                {/* Private Admin-Only Reputation / Reliability Tags */}
+                <div className="space-y-2 rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/90 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#2E1065]">
+                      <ShieldAlert className="h-4 w-4 text-[#7E22CE]" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Reputacja kandydata (tylko w CRM)'
+                          : lang === 'ua'
+                            ? 'Репутація кандидата (тільки в CRM)'
+                            : 'Репутация кандидата (только в CRM)'}
+                      </span>
+                    </div>
+                    <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/70 bg-amber-100/90 px-2 py-0.5 text-[10px] font-bold text-amber-950">
+                      <Lock className="h-2.5 w-2.5" />
+                      CRM
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {REPUTATION_TAGS.map((tag) => {
+                      const active = draftReputationTags.includes(tag);
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => handleToggleReputationTag(tag)}
+                          className={`rounded-xl border px-2.5 py-1 text-xs font-extrabold transition-all ${
+                            active
+                              ? `${REPUTATION_TAG_STYLES[tag].active} shadow-xs`
+                              : 'border-amber-900/20 bg-[#FFF8E6] text-[#5B3E82] hover:border-[#9333EA]'
+                          }`}
+                        >
+                          {active ? '✓ ' : ''}
+                          {getReputationLabel(tag, lang)}
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -2657,6 +3189,44 @@ export function CandidatesTab({
                       />
                     </div>
                   </div>
+
+                  {manualPhoneDuplicates.length > 0 && (
+                    <div className="space-y-1.5 rounded-xl border border-amber-500/80 bg-amber-50 p-3 text-xs">
+                      <div className="flex items-center gap-1.5 font-extrabold text-amber-950">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Ten numer telefonu już istnieje w bazie!'
+                            : lang === 'ua'
+                              ? 'Цей номер телефону вже є в базі!'
+                              : 'Этот номер телефона уже есть в базе!'}
+                        </span>
+                      </div>
+                      {manualPhoneDuplicates.slice(0, 3).map((dup) => (
+                        <div
+                          key={dup.id}
+                          className="flex items-center justify-between gap-2 rounded-lg border border-amber-300 bg-[#FAF0D7] px-2.5 py-1.5"
+                        >
+                          <div className="min-w-0 truncate font-semibold text-[#2E1065]">
+                            {dup.fullName} · {dict.candidateStatuses[dup.status]} ·{' '}
+                            <span className="font-mono text-[11px] text-[#6B4C8A]">
+                              {formatShortDate(dup.createdAt, lang)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCreateOpen(false);
+                              setSelectedId(dup.id);
+                            }}
+                            className="shrink-0 rounded-lg bg-[#7E22CE] px-2 py-0.5 text-[11px] font-bold text-white hover:bg-[#6B21A8]"
+                          >
+                            {lang === 'pl' ? 'Otwórz' : lang === 'ua' ? 'Відкрити' : 'Открыть'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>

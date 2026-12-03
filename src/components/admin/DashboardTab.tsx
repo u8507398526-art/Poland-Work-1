@@ -1,24 +1,34 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  BellRing,
   Briefcase,
   Building2,
   CalendarClock,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  MessageCircle,
+  Phone,
   PhoneCall,
   Plus,
+  Sun,
+  Truck,
   UserPlus,
   Users,
   Wallet,
 } from 'lucide-react';
 import { pickLocalized, translations } from '../../i18n/translations';
+import { buildWhatsAppLink, sanitizePhoneE164 } from '../../services/telegramService';
 import {
   Candidate,
   CandidatePayout,
   CandidateStatus,
   Category,
   Language,
+  PartnerAgency,
   PayoutCurrency,
   Vacancy,
 } from '../../types';
@@ -35,11 +45,13 @@ interface DashboardTabProps {
   candidates: Candidate[];
   categories: Category[];
   payouts: CandidatePayout[];
+  agencies: PartnerAgency[];
   onOpenCandidate: (candidateId: string) => void;
   onGoToCandidates: () => void;
   onGoToVacancies: () => void;
   onGoToPayouts: () => void;
   onCreateVacancy: () => void;
+  onShowToast: (msg: string) => void;
 }
 
 const STATUS_ORDER: CandidateStatus[] = ['new', 'in_progress', 'reserve', 'employed', 'rejected'];
@@ -66,14 +78,18 @@ export function DashboardTab({
   candidates,
   categories,
   payouts,
+  agencies,
   onOpenCandidate,
   onGoToCandidates,
   onGoToVacancies,
   onGoToPayouts,
   onCreateVacancy,
+  onShowToast,
 }: DashboardTabProps) {
   const dict = translations[lang];
   const d = dict.admin.dashboard;
+  const [todayFilter, setTodayFilter] = useState<'all' | 'calls' | 'payouts' | 'arrivals' | 'new'>('all');
+  const [copiedTaskId, setCopiedTaskId] = useState<string | null>(null);
 
   const activeVacanciesCount = vacancies.filter((v) => v.status === 'active').length;
   const totalCandidatesCount = candidates.length;
@@ -136,6 +152,107 @@ export function DashboardTab({
     return d.daysLeft.replace('{n}', String(days));
   };
 
+  // Morning "Today's Tasks" 4 live queues
+  const todayCalls = candidates
+    .filter((c) => Boolean(c.nextCallDate) && c.status !== 'rejected')
+    .map((c) => ({ candidate: c, days: getExpiryInfo(c.nextCallDate).daysRemaining }))
+    .filter((item) => item.days !== null && item.days <= 0)
+    .sort((a, b) => (a.days ?? 0) - (b.days ?? 0));
+
+  const todayDuePayouts = urgentPayouts.filter((item) => (item.daysLeft ?? 1) <= 0);
+
+  const todayArrivals = payouts
+    .filter((p) => p.workStage !== 'left_early' && p.workStage !== 'completed')
+    .map((p) => {
+      const arrDays = p.arrivalDate ? getExpiryInfo(p.arrivalDate).daysRemaining : null;
+      const empDays = p.employmentDate ? getExpiryInfo(p.employmentDate).daysRemaining : null;
+      const checkShift = p.workStage === 'departed' && arrDays !== null && arrDays <= 0;
+      const upcomingArr = arrDays !== null && arrDays >= 0 && arrDays <= 1;
+      const upcomingEmp = empDays !== null && empDays >= 0 && empDays <= 1;
+      const relevantDays =
+        empDays !== null && (upcomingEmp || checkShift)
+          ? empDays
+          : arrDays !== null
+            ? arrDays
+            : null;
+      return {
+        payout: p,
+        checkShift,
+        upcomingArr,
+        upcomingEmp,
+        relevantDays,
+      };
+    })
+    .filter((item) => item.checkShift || item.upcomingArr || item.upcomingEmp)
+    .sort((a, b) => (a.relevantDays ?? 99) - (b.relevantDays ?? 99));
+
+  const nowMs = Date.now();
+  const unansweredNewCandidates = candidates
+    .filter((c) => c.status === 'new')
+    .map((c) => {
+      const createdMs = new Date(c.createdAt).getTime();
+      const hoursAgo = Number.isFinite(createdMs)
+        ? Math.max(0, Math.floor((nowMs - createdMs) / (1000 * 60 * 60)))
+        : 0;
+      return { candidate: c, hoursAgo };
+    })
+    .sort((a, b) => b.hoursAgo - a.hoursAgo);
+
+  const totalTodayTasks =
+    todayCalls.length +
+    todayDuePayouts.length +
+    todayArrivals.length +
+    unansweredNewCandidates.length;
+
+  const findAgencyByName = (name: string): PartnerAgency | undefined => {
+    const clean = name.trim().toLowerCase();
+    if (!clean) return undefined;
+    return agencies.find((a) => a.name.trim().toLowerCase() === clean);
+  };
+
+  const buildPayoutReminderText = (p: CandidatePayout): string => {
+    const startRef = p.employmentDate || p.arrivalDate;
+    const datePart = startRef ? formatShortDate(startRef, lang) : '';
+    const amountPart = p.amount > 0 ? `${p.amount} ${p.currency}` : '';
+    const factoryPart = p.factoryName ? ` (${p.factoryName})` : '';
+    const termPart = p.paymentTermDays > 0 ? `${p.paymentTermDays}` : '';
+
+    if (lang === 'pl') {
+      return `Dzień dobry! Przypominam uprzejmie o rozliczeniu prowizji za kandydata ${p.candidateName}${factoryPart}${datePart ? `, start: ${datePart}` : ''}${termPart ? ` (termin ${termPart} dni)` : ''}${amountPart ? ` — kwota ${amountPart}` : ''}. Czy płatność jest już w realizacji? Dziękuję!`;
+    }
+    if (lang === 'ua') {
+      return `Доброго дня! Підкажіть, будь ласка, щодо оплати комісії за кандидата ${p.candidateName}${factoryPart}${datePart ? ` (вихід: ${datePart})` : ''}${termPart ? `, термін ${termPart} дн.` : ''}${amountPart ? ` — сума ${amountPart}` : ''}. Чи вже заплановано переказ? Дякую!`;
+    }
+    return `Здравствуйте! Подскажите, пожалуйста, по оплате комиссии за кандидата ${p.candidateName}${factoryPart}${datePart ? ` (выход: ${datePart})` : ''}${termPart ? `, срок ${termPart} дн.` : ''}${amountPart ? ` — сумма ${amountPart}` : ''}. Когда ориентировочно ожидать перевод? Спасибо!`;
+  };
+
+  const buildShiftCheckText = (p: CandidatePayout): string => {
+    const factoryPart = p.factoryName ? ` (${p.factoryName})` : '';
+    if (lang === 'pl') {
+      return `Dzień dobry! Czy kandydat ${p.candidateName}${factoryPart} dotarł na miejsce i rozpoczął już zmianę? Dziękuję za informację!`;
+    }
+    if (lang === 'ua') {
+      return `Доброго дня! Підкажіть, будь ласка, кандидат ${p.candidateName}${factoryPart} вже доїхав та вийшов на зміну? Дякую!`;
+    }
+    return `Здравствуйте! Подскажите, пожалуйста, кандидат ${p.candidateName}${factoryPart} уже доехал и вышел на смену? Спасибо!`;
+  };
+
+  const copyTaskMessage = async (taskKey: string, text: string, toastMsg: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+    setCopiedTaskId(taskKey);
+    onShowToast(toastMsg);
+    window.setTimeout(() => setCopiedTaskId((prev) => (prev === taskKey ? null : prev)), 2200);
+  };
+
   return (
     <div className="space-y-6">
       {/* Quick Vacancy Management Bar */}
@@ -171,6 +288,429 @@ export function DashboardTab({
           </button>
         </div>
       </div>
+
+      {/* Morning "Today's Tasks" Action Block */}
+      <section className="glass-panel rounded-2xl border-2 border-[#9333EA]/30 p-5">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-[#9333EA] to-[#7E22CE] text-white shadow-sm">
+              <Sun className="h-5 w-5" />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-sans text-base font-extrabold text-[#2E1065]">
+                  {lang === 'pl'
+                    ? 'Zadania na dziś'
+                    : lang === 'ua'
+                      ? 'Справи на сьогодні'
+                      : 'Дела на сегодня'}
+                </h2>
+                <span
+                  className={`rounded-md px-2 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
+                    totalTodayTasks > 0
+                      ? 'bg-[#9333EA] text-white'
+                      : 'bg-emerald-100 text-emerald-900'
+                  }`}
+                >
+                  {totalTodayTasks}
+                </span>
+              </div>
+              <p className="text-xs font-medium text-[#6B4C8A]">
+                {lang === 'pl'
+                  ? 'Telefony, terminy wypłat z agencji, przyjazdy i nowe zgłoszenia'
+                  : lang === 'ua'
+                    ? 'Дзвінки, терміни оплат від агентств, заїзди та нові анкети без відповіді'
+                    : 'Звонки, сроки оплат от агентств, заезды и новые анкеты без ответа'}
+              </p>
+            </div>
+          </div>
+
+          {totalTodayTasks > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  {
+                    id: 'all',
+                    label: lang === 'pl' ? 'Wszystkie' : lang === 'ua' ? 'Усі' : 'Все',
+                    count: totalTodayTasks,
+                  },
+                  {
+                    id: 'calls',
+                    label: lang === 'pl' ? 'Telefony' : lang === 'ua' ? 'Дзвінки' : 'Звонки',
+                    count: todayCalls.length,
+                  },
+                  {
+                    id: 'payouts',
+                    label: lang === 'pl' ? 'Wypłaty' : lang === 'ua' ? 'Оплати' : 'Оплаты',
+                    count: todayDuePayouts.length,
+                  },
+                  {
+                    id: 'arrivals',
+                    label: lang === 'pl' ? 'Przyjazdy' : lang === 'ua' ? 'Заїзди' : 'Заезды',
+                    count: todayArrivals.length,
+                  },
+                  {
+                    id: 'new',
+                    label: lang === 'pl' ? 'Nowe' : lang === 'ua' ? 'Нові' : 'Новые',
+                    count: unansweredNewCandidates.length,
+                  },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setTodayFilter(tab.id)}
+                  className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-bold transition-colors whitespace-nowrap ${
+                    todayFilter === tab.id
+                      ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                      : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+                  }`}
+                >
+                  <span>{tab.label}</span>
+                  <span
+                    className={`rounded-md px-1 font-mono text-[10px] tabular-nums ${
+                      todayFilter === tab.id ? 'bg-white/20 text-white' : 'bg-purple-100 text-[#6B21A8]'
+                    }`}
+                  >
+                    {tab.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {totalTodayTasks === 0 ? (
+          <div className="mt-4 flex items-center gap-2.5 rounded-xl border border-emerald-300 bg-emerald-50/90 px-4 py-3 text-xs font-bold text-emerald-900">
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+            <span>
+              {lang === 'pl'
+                ? 'Brak pilnych zadań na dziś — wszystko pod kontrolą!'
+                : lang === 'ua'
+                  ? 'Термінових справ на сьогодні немає — усе під контролем!'
+                  : 'Срочных дел на сегодня нет — всё под контролем!'}
+            </span>
+          </div>
+        ) : (
+          <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {/* Queue 1: Scheduled Calls Today / Overdue */}
+            {(todayFilter === 'all' || todayFilter === 'calls') && todayCalls.length > 0 && (
+              <div className="space-y-2 rounded-2xl border border-purple-200/90 bg-[#FAF0D7]/90 p-3.5">
+                <div className="flex items-center justify-between text-xs font-extrabold text-[#2E1065]">
+                  <span className="inline-flex items-center gap-1.5">
+                    <PhoneCall className="h-4 w-4 text-[#9333EA]" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Telefony na dziś / zaległe'
+                        : lang === 'ua'
+                          ? 'Дзвінки на сьогодні / прострочені'
+                          : 'Звонки на сегодня / просроченные'}
+                    </span>
+                  </span>
+                  <span className="font-mono text-[#7E22CE] tabular-nums">{todayCalls.length}</span>
+                </div>
+                <div className="space-y-1.5">
+                  {todayCalls.slice(0, 5).map(({ candidate: c, days }) => (
+                    <div
+                      key={c.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-900/15 bg-[#FFF8E6] px-3 py-2 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onOpenCandidate(c.id)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div className="truncate font-extrabold text-[#2E1065] hover:text-[#7E22CE]">
+                          {c.fullName}
+                        </div>
+                        <div className="font-mono text-[11px] text-[#6B4C8A] tabular-nums">
+                          {c.phone} · {formatShortDate(c.nextCallDate, lang)}
+                        </div>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                            (days ?? 0) < 0
+                              ? 'bg-rose-100 text-rose-800'
+                              : 'bg-purple-100 text-[#6B21A8]'
+                          }`}
+                        >
+                          {formatDaysBadge(days ?? 0)}
+                        </span>
+                        <a
+                          href={`tel:${sanitizePhoneE164(c.phone)}`}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[#4C1D95] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                        >
+                          <Phone className="h-3 w-3" />
+                          <span>{lang === 'pl' ? 'Zadzwoń' : lang === 'ua' ? 'Дзвінок' : 'Звонок'}</span>
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Queue 2: Agency Payouts Due Today / Overdue + 1-Click Reminder */}
+            {(todayFilter === 'all' || todayFilter === 'payouts') && todayDuePayouts.length > 0 && (
+              <div className="space-y-2 rounded-2xl border border-rose-300/80 bg-rose-50/75 p-3.5">
+                <div className="flex items-center justify-between text-xs font-extrabold text-rose-950">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Wallet className="h-4 w-4 text-rose-700" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Termin wypłaty od agencji (14/30 dni)'
+                        : lang === 'ua'
+                          ? 'Пора отримати оплату від агентства'
+                          : 'Пора получить оплату от агентства'}
+                    </span>
+                  </span>
+                  <span className="font-mono text-rose-700 tabular-nums">
+                    {todayDuePayouts.length}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {todayDuePayouts.slice(0, 5).map(({ payout: p, daysLeft }) => {
+                    const matchedAgency = findAgencyByName(p.agencyName);
+                    const reminderText = buildPayoutReminderText(p);
+                    const agencyWaBase = matchedAgency?.phone
+                      ? buildWhatsAppLink(matchedAgency.phone)
+                      : '';
+                    const agencyWaHref = agencyWaBase
+                      ? `${agencyWaBase}?text=${encodeURIComponent(reminderText)}`
+                      : '';
+                    const taskKey = `pay-${p.id}`;
+
+                    return (
+                      <div
+                        key={p.id}
+                        className="flex flex-col gap-2 rounded-xl border border-rose-200 bg-[#FAF0D7]/95 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            p.candidateId ? onOpenCandidate(p.candidateId) : onGoToPayouts()
+                          }
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-extrabold text-[#2E1065]">
+                              {p.agencyName || '—'}
+                            </span>
+                            <span className="font-mono font-extrabold text-rose-800 tabular-nums">
+                              {p.amount} {p.currency}
+                            </span>
+                            <span className="rounded-md bg-rose-100 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-rose-800">
+                              {formatDaysBadge(daysLeft ?? 0)}
+                            </span>
+                          </div>
+                          <div className="truncate text-[11px] font-semibold text-[#5B3E82]">
+                            {p.candidateName}
+                            {p.factoryName ? ` · ${p.factoryName}` : ''}
+                          </div>
+                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void copyTaskMessage(
+                                taskKey,
+                                reminderText,
+                                lang === 'pl'
+                                  ? 'Przypomnienie dla agencji skopiowane'
+                                  : lang === 'ua'
+                                    ? 'Нагадування агентству скопійовано'
+                                    : 'Напоминание агентству скопировано'
+                              )
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#2E1065] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-[#4C1D95] whitespace-nowrap"
+                          >
+                            {copiedTaskId === taskKey ? (
+                              <Check className="h-3 w-3 text-emerald-300" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                            <span>
+                              {lang === 'pl'
+                                ? 'Przypomnij'
+                                : lang === 'ua'
+                                  ? 'Нагадати агентству'
+                                  : 'Напомнить агентству'}
+                            </span>
+                          </button>
+                          {agencyWaHref && (
+                            <a
+                              href={agencyWaHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#166534] px-2 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                              title={matchedAgency?.coordinatorName || matchedAgency?.name}
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              <span>WA</span>
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Queue 3: Arrivals & Shift Start Check-ins */}
+            {(todayFilter === 'all' || todayFilter === 'arrivals') && todayArrivals.length > 0 && (
+              <div className="space-y-2 rounded-2xl border border-amber-400/75 bg-amber-50/80 p-3.5">
+                <div className="flex items-center justify-between text-xs font-extrabold text-amber-950">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Truck className="h-4 w-4 text-amber-700" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Przyjazdy i kontrola wyjścia na zmianę'
+                        : lang === 'ua'
+                          ? 'Заїзди та контроль виходу на зміну'
+                          : 'Заезды и контроль выхода на смену'}
+                    </span>
+                  </span>
+                  <span className="font-mono text-amber-900 tabular-nums">
+                    {todayArrivals.length}
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {todayArrivals.slice(0, 5).map(({ payout: p, checkShift }) => {
+                    const checkText = buildShiftCheckText(p);
+                    const taskKey = `shift-${p.id}`;
+                    return (
+                      <div
+                        key={p.id}
+                        className="flex flex-col gap-2 rounded-xl border border-amber-300/80 bg-[#FAF0D7]/95 px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between"
+                      >
+                        <button
+                          type="button"
+                          onClick={() =>
+                            p.candidateId ? onOpenCandidate(p.candidateId) : onGoToPayouts()
+                          }
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-extrabold text-[#2E1065]">
+                              {p.candidateName}
+                            </span>
+                            <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-950">
+                              {checkShift
+                                ? lang === 'pl'
+                                  ? 'Sprawdź wyjście na zmianę'
+                                  : lang === 'ua'
+                                    ? 'Перевірити вихід на зміну'
+                                    : 'Проверить выход на смену'
+                                : lang === 'pl'
+                                  ? 'Przyjazd dziś/jutro'
+                                  : lang === 'ua'
+                                    ? 'Заїзд сьогодні/завтра'
+                                    : 'Заезд сегодня/завтра'}
+                            </span>
+                          </div>
+                          <div className="truncate text-[11px] font-semibold text-[#5B3E82]">
+                            {[
+                              p.agencyName,
+                              p.factoryName,
+                              p.arrivalDate ? formatShortDate(p.arrivalDate, lang) : '',
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void copyTaskMessage(
+                              taskKey,
+                              checkText,
+                              lang === 'pl'
+                                ? 'Pytanie do koordynatora skopiowane'
+                                : lang === 'ua'
+                                  ? 'Питання координатору скопійовано'
+                                  : 'Вопрос координатору скопирован'
+                            )
+                          }
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-purple-300 bg-[#F3E8FF] px-2.5 py-1 text-[11px] font-extrabold text-[#6B21A8] hover:bg-[#E9D5FF] whitespace-nowrap"
+                        >
+                          {copiedTaskId === taskKey ? (
+                            <Check className="h-3 w-3 text-emerald-700" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          <span>
+                            {lang === 'pl'
+                              ? 'Zapytaj koordynatora'
+                              : lang === 'ua'
+                                ? 'Уточнити у координатора'
+                                : 'Уточнить у координатора'}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Queue 4: Unanswered New Applications */}
+            {(todayFilter === 'all' || todayFilter === 'new') &&
+              unansweredNewCandidates.length > 0 && (
+                <div className="space-y-2 rounded-2xl border border-purple-300/80 bg-[#F3E8FF]/65 p-3.5">
+                  <div className="flex items-center justify-between text-xs font-extrabold text-[#2E1065]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <BellRing className="h-4 w-4 text-[#7E22CE]" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Nowe ankiety bez odpowiedzi'
+                          : lang === 'ua'
+                            ? 'Нові анкети без відповіді'
+                            : 'Новые анкеты без ответа'}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[#7E22CE] tabular-nums">
+                      {unansweredNewCandidates.length}
+                    </span>
+                  </div>
+                  <div className="space-y-1.5">
+                    {unansweredNewCandidates.slice(0, 5).map(({ candidate: c, hoursAgo }) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => onOpenCandidate(c.id)}
+                        className="flex w-full items-center justify-between gap-2 rounded-xl border border-purple-200 bg-[#FAF0D7]/95 px-3 py-2 text-left text-xs transition-colors hover:border-[#9333EA]"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-extrabold text-[#2E1065]">{c.fullName}</div>
+                          <div className="truncate text-[11px] font-semibold text-[#6B4C8A]">
+                            {c.vacancyTitleSnapshot || dict.admin.candidatesTab.generalBase}
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 rounded-md px-2 py-0.5 font-mono text-[10px] font-extrabold tabular-nums ${
+                            hoursAgo >= 2
+                              ? 'border border-amber-400 bg-amber-100 text-amber-950'
+                              : 'border border-purple-200 bg-[#F3E8FF] text-[#6B21A8]'
+                          }`}
+                        >
+                          {hoursAgo >= 24
+                            ? `${Math.floor(hoursAgo / 24)}${lang === 'pl' ? 'd' : 'д'}`
+                            : hoursAgo >= 1
+                              ? `${hoursAgo}${lang === 'pl' ? 'h' : 'ч'}`
+                              : lang === 'pl'
+                                ? 'nowe'
+                                : 'только что'}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+          </div>
+        )}
+      </section>
 
       {/* KPI Stat Strip */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

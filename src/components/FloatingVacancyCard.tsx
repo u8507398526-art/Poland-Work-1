@@ -1,6 +1,15 @@
 import React, { useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowUpRight, Calculator, Calendar, Check, MapPin, MessageCircle, Share2 } from 'lucide-react';
+import {
+  ArrowUpRight,
+  Calculator,
+  Calendar,
+  Check,
+  Heart,
+  MapPin,
+  MessageCircle,
+  Share2,
+} from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
 import { getCityCountryCode, getCountryByCode } from '../services/storageService';
 import { Category, City, Language, Vacancy, VacancyTag } from '../types';
@@ -14,6 +23,8 @@ interface FloatingVacancyCardProps {
   category?: Category;
   lang: Language;
   index: number;
+  isFavorite?: boolean;
+  onToggleFavorite?: (vacancy: Vacancy) => void;
   onOpenDetail: (vacancy: Vacancy) => void;
   onApply: (vacancy: Vacancy) => void;
   onCalculate: (vacancy: Vacancy) => void;
@@ -36,6 +47,8 @@ export function FloatingVacancyCard({
   category,
   lang,
   index,
+  isFavorite = false,
+  onToggleFavorite,
   onOpenDetail,
   onApply,
   onCalculate,
@@ -165,11 +178,55 @@ export function FloatingVacancyCard({
                 </>
               )}
             </div>
-            {vacancyNumber !== undefined && (
-              <span className="shrink-0 rounded-lg border border-purple-300/80 bg-[#F3E8FF]/95 px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#6B21A8] tabular-nums">
-                № {vacancyNumber}
-              </span>
-            )}
+            <div className="flex shrink-0 items-center gap-1.5">
+              {vacancyNumber !== undefined && (
+                <span className="rounded-lg border border-purple-300/80 bg-[#F3E8FF]/95 px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#6B21A8] tabular-nums">
+                  № {vacancyNumber}
+                </span>
+              )}
+              {onToggleFavorite && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleFavorite(vacancy);
+                  }}
+                  aria-label={
+                    isFavorite
+                      ? lang === 'pl'
+                        ? 'Usuń z ulubionych'
+                        : lang === 'ua'
+                          ? 'Прибрати з обраного'
+                          : 'Убрать из избранного'
+                      : lang === 'pl'
+                        ? 'Dodaj do ulubionych'
+                        : lang === 'ua'
+                          ? 'Додати в обране'
+                          : 'Добавить в избранное'
+                  }
+                  title={
+                    isFavorite
+                      ? lang === 'pl'
+                        ? 'W ulubionych'
+                        : lang === 'ua'
+                          ? 'В обраному'
+                          : 'В избранном'
+                      : lang === 'pl'
+                        ? 'Dodaj do ulubionych'
+                        : lang === 'ua'
+                          ? 'В обране'
+                          : 'В избранное'
+                  }
+                  className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-all ${
+                    isFavorite
+                      ? 'border-rose-300 bg-rose-50 text-rose-600 shadow-xs'
+                      : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#6B4C8A] hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600'
+                  }`}
+                >
+                  <Heart className={`h-4 w-4 ${isFavorite ? 'fill-rose-500 text-rose-600' : ''}`} />
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Vacancy Title — crisp Manrope for effortless scanning */}

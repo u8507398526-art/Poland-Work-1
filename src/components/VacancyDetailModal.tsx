@@ -6,6 +6,7 @@ import {
   Calculator,
   Calendar,
   Check,
+  Heart,
   MapPin,
   MessageCircle,
   Phone,
@@ -32,6 +33,8 @@ interface VacancyDetailModalProps {
   category?: Category;
   contacts: AgencyContacts;
   lang: Language;
+  isFavorite?: boolean;
+  onToggleFavorite?: (vacancy: Vacancy) => void;
   onClose: () => void;
   onApply: (vacancy: Vacancy) => void;
   onCalculate: (vacancy: Vacancy) => void;
@@ -54,6 +57,8 @@ export function VacancyDetailModal({
   category,
   contacts,
   lang,
+  isFavorite = false,
+  onToggleFavorite,
   onClose,
   onApply,
   onCalculate,
@@ -188,14 +193,42 @@ export function VacancyDetailModal({
                 })()}
               </div>
 
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={dict.vacancy.close}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065]"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {onToggleFavorite && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleFavorite(vacancy)}
+                    aria-label={
+                      isFavorite
+                        ? lang === 'pl'
+                          ? 'Usuń z ulubionych'
+                          : lang === 'ua'
+                            ? 'Прибрати з обраного'
+                            : 'Убрать из избранного'
+                        : lang === 'pl'
+                          ? 'Dodaj do ulubionych'
+                          : lang === 'ua'
+                            ? 'Додати в обране'
+                            : 'Добавить в избранное'
+                    }
+                    className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-all ${
+                      isFavorite
+                        ? 'border-rose-300 bg-rose-50 text-rose-600'
+                        : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73] hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600'
+                    }`}
+                  >
+                    <Heart className={`h-5 w-5 ${isFavorite ? 'fill-rose-500 text-rose-600' : ''}`} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label={dict.vacancy.close}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065]"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
             {/* Scrollable Body */}

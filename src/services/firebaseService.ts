@@ -25,6 +25,7 @@ import {
   Candidate,
   CandidateLocation,
   CandidatePayout,
+  CandidateReputationTag,
   Category,
   City,
   ContactLogEntry,
@@ -79,6 +80,13 @@ const ALLOWED_VAC_SHIFT: VacancyShiftType[] = ['day_only', 'day_and_night'];
 const ALLOWED_VAC_HOURS: VacancyWorkHours[] = ['8h', '10_12h', 'flexible'];
 const ALLOWED_VAC_TEMP: VacancyTemperatureType[] = ['warm', 'cool'];
 const ALLOWED_VAC_POLISH: VacancyPolishRequirement[] = ['none', 'basic', 'conversational'];
+const ALLOWED_REPUTATION_TAGS: CandidateReputationTag[] = [
+  'reliable',
+  'no_show',
+  'left_early',
+  'no_answer',
+  'vip',
+];
 
 export function sanitizeVacancyPayload(v: Vacancy): Vacancy {
   const id = sanitizeId(v.id, 'vac');
@@ -179,11 +187,28 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
     ? (c.preferredHours as PreferredHours)
     : 'any';
 
+  const cleanedInterestedIds = Array.from(
+    new Set(
+      (Array.isArray(c.interestedVacancyIds) ? c.interestedVacancyIds : [])
+        .map((x) => clamp(x, 128))
+        .filter(Boolean)
+    )
+  ).slice(0, 10);
+
+  const cleanedReputationTags = Array.from(
+    new Set(
+      (Array.isArray(c.reputationTags) ? c.reputationTags : []).filter((tag) =>
+        ALLOWED_REPUTATION_TAGS.includes(tag)
+      )
+    )
+  ).slice(0, 5);
+
   return {
     id,
     createdAt: clamp(c.createdAt || new Date().toISOString(), 64),
     vacancyId: c.vacancyId ? clamp(c.vacancyId, 128) : null,
     vacancyTitleSnapshot: clamp(c.vacancyTitleSnapshot, 240),
+    interestedVacancyIds: cleanedInterestedIds,
     fullName: clamp(c.fullName, 150),
     phone: clamp(c.phone, 40),
     messengers: {
@@ -217,6 +242,7 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
     rodoAccepted: true,
     status: c.status,
     recruiterNotes: clamp(c.recruiterNotes, 3000),
+    reputationTags: cleanedReputationTags,
     documentExpiryDate: clamp(c.documentExpiryDate, 20),
     documentExpiryType: c.documentExpiryType,
     nextCallDate: clamp(c.nextCallDate, 20),
@@ -364,6 +390,12 @@ export function subscribeCandidates(
             nextCallDate: raw.nextCallDate ?? '',
             contactLogs: Array.isArray(raw.contactLogs) ? raw.contactLogs : [],
             vacancyTitleSnapshot: raw.vacancyTitleSnapshot ?? '',
+            interestedVacancyIds: Array.isArray(raw.interestedVacancyIds)
+              ? raw.interestedVacancyIds
+              : [],
+            reputationTags: Array.isArray(raw.reputationTags)
+              ? raw.reputationTags.filter((tag) => ALLOWED_REPUTATION_TAGS.includes(tag))
+              : [],
           } as Candidate;
         })
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -824,6 +856,7 @@ export async function createCandidateInCloud(candidate: Candidate): Promise<void
     ...candidate,
     status: 'new',
     recruiterNotes: '',
+    reputationTags: [],
     documentExpiryDate: '',
     nextCallDate: '',
     contactLogs: [],
@@ -843,6 +876,7 @@ export async function updateCandidateInCloud(candidate: Candidate): Promise<void
     await updateDoc(doc(firestoreDb, 'candidates', clean.id), {
       status: clean.status,
       recruiterNotes: clean.recruiterNotes,
+      reputationTags: clean.reputationTags || [],
       documentExpiryDate: clean.documentExpiryDate,
       documentExpiryType: clean.documentExpiryType,
       nextCallDate: clean.nextCallDate,

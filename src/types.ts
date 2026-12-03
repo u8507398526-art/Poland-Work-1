@@ -164,11 +164,19 @@ export interface ContactLogEntry {
   text: string;
 }
 
+export type CandidateReputationTag =
+  | 'reliable'
+  | 'no_show'
+  | 'left_early'
+  | 'no_answer'
+  | 'vip';
+
 export interface Candidate {
   id: string;
   createdAt: string;
   vacancyId: string | null;
   vacancyTitleSnapshot: string;
+  interestedVacancyIds?: string[];
   fullName: string;
   phone: string;
   messengers: {
@@ -203,6 +211,7 @@ export interface Candidate {
   // CRM fields
   status: CandidateStatus;
   recruiterNotes: string;
+  reputationTags?: CandidateReputationTag[];
   documentExpiryDate: string; // YYYY-MM-DD or ''
   documentExpiryType: DocumentExpiryType;
   nextCallDate: string; // YYYY-MM-DD or ''

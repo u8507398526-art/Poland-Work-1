@@ -110,14 +110,14 @@ service cloud.firestore {
           'documentExpiryDate', 'documentExpiryType', 'nextCallDate', 'contactLogs'
         ]) &&
         data.keys().hasOnly([
-          'id', 'createdAt', 'vacancyId', 'vacancyTitleSnapshot', 'fullName', 'phone',
-          'messengers', 'telegramUsername', 'age', 'currentCity', 'categoryId',
-          'categoryIds', 'customSphere', 'applicantType', 'relocationReadiness',
+          'id', 'createdAt', 'vacancyId', 'vacancyTitleSnapshot', 'interestedVacancyIds',
+          'fullName', 'phone', 'messengers', 'telegramUsername', 'age', 'currentCity',
+          'categoryId', 'categoryIds', 'customSphere', 'applicantType', 'relocationReadiness',
           'preferredCountries', 'currentLocation', 'startUrgency', 'nightShiftsOk',
           'preferredHours', 'coldEnvironmentOk',
           'experience', 'documentStatus', 'polishLevel', 'sanepid',
           'hasDriverLicense', 'driverCategories', 'hasOwnCar', 'needsHousing',
-          'comment', 'rodoAccepted', 'status', 'recruiterNotes',
+          'comment', 'rodoAccepted', 'status', 'recruiterNotes', 'reputationTags',
           'documentExpiryDate', 'documentExpiryType', 'nextCallDate', 'contactLogs'
         ]) &&
         data.id == candidateId &&
@@ -125,6 +125,11 @@ service cloud.firestore {
         data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64 &&
         (data.vacancyId == null || (data.vacancyId is string && data.vacancyId.size() <= 128)) &&
         data.vacancyTitleSnapshot is string && data.vacancyTitleSnapshot.size() <= 240 &&
+        (!('interestedVacancyIds' in data) || (
+          data.interestedVacancyIds is list &&
+          data.interestedVacancyIds.size() <= 10 &&
+          (data.interestedVacancyIds.size() == 0 || data.interestedVacancyIds[0] is string)
+        )) &&
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 150 &&
         data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 40 &&
         isValidMessengers(data.messengers) &&
@@ -164,6 +169,11 @@ service cloud.firestore {
         data.rodoAccepted == true &&
         data.status in ['new', 'in_progress', 'reserve', 'employed', 'rejected'] &&
         data.recruiterNotes is string && data.recruiterNotes.size() <= 3000 &&
+        (!('reputationTags' in data) || (
+          data.reputationTags is list &&
+          data.reputationTags.size() <= 5 &&
+          (data.reputationTags.size() == 0 || data.reputationTags.hasOnly(['reliable', 'no_show', 'left_early', 'no_answer', 'vip']))
+        )) &&
         data.documentExpiryDate is string && data.documentExpiryDate.size() <= 20 &&
         data.documentExpiryType in ['work_visa', 'karta_pobytu', 'biometrics', 'pesel_ukr', 'work_permit', 'other'] &&
         data.nextCallDate is string && data.nextCallDate.size() <= 20 &&
@@ -175,6 +185,7 @@ service cloud.firestore {
       return isValidCandidateBase(data, candidateId) &&
         data.status == 'new' &&
         data.recruiterNotes == '' &&
+        (!('reputationTags' in data) || data.reputationTags.size() == 0) &&
         data.documentExpiryDate == '' &&
         data.nextCallDate == '' &&
         data.contactLogs.size() == 0;
@@ -322,7 +333,7 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         isAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'status', 'recruiterNotes', 'documentExpiryDate',
+          'status', 'recruiterNotes', 'reputationTags', 'documentExpiryDate',
           'documentExpiryType', 'nextCallDate', 'contactLogs'
         ]);
       allow delete: if isValidId(candidateId) && isAdmin();
