@@ -90,3 +90,43 @@ export function formatShortDate(iso: string, locale: 'ru' | 'ua' | 'pl'): string
     year: 'numeric',
   }).format(d);
 }
+
+export function formatDayMonth(iso: string, locale: 'ru' | 'ua' | 'pl'): string {
+  if (!iso) return '';
+  const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const map = { ru: 'ru-RU', ua: 'uk-UA', pl: 'pl-PL' };
+  return new Intl.DateTimeFormat(map[locale], {
+    day: 'numeric',
+    month: 'long',
+  }).format(d);
+}
+
+export function formatSpotsLeft(count: number, locale: 'ru' | 'ua' | 'pl'): string {
+  const n = Math.max(0, Math.round(count));
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+
+  if (locale === 'pl') {
+    if (n === 1) return 'zostało 1 miejsce';
+    if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) {
+      return `zostały ${n} miejsca`;
+    }
+    return `zostało ${n} miejsc`;
+  }
+
+  if (locale === 'ua') {
+    if (mod10 === 1 && mod100 !== 11) return `залишилось ${n} місце`;
+    if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) {
+      return `залишилось ${n} місця`;
+    }
+    return `залишилось ${n} місць`;
+  }
+
+  if (mod10 === 1 && mod100 !== 11) return `осталось ${n} место`;
+  if (mod10 >= 2 && mod10 <= 4 && !(mod100 >= 12 && mod100 <= 14)) {
+    return `осталось ${n} места`;
+  }
+  return `осталось ${n} мест`;
+}
+

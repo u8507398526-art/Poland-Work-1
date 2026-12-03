@@ -43,6 +43,12 @@ export type VacancyTag =
 
 export type VacancyStatus = 'active' | 'archived';
 
+export type VacancyLocationRequirement = 'in_poland_only' | 'accepts_abroad';
+export type VacancyShiftType = 'day_only' | 'day_and_night';
+export type VacancyWorkHours = '8h' | '10_12h' | 'flexible';
+export type VacancyTemperatureType = 'warm' | 'cool';
+export type VacancyPolishRequirement = 'none' | 'basic' | 'conversational';
+
 export interface Vacancy {
   id: string;
   title: LocalizedText;
@@ -54,16 +60,44 @@ export interface Vacancy {
   fullDescription: LocalizedText;
   status: VacancyStatus;
   createdAt: string;
+  nextArrivalDate?: string; // YYYY-MM-DD or ''
+  spotsLeft?: number | null; // remaining spots or null if unspecified
+  requiresSanepid?: boolean; // true if sanitary book (Sanepid) is required/preferred
+  locationRequirement?: VacancyLocationRequirement;
+  shiftType?: VacancyShiftType;
+  workHours?: VacancyWorkHours;
+  temperatureType?: VacancyTemperatureType;
+  polishRequirement?: VacancyPolishRequirement;
+  requiredDriverCategories?: DriverCategory[];
+  hasPit0Bonus?: boolean;
 }
 
 export interface VacancyPrivateNote {
   vacancyId: string;
   factoryName: string;
   note: string;
+  maxAgeLimit?: number | null; // strictly admin-only agency age limit (e.g. 45, 50, 55, 60)
   updatedAt: string;
 }
 
 export type PayoutCurrency = 'PLN' | 'EUR' | 'USD' | 'UAH';
+
+export type PayoutWorkStage = 'departed' | 'started' | 'completed' | 'left_early';
+
+export interface PartnerAgency {
+  id: string;
+  name: string;
+  coordinatorName: string;
+  phone: string;
+  messenger: string;
+  defaultAmount: number;
+  defaultCurrency: PayoutCurrency;
+  defaultPaymentTermDays: number;
+  factories: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface CandidatePayout {
   id: string;
@@ -74,6 +108,7 @@ export interface CandidatePayout {
   factoryName: string;
   amount: number;
   currency: PayoutCurrency;
+  workStage: PayoutWorkStage; // контроль отработки (гарантийного срока)
   isPaid: boolean;
   arrivalDate: string; // YYYY-MM-DD or '' (дата передачи / прихода)
   employmentDate: string; // YYYY-MM-DD or '' (дата выхода / трудоустройства)
@@ -98,6 +133,12 @@ export type PolishLevel = 'none' | 'basic' | 'conversational' | 'fluent';
 export type SanepidStatus = 'has' | 'no' | 'willing';
 
 export type DriverCategory = 'B' | 'C' | 'C+E' | 'D' | 'UDT';
+
+export type ApplicantType = 'man' | 'woman' | 'couple' | 'two_people' | '';
+export type RelocationReadiness = 'local_only' | 'poland_wide' | 'eu_wide';
+export type CandidateLocation = 'in_poland' | 'in_eu' | 'in_ukraine';
+export type StartUrgency = 'asap' | '1_2_weeks' | 'month' | 'browsing';
+export type PreferredHours = '8h' | '10_12h' | 'any';
 
 export type CandidateStatus =
   | 'new'
@@ -139,7 +180,16 @@ export interface Candidate {
   age: number | null;
   currentCity: string;
   categoryId: string;
+  categoryIds?: string[];
   customSphere: string;
+  applicantType?: ApplicantType;
+  relocationReadiness?: RelocationReadiness;
+  preferredCountries?: CountryCode[];
+  currentLocation?: CandidateLocation;
+  startUrgency?: StartUrgency;
+  nightShiftsOk?: boolean;
+  preferredHours?: PreferredHours;
+  coldEnvironmentOk?: boolean;
   experience: string;
   documentStatus: DocumentStatus;
   polishLevel: PolishLevel;

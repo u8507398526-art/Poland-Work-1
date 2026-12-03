@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Briefcase,
+  Building2,
   LayoutDashboard,
   LogOut,
   Settings,
@@ -17,6 +18,7 @@ import {
   Category,
   City,
   Language,
+  PartnerAgency,
   TelegramSettings,
   Vacancy,
   VacancyPrivateNote,
@@ -25,11 +27,12 @@ import { getExpiryInfo } from '../../utils/dateUtils';
 import { DashboardTab } from './DashboardTab';
 import { VacanciesTab } from './VacanciesTab';
 import { CandidatesTab } from './CandidatesTab';
+import { AgenciesTab } from './AgenciesTab';
 import { PayoutsTab } from './PayoutsTab';
 import { SettingsTab } from './SettingsTab';
 import { CurrencyRates } from '../SalaryCalculatorAndFaq';
 
-type AdminTabId = 'dashboard' | 'vacancies' | 'candidates' | 'payouts' | 'settings';
+type AdminTabId = 'dashboard' | 'vacancies' | 'candidates' | 'agencies' | 'payouts' | 'settings';
 
 interface AdminPanelProps {
   lang: Language;
@@ -37,6 +40,7 @@ interface AdminPanelProps {
   adminEmail: string;
   db: AppDatabase;
   vacancyNotes: Record<string, VacancyPrivateNote>;
+  agencies: PartnerAgency[];
   payouts: CandidatePayout[];
   currencyRates: CurrencyRates;
   onSaveCurrencyRates: (rates: CurrencyRates) => void;
@@ -44,15 +48,22 @@ interface AdminPanelProps {
   onLogout: () => void;
   onSaveVacancy: (
     vacancy: Vacancy,
-    privateNote?: { factoryName: string; note: string }
+    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null }
   ) => void;
-  onSaveVacancyNote: (vacancyId: string, factoryName: string, note: string) => void;
+  onSaveVacancyNote: (
+    vacancyId: string,
+    factoryName: string,
+    note: string,
+    maxAgeLimit?: number | null
+  ) => void;
   onDuplicateVacancy: (vacancy: Vacancy) => void;
   onToggleArchive: (vacancyId: string) => void;
   onDeleteVacancy: (vacancyId: string) => void;
   onCreateCandidate: (candidate: Candidate) => Promise<void> | void;
   onUpdateCandidate: (candidate: Candidate) => void;
   onDeleteCandidate: (candidateId: string) => void;
+  onSaveAgency: (agency: PartnerAgency) => Promise<void> | void;
+  onDeleteAgency: (agencyId: string) => Promise<void> | void;
   onSavePayout: (payout: CandidatePayout) => Promise<void> | void;
   onDeletePayout: (payoutId: string) => Promise<void> | void;
   onSaveContacts: (contacts: AgencyContacts) => void;
@@ -61,6 +72,8 @@ interface AdminPanelProps {
   onSaveCategories: (categories: Category[]) => void;
   onImportDatabase: (newDb: AppDatabase) => void;
   onResetDemo: () => void;
+  initialMatchCandidateId?: string | null;
+  onClearInitialMatch?: () => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -70,6 +83,7 @@ export function AdminPanel({
   adminEmail,
   db,
   vacancyNotes,
+  agencies,
   payouts,
   currencyRates,
   onSaveCurrencyRates,
@@ -83,6 +97,8 @@ export function AdminPanel({
   onCreateCandidate,
   onUpdateCandidate,
   onDeleteCandidate,
+  onSaveAgency,
+  onDeleteAgency,
   onSavePayout,
   onDeletePayout,
   onSaveContacts,
@@ -91,22 +107,41 @@ export function AdminPanel({
   onSaveCategories,
   onImportDatabase,
   onResetDemo,
+  initialMatchCandidateId,
+  onClearInitialMatch,
   onShowToast,
 }: AdminPanelProps) {
   const dict = translations[lang];
   const [activeTab, setActiveTab] = useState<AdminTabId>('dashboard');
   const [jumpCandidateId, setJumpCandidateId] = useState<string | null>(null);
+  const [jumpAgencyFilter, setJumpAgencyFilter] = useState<string>('');
   const [autoOpenCreateVacancy, setAutoOpenCreateVacancy] = useState(false);
+
+  useEffect(() => {
+    if (initialMatchCandidateId) {
+      setActiveTab('candidates');
+    }
+  }, [initialMatchCandidateId]);
 
   const expiringCount = db.candidates.filter(
     (c) => getExpiryInfo(c.documentExpiryDate).needsAttention
   ).length;
-  const unpaidPayoutsCount = payouts.filter((p) => !p.isPaid).length;
+  const unpaidPayoutsCount = payouts.filter(
+    (p) => !p.isPaid && p.workStage !== 'left_early'
+  ).length;
 
   const handleOpenCandidate = (id: string) => {
     setJumpCandidateId(id);
     setActiveTab('candidates');
   };
+
+  const handleOpenAgencyPayouts = (agencyName: string) => {
+    setJumpAgencyFilter(agencyName);
+    setActiveTab('payouts');
+  };
+
+  const agenciesTabLabel =
+    lang === 'pl' ? 'Agencje' : lang === 'ua' ? 'Агентства' : 'Агентства';
 
   const navItems: { id: AdminTabId; label: string; icon: typeof LayoutDashboard; count?: number }[] = [
     {
@@ -117,6 +152,12 @@ export function AdminPanel({
     },
     { id: 'vacancies', label: dict.admin.tabs.vacancies, icon: Briefcase, count: db.vacancies.length },
     { id: 'candidates', label: dict.admin.tabs.candidates, icon: Users, count: db.candidates.length },
+    {
+      id: 'agencies',
+      label: agenciesTabLabel,
+      icon: Building2,
+      count: agencies.length || undefined,
+    },
     {
       id: 'payouts',
       label: dict.admin.tabs.payouts,
@@ -270,6 +311,7 @@ export function AdminPanel({
             <VacanciesTab
               lang={lang}
               vacancies={db.vacancies}
+              candidates={db.candidates}
               vacancyNotes={vacancyNotes}
               cities={db.cities}
               categories={db.categories}
@@ -280,6 +322,7 @@ export function AdminPanel({
               onDuplicateVacancy={onDuplicateVacancy}
               onToggleArchive={onToggleArchive}
               onDeleteVacancy={onDeleteVacancy}
+              onOpenCandidate={handleOpenCandidate}
               onShowToast={onShowToast}
             />
           )}
@@ -290,11 +333,14 @@ export function AdminPanel({
               candidates={db.candidates}
               vacancies={db.vacancies}
               vacancyNotes={vacancyNotes}
+              agencies={agencies}
               payouts={payouts}
               cities={db.cities}
               categories={db.categories}
               initialSelectedCandidateId={jumpCandidateId}
               onClearInitialSelected={() => setJumpCandidateId(null)}
+              initialMatchCandidateId={initialMatchCandidateId}
+              onClearInitialMatch={onClearInitialMatch}
               onCreateCandidate={onCreateCandidate}
               onUpdateCandidate={onUpdateCandidate}
               onDeleteCandidate={onDeleteCandidate}
@@ -304,13 +350,28 @@ export function AdminPanel({
             />
           )}
 
+          {activeTab === 'agencies' && (
+            <AgenciesTab
+              lang={lang}
+              agencies={agencies}
+              payouts={payouts}
+              onSaveAgency={onSaveAgency}
+              onDeleteAgency={onDeleteAgency}
+              onOpenAgencyPayouts={handleOpenAgencyPayouts}
+              onShowToast={onShowToast}
+            />
+          )}
+
           {activeTab === 'payouts' && (
             <PayoutsTab
               lang={lang}
               payouts={payouts}
+              agencies={agencies}
               candidates={db.candidates}
               vacancies={db.vacancies}
               vacancyNotes={vacancyNotes}
+              initialAgencyFilter={jumpAgencyFilter}
+              onClearInitialAgencyFilter={() => setJumpAgencyFilter('')}
               onSavePayout={onSavePayout}
               onDeletePayout={onDeletePayout}
               onOpenCandidate={handleOpenCandidate}

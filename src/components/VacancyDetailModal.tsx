@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Briefcase,
   Calculator,
+  Calendar,
   Check,
   MapPin,
   MessageCircle,
@@ -15,6 +16,7 @@ import {
 import { pickLocalized, translations } from '../i18n/translations';
 import { getCityCountryCode, getCountryByCode } from '../services/storageService';
 import { AgencyContacts, Category, City, Language, Vacancy, VacancyTag } from '../types';
+import { formatDayMonth, formatSpotsLeft } from '../utils/dateUtils';
 import { buildShareableVacancyText } from '../utils/postGenerator';
 import {
   buildTelegramLink,
@@ -150,6 +152,40 @@ export function VacancyDetailModal({
                 <div className="mt-2 font-mono text-lg font-bold text-[#7E22CE] tabular-nums">
                   {pickLocalized(vacancy.salary, lang)}
                 </div>
+                {(() => {
+                  const arrivalDateLabel = vacancy.nextArrivalDate
+                    ? formatDayMonth(vacancy.nextArrivalDate, lang)
+                    : '';
+                  const spotsLabel =
+                    typeof vacancy.spotsLeft === 'number' && vacancy.spotsLeft > 0
+                      ? formatSpotsLeft(vacancy.spotsLeft, lang)
+                      : '';
+                  const arrivalPrefix =
+                    lang === 'pl' ? 'Przyjazd' : lang === 'ua' ? 'Заїзд' : 'Заезд';
+                  const summary = [
+                    arrivalDateLabel ? `${arrivalPrefix} ${arrivalDateLabel}` : '',
+                    spotsLabel,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                  if (!summary) return null;
+                  const lowSpots =
+                    typeof vacancy.spotsLeft === 'number' &&
+                    vacancy.spotsLeft > 0 &&
+                    vacancy.spotsLeft <= 3;
+                  return (
+                    <div
+                      className={`mt-2.5 inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold ${
+                        lowSpots
+                          ? 'border-rose-300 bg-rose-50 text-rose-900'
+                          : 'border-amber-500/45 bg-amber-100/90 text-amber-950'
+                      }`}
+                    >
+                      <Calendar className="h-3.5 w-3.5 shrink-0" />
+                      <span>{summary}</span>
+                    </div>
+                  );
+                })()}
               </div>
 
               <button

@@ -48,10 +48,12 @@ import {
   createCandidateInCloud,
   deleteCandidateFromCloud,
   deleteCandidatePayoutFromCloud,
+  deletePartnerAgencyFromCloud,
   deleteVacancyFromCloud,
   deleteVacancyNoteFromCloud,
   replaceCloudDatabase,
   saveCandidatePayoutToCloud,
+  savePartnerAgencyToCloud,
   savePrivateTelegramToCloud,
   savePublicConfigToCloud,
   saveVacancyNoteToCloud,
@@ -59,6 +61,7 @@ import {
   seedCloudDatabaseIfEmpty,
   subscribeCandidatePayouts,
   subscribeCandidates,
+  subscribePartnerAgencies,
   subscribePrivateTelegram,
   subscribePublicConfig,
   subscribeVacancies,
@@ -82,6 +85,7 @@ import {
   City,
   CountryCode,
   Language,
+  PartnerAgency,
   TelegramSettings,
   Vacancy,
   VacancyPrivateNote,
@@ -118,6 +122,7 @@ export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [vacancyNotes, setVacancyNotes] = useState<Record<string, VacancyPrivateNote>>({});
+  const [agencies, setAgencies] = useState<PartnerAgency[]>([]);
   const [payouts, setPayouts] = useState<CandidatePayout[]>([]);
   const hasCloudConfigRef = useRef(false);
   const seedAttemptedRef = useRef(false);
@@ -160,6 +165,8 @@ export default function App() {
   // Admin modal & view mode
   const [adminLoginOpen, setAdminLoginOpen] = useState(false);
   const [isAdminView, setIsAdminView] = useState(false);
+  const [pendingMatchCandidateId, setPendingMatchCandidateId] = useState<string | null>(null);
+  const matchLinkHandledRef = useRef<string | null>(null);
 
   // Toast
   const [toast, setToast] = useState<string | null>(null);
@@ -299,6 +306,10 @@ export default function App() {
       setVacancyNotes(notes);
     });
 
+    const unsubAgencies = subscribePartnerAgencies((list) => {
+      setAgencies(list);
+    });
+
     const unsubPayouts = subscribeCandidatePayouts((list) => {
       setPayouts(list);
     });
@@ -307,6 +318,7 @@ export default function App() {
       unsubCandidates();
       unsubTelegram();
       unsubVacancyNotes();
+      unsubAgencies();
       unsubPayouts();
     };
   }, [authReady, isAdmin, currentUser]);
@@ -323,6 +335,31 @@ export default function App() {
       deepLinkHandledRef.current = targetId;
     }
   }, [db.vacancies]);
+
+  // 6. Direct CRM Candidate Vacancy Matcher Deep Link (?matchCandidate=<id> from Telegram)
+  useEffect(() => {
+    if (!authReady) return;
+    const params = new URLSearchParams(window.location.search);
+    const matchCandId = params.get('matchCandidate');
+    if (!matchCandId || !/^[a-zA-Z0-9_-]{1,128}$/.test(matchCandId)) return;
+    if (matchLinkHandledRef.current === matchCandId && isAdminView) return;
+
+    setPendingMatchCandidateId(matchCandId);
+    if (isAdmin) {
+      matchLinkHandledRef.current = matchCandId;
+      setIsAdminView(true);
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('matchCandidate');
+        window.history.replaceState({}, '', url.toString());
+      } catch {
+        // Ignore restricted iframe history API errors
+      }
+    } else if (matchLinkHandledRef.current !== matchCandId) {
+      matchLinkHandledRef.current = matchCandId;
+      setAdminLoginOpen(true);
+    }
+  }, [authReady, isAdmin, isAdminView]);
 
   const showToast = (message: string) => {
     setToast(message);
@@ -606,17 +643,28 @@ export default function App() {
     await createCandidateInCloud(newCandidate);
 
     const category = db.categories.find((c) => c.id === newCandidate.categoryId);
-    await sendTelegramNotification(db.adminConfig.telegram, newCandidate, category, lang);
+    await sendTelegramNotification(
+      db.adminConfig.telegram,
+      newCandidate,
+      category,
+      lang,
+      db.categories
+    );
   };
 
   // Cloud Admin mutation handlers
   const handleSaveVacancy = async (
     vacancy: Vacancy,
-    privateNote?: { factoryName: string; note: string }
+    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null }
   ) => {
     await saveVacancyToCloud(vacancy);
     if (privateNote) {
-      await saveVacancyNoteToCloud(vacancy.id, privateNote.factoryName, privateNote.note);
+      await saveVacancyNoteToCloud(
+        vacancy.id,
+        privateNote.factoryName,
+        privateNote.note,
+        privateNote.maxAgeLimit
+      );
     }
     showToast(dict.admin.settingsTab.saved);
   };
@@ -624,9 +672,10 @@ export default function App() {
   const handleSaveVacancyNote = async (
     vacancyId: string,
     factoryName: string,
-    note: string
+    note: string,
+    maxAgeLimit?: number | null
   ) => {
-    await saveVacancyNoteToCloud(vacancyId, factoryName, note);
+    await saveVacancyNoteToCloud(vacancyId, factoryName, note, maxAgeLimit);
     showToast(dict.admin.settingsTab.saved);
   };
 
@@ -644,8 +693,16 @@ export default function App() {
     };
     await saveVacancyToCloud(copy);
     const existingNote = vacancyNotes[vacancy.id];
-    if (existingNote && (existingNote.factoryName || existingNote.note)) {
-      await saveVacancyNoteToCloud(newId, existingNote.factoryName, existingNote.note);
+    if (
+      existingNote &&
+      (existingNote.factoryName || existingNote.note || existingNote.maxAgeLimit)
+    ) {
+      await saveVacancyNoteToCloud(
+        newId,
+        existingNote.factoryName,
+        existingNote.note,
+        existingNote.maxAgeLimit
+      );
     }
     showToast(dict.admin.vacanciesTab.duplicate);
   };
@@ -672,6 +729,14 @@ export default function App() {
 
   const handleDeleteCandidate = async (candidateId: string) => {
     await deleteCandidateFromCloud(candidateId);
+  };
+
+  const handleSaveAgency = async (agency: PartnerAgency) => {
+    await savePartnerAgencyToCloud(agency);
+  };
+
+  const handleDeleteAgency = async (agencyId: string) => {
+    await deletePartnerAgencyFromCloud(agencyId);
   };
 
   const handleSavePayout = async (payout: CandidatePayout) => {
@@ -774,6 +839,7 @@ export default function App() {
           adminEmail={currentUser?.email || ''}
           db={db}
           vacancyNotes={vacancyNotes}
+          agencies={agencies}
           payouts={payouts}
           currencyRates={currencyRates}
           onSaveCurrencyRates={handleSaveCurrencyRates}
@@ -787,6 +853,8 @@ export default function App() {
           onCreateCandidate={handleCreateCandidateFromAdmin}
           onUpdateCandidate={handleUpdateCandidate}
           onDeleteCandidate={handleDeleteCandidate}
+          onSaveAgency={handleSaveAgency}
+          onDeleteAgency={handleDeleteAgency}
           onSavePayout={handleSavePayout}
           onDeletePayout={handleDeletePayout}
           onSaveContacts={handleSaveContacts}
@@ -795,6 +863,8 @@ export default function App() {
           onSaveCategories={handleSaveCategories}
           onImportDatabase={handleImportDatabase}
           onResetDemo={handleResetDemo}
+          initialMatchCandidateId={pendingMatchCandidateId}
+          onClearInitialMatch={() => setPendingMatchCandidateId(null)}
           onShowToast={showToast}
         />
       ) : (

@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Copy, Sparkles, X } from 'lucide-react';
+import { Check, Copy, Send, Sparkles, X } from 'lucide-react';
 import { translations } from '../../i18n/translations';
 import { Category, City, Language, Vacancy } from '../../types';
-import { generateSocialPost, SocialPlatform } from '../../utils/postGenerator';
+import {
+  buildVacancyDirectUrl,
+  generateSocialPost,
+  SocialPlatform,
+} from '../../utils/postGenerator';
 
 interface SocialPostModalProps {
   vacancy: Vacancy | null;
@@ -51,6 +55,10 @@ export function SocialPostModal({
     window.setTimeout(() => setCopied(false), 2200);
   };
 
+  const telegramShareHref = vacancy
+    ? `https://t.me/share/url?url=${encodeURIComponent(buildVacancyDirectUrl(vacancy.id))}&text=${encodeURIComponent(text)}`
+    : '';
+
   return (
     <AnimatePresence>
       {vacancy && (
@@ -95,7 +103,7 @@ export function SocialPostModal({
                   <button
                     type="button"
                     onClick={() => setPlatform('telegram')}
-                    className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
                       platform === 'telegram'
                         ? 'bg-[#9333EA] text-white'
                         : 'text-[#5B3E82] hover:text-[#2E1065]'
@@ -105,8 +113,19 @@ export function SocialPostModal({
                   </button>
                   <button
                     type="button"
+                    onClick={() => setPlatform('viber')}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                      platform === 'viber'
+                        ? 'bg-[#9333EA] text-white'
+                        : 'text-[#5B3E82] hover:text-[#2E1065]'
+                    }`}
+                  >
+                    Viber
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setPlatform('facebook')}
-                    className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                    className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
                       platform === 'facebook'
                         ? 'bg-[#9333EA] text-white'
                         : 'text-[#5B3E82] hover:text-[#2E1065]'
@@ -145,22 +164,44 @@ export function SocialPostModal({
               />
             </div>
 
-            <div className="flex items-center justify-end gap-3 border-t border-amber-900/20 bg-[#EFE1B8]/90 px-6 py-4">
-              <button
-                type="button"
-                onClick={onClose}
-                className="min-h-[42px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-sm font-semibold text-[#5B3E82] hover:bg-[#F3E8FF]"
-              >
-                {dict.vacancy.close}
-              </button>
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-sm font-bold text-white shadow-md shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA]"
-              >
-                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                <span>{copied ? vt.postCopied : vt.copyPost}</span>
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-900/20 bg-[#EFE1B8]/90 px-6 py-4">
+              {telegramShareHref ? (
+                <a
+                  href={telegramShareHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl border border-purple-400/50 bg-[#F3E8FF] px-4 py-2 text-xs font-extrabold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] whitespace-nowrap"
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  <span>
+                    {uiLang === 'pl'
+                      ? 'Udostępnij w Telegramie'
+                      : uiLang === 'ua'
+                        ? 'Відкрити в Telegram'
+                        : 'Открыть в Telegram'}
+                  </span>
+                </a>
+              ) : (
+                <div />
+              )}
+
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="min-h-[42px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-sm font-semibold text-[#5B3E82] hover:bg-[#F3E8FF]"
+                >
+                  {dict.vacancy.close}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopy}
+                  className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-sm font-bold text-white shadow-md shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA]"
+                >
+                  {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                  <span>{copied ? vt.postCopied : vt.copyPost}</span>
+                </button>
+              </div>
             </div>
           </motion.div>
         </div>

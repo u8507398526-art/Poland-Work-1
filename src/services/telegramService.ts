@@ -48,18 +48,112 @@ function escapeHtml(text: string): string {
     .replace(/>/g, '&gt;');
 }
 
+const TG_COUNTRY_NAMES: Record<string, string> = {
+  PL: '🇵🇱 Польша',
+  DE: '🇩🇪 Германия',
+  ES: '🇪🇸 Испания',
+  FR: '🇫🇷 Франция',
+  NO: '🇳🇴 Норвегия',
+};
+
+function buildCandidateTelegramLabels(
+  candidate: Candidate,
+  category: Category | undefined,
+  lang: Language,
+  allCategories?: Category[]
+) {
+  const catList = allCategories && allCategories.length > 0 ? allCategories : category ? [category] : [];
+  const chosenIds =
+    Array.isArray(candidate.categoryIds) && candidate.categoryIds.length > 0
+      ? candidate.categoryIds
+      : candidate.categoryId
+        ? [candidate.categoryId]
+        : [];
+  const sphereNames = chosenIds
+    .map((id) => {
+      const found = catList.find((c) => c.id === id);
+      return found ? pickLocalized(found.name, lang) : '';
+    })
+    .filter(Boolean);
+  if (candidate.customSphere && !sphereNames.includes(candidate.customSphere)) {
+    sphereNames.push(candidate.customSphere);
+  }
+  const sphereLabel = sphereNames.length > 0 ? sphereNames.join(', ') : '—';
+
+  const applicantTypeLabel = candidate.applicantType
+    ? {
+        man: 'Мужчина',
+        woman: 'Женщина',
+        couple: 'Семейная пара',
+        two_people: '2 человека вместе',
+      }[candidate.applicantType] || ''
+    : '';
+
+  const locationLabel = candidate.currentLocation
+    ? {
+        in_poland: 'Уже в Польше',
+        in_eu: 'В другой стране ЕС',
+        in_ukraine: 'В Украине',
+      }[candidate.currentLocation] || ''
+    : '';
+
+  const urgencyLabel = candidate.startUrgency
+    ? {
+        asap: 'Срочно (1–3 дня)',
+        '1_2_weeks': 'Через 1–2 недели',
+        month: 'Через месяц',
+        browsing: 'Пока присматриваюсь',
+      }[candidate.startUrgency] || ''
+    : '';
+
+  let relocationLabel = '';
+  if (candidate.relocationReadiness === 'local_only') {
+    relocationLabel = 'Только свой город';
+  } else if (candidate.relocationReadiness === 'poland_wide') {
+    relocationLabel = 'Готов к переезду по Польше';
+  } else if (candidate.relocationReadiness === 'eu_wide') {
+    const countries = (candidate.preferredCountries || [])
+      .map((cc) => TG_COUNTRY_NAMES[cc] || cc)
+      .join(', ');
+    relocationLabel = countries ? `Другие страны ЕС (${countries})` : 'Другие страны ЕС';
+  }
+
+  const condParts: string[] = [];
+  if (candidate.nightShiftsOk === true) condParts.push('Ночные смены: да');
+  else if (candidate.nightShiftsOk === false) condParts.push('Только дневные смены');
+  if (candidate.preferredHours === '8h') condParts.push('8 ч/день');
+  else if (candidate.preferredHours === '10_12h') condParts.push('10–12 ч/день');
+  else if (candidate.preferredHours === 'any') condParts.push('Любой график часов');
+  if (candidate.coldEnvironmentOk === true) condParts.push('Прохладный цех: ок');
+  else if (candidate.coldEnvironmentOk === false) condParts.push('Только тёплое помещение');
+  const workConditionsLabel = condParts.join(' · ');
+
+  return {
+    sphereLabel,
+    applicantTypeLabel,
+    locationLabel,
+    urgencyLabel,
+    relocationLabel,
+    workConditionsLabel,
+  };
+}
+
 export function formatCandidateTelegramMessage(
   candidate: Candidate,
   category: Category | undefined,
-  lang: Language = 'ru'
+  lang: Language = 'ru',
+  allCategories?: Category[]
 ): string {
   const dict = translations[lang];
   const vacancyLabel = candidate.vacancyTitleSnapshot || dict.admin.candidatesTab.generalBase;
-  const sphereLabel = candidate.customSphere
-    ? candidate.customSphere
-    : category
-      ? pickLocalized(category.name, lang)
-      : '—';
+  const {
+    sphereLabel,
+    applicantTypeLabel,
+    locationLabel,
+    urgencyLabel,
+    relocationLabel,
+    workConditionsLabel,
+  } = buildCandidateTelegramLabels(candidate, category, lang, allCategories);
 
   const waUrl = buildWhatsAppLink(candidate.phone);
   const viberUrl = buildViberLink(candidate.phone);
@@ -77,14 +171,27 @@ export function formatCandidateTelegramMessage(
     ? `${dict.form.yes} (${candidate.driverCategories.join(', ') || '—'})${candidate.hasOwnCar ? ` · 🚗 ${dict.admin.candidatesTab.ownCarYes}` : ''}`
     : dict.form.no;
 
+  const crmMatchUrl =
+    typeof window !== 'undefined' &&
+    window.location.origin &&
+    window.location.origin !== 'null' &&
+    candidate.id
+      ? `${window.location.origin}/?matchCandidate=${encodeURIComponent(candidate.id)}`
+      : '';
+
   const lines = [
     `💜 <b>Новая заявка Poland Work</b>`,
     `📌 <b>Вакансия:</b> ${escapeHtml(vacancyLabel)}`,
     ``,
     `👤 <b>Кандидат:</b> ${escapeHtml(candidate.fullName)}`,
+    applicantTypeLabel ? `👥 <b>Кто ищет:</b> ${escapeHtml(applicantTypeLabel)}` : '',
     candidate.age ? `🎂 <b>Возраст:</b> ${candidate.age}` : '',
+    locationLabel ? `🌍 <b>Где сейчас:</b> ${escapeHtml(locationLabel)}` : '',
+    urgencyLabel ? `⏱ <b>Выход:</b> ${escapeHtml(urgencyLabel)}` : '',
     `📍 <b>Город сейчас:</b> ${escapeHtml(candidate.currentCity || '—')}`,
-    `💼 <b>Сфера:</b> ${escapeHtml(sphereLabel)}`,
+    relocationLabel ? `🧭 <b>Переезд:</b> ${escapeHtml(relocationLabel)}` : '',
+    `💼 <b>Сферы:</b> ${escapeHtml(sphereLabel)}`,
+    workConditionsLabel ? `⚙️ <b>Условия:</b> ${escapeHtml(workConditionsLabel)}` : '',
     `📄 <b>Документы:</b> ${escapeHtml(dict.documentStatuses[candidate.documentStatus])}`,
     `🗣 <b>Польский:</b> ${escapeHtml(dict.polishLevels[candidate.polishLevel])}`,
     `🩺 <b>Санкнижка:</b> ${escapeHtml(dict.sanepidStatuses[candidate.sanepid])}`,
@@ -103,6 +210,7 @@ export function formatCandidateTelegramMessage(
     waUrl ? `• <a href="${waUrl}">Написать в WhatsApp</a>` : '',
     tgUrl ? `• <a href="${tgUrl}">Открыть Telegram</a>` : '',
     viberUrl ? `• Viber: <code>${viberUrl}</code>` : '',
+    crmMatchUrl ? `🔎 <a href="${crmMatchUrl}">Подобрать вакансию в CRM</a>` : '',
   ].filter(Boolean);
 
   return lines.join('\n');
@@ -136,15 +244,19 @@ export async function sendTelegramNotification(
   settings: TelegramSettings,
   candidate: Candidate,
   category: Category | undefined,
-  lang: Language = 'ru'
+  lang: Language = 'ru',
+  allCategories?: Category[]
 ): Promise<{ sent: boolean; reason?: string }> {
   const dict = translations[lang];
   const vacancyLabel = candidate.vacancyTitleSnapshot || dict.admin.candidatesTab.generalBase;
-  const sphereLabel = candidate.customSphere
-    ? candidate.customSphere
-    : category
-      ? pickLocalized(category.name, lang)
-      : '—';
+  const {
+    sphereLabel,
+    applicantTypeLabel,
+    locationLabel,
+    urgencyLabel,
+    relocationLabel,
+    workConditionsLabel,
+  } = buildCandidateTelegramLabels(candidate, category, lang, allCategories);
   const activeMessengers = [
     candidate.messengers.telegram ? 'Telegram' : '',
     candidate.messengers.whatsapp ? 'WhatsApp' : '',
@@ -163,11 +275,17 @@ export async function sendTelegramNotification(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
+        candidateId: candidate.id,
         fullName: candidate.fullName,
         phone: candidate.phone,
         rodoAccepted: candidate.rodoAccepted,
         vacancyLabel,
         sphereLabel,
+        applicantTypeLabel,
+        locationLabel,
+        urgencyLabel,
+        relocationLabel,
+        workConditionsLabel,
         currentCity: candidate.currentCity,
         age: candidate.age,
         documentLabel: dict.documentStatuses[candidate.documentStatus],
@@ -201,7 +319,7 @@ export async function sendTelegramNotification(
     return { sent: false, reason: 'not_configured' };
   }
 
-  const text = formatCandidateTelegramMessage(candidate, category, lang);
+  const text = formatCandidateTelegramMessage(candidate, category, lang, allCategories);
   const url = `https://api.telegram.org/bot${encodeURIComponent(settings.botToken.trim())}/sendMessage`;
 
   try {

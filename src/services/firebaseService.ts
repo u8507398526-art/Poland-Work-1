@@ -21,16 +21,30 @@ import {
 import {
   AgencyContacts,
   AppDatabase,
+  ApplicantType,
   Candidate,
+  CandidateLocation,
   CandidatePayout,
   Category,
   City,
   ContactLogEntry,
+  CountryCode,
+  DriverCategory,
   LocalizedText,
+  PartnerAgency,
   PayoutCurrency,
+  PayoutWorkStage,
+  PreferredHours,
+  RelocationReadiness,
+  StartUrgency,
   TelegramSettings,
   Vacancy,
+  VacancyLocationRequirement,
+  VacancyPolishRequirement,
   VacancyPrivateNote,
+  VacancyShiftType,
+  VacancyTemperatureType,
+  VacancyWorkHours,
 } from '../types';
 import { createSeedDatabase } from './storageService';
 
@@ -53,8 +67,29 @@ function sanitizeLocalized(text: LocalizedText, maxLen: number): LocalizedText {
   };
 }
 
+const ALLOWED_DRIVER_CATEGORIES: DriverCategory[] = ['B', 'C', 'C+E', 'D', 'UDT'];
+const ALLOWED_COUNTRIES: CountryCode[] = ['PL', 'DE', 'ES', 'FR', 'NO'];
+const ALLOWED_APPLICANT_TYPES: ApplicantType[] = ['', 'man', 'woman', 'couple', 'two_people'];
+const ALLOWED_RELOCATION: RelocationReadiness[] = ['local_only', 'poland_wide', 'eu_wide'];
+const ALLOWED_LOCATIONS: CandidateLocation[] = ['in_poland', 'in_eu', 'in_ukraine'];
+const ALLOWED_URGENCY: StartUrgency[] = ['asap', '1_2_weeks', 'month', 'browsing'];
+const ALLOWED_PREF_HOURS: PreferredHours[] = ['8h', '10_12h', 'any'];
+const ALLOWED_VAC_LOC: VacancyLocationRequirement[] = ['in_poland_only', 'accepts_abroad'];
+const ALLOWED_VAC_SHIFT: VacancyShiftType[] = ['day_only', 'day_and_night'];
+const ALLOWED_VAC_HOURS: VacancyWorkHours[] = ['8h', '10_12h', 'flexible'];
+const ALLOWED_VAC_TEMP: VacancyTemperatureType[] = ['warm', 'cool'];
+const ALLOWED_VAC_POLISH: VacancyPolishRequirement[] = ['none', 'basic', 'conversational'];
+
 export function sanitizeVacancyPayload(v: Vacancy): Vacancy {
   const id = sanitizeId(v.id, 'vac');
+  const parsedSpots =
+    v.spotsLeft !== undefined && v.spotsLeft !== null && Number.isFinite(Number(v.spotsLeft))
+      ? Math.min(500, Math.max(0, Math.round(Number(v.spotsLeft))))
+      : null;
+  const requiredDriverCategories = Array.from(
+    new Set((v.requiredDriverCategories || []).filter((c) => ALLOWED_DRIVER_CATEGORIES.includes(c)))
+  ).slice(0, 5);
+
   return {
     id,
     title: sanitizeLocalized(v.title, 200),
@@ -66,6 +101,26 @@ export function sanitizeVacancyPayload(v: Vacancy): Vacancy {
     fullDescription: sanitizeLocalized(v.fullDescription, 4000),
     status: v.status === 'archived' ? 'archived' : 'active',
     createdAt: clamp(v.createdAt || new Date().toISOString(), 64),
+    nextArrivalDate: clamp(v.nextArrivalDate, 20),
+    spotsLeft: parsedSpots,
+    requiresSanepid: Boolean(v.requiresSanepid),
+    locationRequirement: ALLOWED_VAC_LOC.includes(v.locationRequirement as VacancyLocationRequirement)
+      ? (v.locationRequirement as VacancyLocationRequirement)
+      : 'accepts_abroad',
+    shiftType: ALLOWED_VAC_SHIFT.includes(v.shiftType as VacancyShiftType)
+      ? (v.shiftType as VacancyShiftType)
+      : 'day_and_night',
+    workHours: ALLOWED_VAC_HOURS.includes(v.workHours as VacancyWorkHours)
+      ? (v.workHours as VacancyWorkHours)
+      : '10_12h',
+    temperatureType: ALLOWED_VAC_TEMP.includes(v.temperatureType as VacancyTemperatureType)
+      ? (v.temperatureType as VacancyTemperatureType)
+      : 'warm',
+    polishRequirement: ALLOWED_VAC_POLISH.includes(v.polishRequirement as VacancyPolishRequirement)
+      ? (v.polishRequirement as VacancyPolishRequirement)
+      : 'none',
+    requiredDriverCategories,
+    hasPit0Bonus: Boolean(v.hasPit0Bonus),
   };
 }
 
@@ -83,6 +138,47 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
     text: clamp(entry.text, 500),
   }));
 
+  const cleanedCategoryIds = Array.from(
+    new Set(
+      (Array.isArray(c.categoryIds) ? c.categoryIds : c.categoryId ? [c.categoryId] : [])
+        .map((x) => clamp(x, 64))
+        .filter(Boolean)
+    )
+  ).slice(0, 10);
+  const primaryCategoryId = clamp(c.categoryId || cleanedCategoryIds[0] || '', 64);
+
+  const cleanedCountries = Array.from(
+    new Set(
+      (Array.isArray(c.preferredCountries) ? c.preferredCountries : []).filter((code) =>
+        ALLOWED_COUNTRIES.includes(code)
+      )
+    )
+  ).slice(0, 5);
+
+  const cleanedApplicantType: ApplicantType = ALLOWED_APPLICANT_TYPES.includes(
+    (c.applicantType ?? '') as ApplicantType
+  )
+    ? ((c.applicantType ?? '') as ApplicantType)
+    : '';
+  const cleanedRelocation: RelocationReadiness = ALLOWED_RELOCATION.includes(
+    c.relocationReadiness as RelocationReadiness
+  )
+    ? (c.relocationReadiness as RelocationReadiness)
+    : 'poland_wide';
+  const cleanedLocation: CandidateLocation = ALLOWED_LOCATIONS.includes(
+    c.currentLocation as CandidateLocation
+  )
+    ? (c.currentLocation as CandidateLocation)
+    : 'in_poland';
+  const cleanedUrgency: StartUrgency = ALLOWED_URGENCY.includes(c.startUrgency as StartUrgency)
+    ? (c.startUrgency as StartUrgency)
+    : 'asap';
+  const cleanedPrefHours: PreferredHours = ALLOWED_PREF_HOURS.includes(
+    c.preferredHours as PreferredHours
+  )
+    ? (c.preferredHours as PreferredHours)
+    : 'any';
+
   return {
     id,
     createdAt: clamp(c.createdAt || new Date().toISOString(), 64),
@@ -98,8 +194,17 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
     telegramUsername: clamp(c.telegramUsername, 80),
     age: clampedAge,
     currentCity: clamp(c.currentCity, 100),
-    categoryId: clamp(c.categoryId, 64),
+    categoryId: primaryCategoryId,
+    categoryIds: cleanedCategoryIds,
     customSphere: clamp(c.customSphere, 120),
+    applicantType: cleanedApplicantType,
+    relocationReadiness: cleanedRelocation,
+    preferredCountries: cleanedCountries.length > 0 ? cleanedCountries : ['PL'],
+    currentLocation: cleanedLocation,
+    startUrgency: cleanedUrgency,
+    nightShiftsOk: c.nightShiftsOk === undefined ? true : Boolean(c.nightShiftsOk),
+    preferredHours: cleanedPrefHours,
+    coldEnvironmentOk: c.coldEnvironmentOk === undefined ? true : Boolean(c.coldEnvironmentOk),
     experience: clamp(c.experience, 2000),
     documentStatus: c.documentStatus,
     polishLevel: c.polishLevel,
@@ -180,7 +285,43 @@ export function subscribeVacancies(
     ref,
     (snapshot) => {
       const list = snapshot.docs
-        .map((d) => d.data() as Vacancy)
+        .map((d) => {
+          const raw = d.data() as Partial<Vacancy>;
+          return {
+            ...raw,
+            nextArrivalDate: raw.nextArrivalDate || '',
+            spotsLeft:
+              typeof raw.spotsLeft === 'number' && Number.isFinite(raw.spotsLeft)
+                ? raw.spotsLeft
+                : null,
+            requiresSanepid: Boolean(raw.requiresSanepid),
+            locationRequirement: ALLOWED_VAC_LOC.includes(
+              raw.locationRequirement as VacancyLocationRequirement
+            )
+              ? (raw.locationRequirement as VacancyLocationRequirement)
+              : 'accepts_abroad',
+            shiftType: ALLOWED_VAC_SHIFT.includes(raw.shiftType as VacancyShiftType)
+              ? (raw.shiftType as VacancyShiftType)
+              : 'day_and_night',
+            workHours: ALLOWED_VAC_HOURS.includes(raw.workHours as VacancyWorkHours)
+              ? (raw.workHours as VacancyWorkHours)
+              : '10_12h',
+            temperatureType: ALLOWED_VAC_TEMP.includes(
+              raw.temperatureType as VacancyTemperatureType
+            )
+              ? (raw.temperatureType as VacancyTemperatureType)
+              : 'warm',
+            polishRequirement: ALLOWED_VAC_POLISH.includes(
+              raw.polishRequirement as VacancyPolishRequirement
+            )
+              ? (raw.polishRequirement as VacancyPolishRequirement)
+              : 'none',
+            requiredDriverCategories: Array.isArray(raw.requiredDriverCategories)
+              ? raw.requiredDriverCategories.filter((c) => ALLOWED_DRIVER_CATEGORIES.includes(c))
+              : [],
+            hasPit0Bonus: Boolean(raw.hasPit0Bonus),
+          } as Vacancy;
+        })
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       onData(list);
     },
@@ -202,8 +343,24 @@ export function subscribeCandidates(
       const list = snapshot.docs
         .map((d) => {
           const raw = d.data() as Partial<Candidate>;
+          const hydratedCategoryIds = Array.isArray(raw.categoryIds)
+            ? raw.categoryIds
+            : raw.categoryId
+              ? [raw.categoryId]
+              : [];
           return {
             ...raw,
+            categoryIds: hydratedCategoryIds,
+            applicantType: raw.applicantType ?? '',
+            relocationReadiness: raw.relocationReadiness,
+            preferredCountries: Array.isArray(raw.preferredCountries)
+              ? raw.preferredCountries
+              : undefined,
+            currentLocation: raw.currentLocation,
+            startUrgency: raw.startUrgency,
+            nightShiftsOk: raw.nightShiftsOk,
+            preferredHours: raw.preferredHours,
+            coldEnvironmentOk: raw.coldEnvironmentOk,
             nextCallDate: raw.nextCallDate ?? '',
             contactLogs: Array.isArray(raw.contactLogs) ? raw.contactLogs : [],
             vacancyTitleSnapshot: raw.vacancyTitleSnapshot ?? '',
@@ -261,6 +418,10 @@ export function subscribeVacancyNotes(
           vacancyId: id,
           factoryName: raw.factoryName || '',
           note: raw.note || '',
+          maxAgeLimit:
+            typeof raw.maxAgeLimit === 'number' && Number.isFinite(raw.maxAgeLimit)
+              ? raw.maxAgeLimit
+              : null,
           updatedAt: raw.updatedAt || '',
         };
       });
@@ -276,16 +437,21 @@ export function subscribeVacancyNotes(
 export async function saveVacancyNoteToCloud(
   vacancyId: string,
   factoryName: string,
-  note: string
+  note: string,
+  maxAgeLimit?: number | null
 ): Promise<void> {
   const cleanId = sanitizeId(vacancyId, 'vac');
   const cleanFactory = clamp(factoryName, 200);
   const cleanNote = clamp(note, 1500);
+  const cleanMaxAge =
+    maxAgeLimit !== undefined && maxAgeLimit !== null && Number.isFinite(Number(maxAgeLimit))
+      ? Math.min(80, Math.max(18, Math.round(Number(maxAgeLimit))))
+      : null;
   const path = `vacancy_notes/${cleanId}`;
   const ref = doc(firestoreDb, 'vacancy_notes', cleanId);
 
   try {
-    if (!cleanFactory && !cleanNote) {
+    if (!cleanFactory && !cleanNote && cleanMaxAge === null) {
       const existingSnap = await getDoc(ref);
       if (existingSnap.exists()) {
         await deleteDoc(ref);
@@ -297,6 +463,7 @@ export async function saveVacancyNoteToCloud(
       vacancyId: cleanId,
       factoryName: cleanFactory,
       note: cleanNote,
+      maxAgeLimit: cleanMaxAge,
       updatedAt: new Date().toISOString(),
     };
     const existingSnap = await getDoc(ref);
@@ -304,6 +471,7 @@ export async function saveVacancyNoteToCloud(
       await updateDoc(ref, {
         factoryName: payload.factoryName,
         note: payload.note,
+        maxAgeLimit: payload.maxAgeLimit ?? null,
         updatedAt: payload.updatedAt,
       });
     } else {
@@ -329,6 +497,7 @@ export async function deleteVacancyNoteFromCloud(vacancyId: string): Promise<voi
 }
 
 const ALLOWED_PAYOUT_CURRENCIES: PayoutCurrency[] = ['PLN', 'EUR', 'USD', 'UAH'];
+const ALLOWED_WORK_STAGES: PayoutWorkStage[] = ['departed', 'started', 'completed', 'left_early'];
 
 export function sanitizeCandidatePayoutPayload(p: CandidatePayout): CandidatePayout {
   const id = sanitizeId(p.id, 'pay');
@@ -346,6 +515,13 @@ export function sanitizeCandidatePayoutPayload(p: CandidatePayout): CandidatePay
     Number.isFinite(parsedTerm) && parsedTerm >= 0
       ? Math.min(365, Math.round(parsedTerm))
       : 0;
+  const safeStage: PayoutWorkStage = ALLOWED_WORK_STAGES.includes(p.workStage)
+    ? p.workStage
+    : p.isPaid
+      ? 'completed'
+      : p.employmentDate
+        ? 'started'
+        : 'departed';
 
   return {
     id,
@@ -356,6 +532,7 @@ export function sanitizeCandidatePayoutPayload(p: CandidatePayout): CandidatePay
     factoryName: clamp(p.factoryName, 200),
     amount: safeAmount,
     currency: safeCurrency,
+    workStage: safeStage,
     isPaid: Boolean(p.isPaid),
     arrivalDate: clamp(p.arrivalDate, 20),
     employmentDate: clamp(p.employmentDate, 20),
@@ -379,6 +556,15 @@ export function subscribeCandidatePayouts(
       const list = snapshot.docs
         .map((d) => {
           const raw = d.data() as Partial<CandidatePayout>;
+          const inferredStage: PayoutWorkStage = ALLOWED_WORK_STAGES.includes(
+            raw.workStage as PayoutWorkStage
+          )
+            ? (raw.workStage as PayoutWorkStage)
+            : raw.isPaid
+              ? 'completed'
+              : raw.employmentDate
+                ? 'started'
+                : 'departed';
           return {
             id: raw.id || d.id,
             candidateId: raw.candidateId ?? null,
@@ -390,6 +576,7 @@ export function subscribeCandidatePayouts(
             currency: ALLOWED_PAYOUT_CURRENCIES.includes(raw.currency as PayoutCurrency)
               ? (raw.currency as PayoutCurrency)
               : 'PLN',
+            workStage: inferredStage,
             isPaid: Boolean(raw.isPaid),
             arrivalDate: raw.arrivalDate || '',
             employmentDate: raw.employmentDate || '',
@@ -432,6 +619,7 @@ export async function saveCandidatePayoutToCloud(payout: CandidatePayout): Promi
         factoryName: clean.factoryName,
         amount: clean.amount,
         currency: clean.currency,
+        workStage: clean.workStage,
         isPaid: clean.isPaid,
         arrivalDate: clean.arrivalDate,
         employmentDate: clean.employmentDate,
@@ -463,6 +651,130 @@ export async function deleteCandidatePayoutFromCloud(payoutId: string): Promise<
   }
 }
 
+export function sanitizePartnerAgencyPayload(a: PartnerAgency): PartnerAgency {
+  const id = sanitizeId(a.id, 'ag');
+  const nowIso = new Date().toISOString();
+  const parsedAmount = Number(a.defaultAmount);
+  const safeAmount =
+    Number.isFinite(parsedAmount) && parsedAmount >= 0
+      ? Math.min(1000000, Math.round(parsedAmount * 100) / 100)
+      : 0;
+  const safeCurrency: PayoutCurrency = ALLOWED_PAYOUT_CURRENCIES.includes(a.defaultCurrency)
+    ? a.defaultCurrency
+    : 'PLN';
+  const parsedTerm = Number(a.defaultPaymentTermDays);
+  const safeTermDays =
+    Number.isFinite(parsedTerm) && parsedTerm >= 0
+      ? Math.min(365, Math.round(parsedTerm))
+      : 14;
+
+  return {
+    id,
+    name: clamp(a.name, 200) || '—',
+    coordinatorName: clamp(a.coordinatorName, 150),
+    phone: clamp(a.phone, 40),
+    messenger: clamp(a.messenger, 120),
+    defaultAmount: safeAmount,
+    defaultCurrency: safeCurrency,
+    defaultPaymentTermDays: safeTermDays,
+    factories: clamp(a.factories, 1000),
+    notes: clamp(a.notes, 1500),
+    createdAt: clamp(a.createdAt || nowIso, 64),
+    updatedAt: clamp(a.updatedAt || nowIso, 64),
+  };
+}
+
+export function subscribePartnerAgencies(
+  onData: (agencies: PartnerAgency[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'partner_agencies';
+  return onSnapshot(
+    collection(firestoreDb, 'partner_agencies'),
+    (snapshot) => {
+      const list = snapshot.docs
+        .map((d) => {
+          const raw = d.data() as Partial<PartnerAgency>;
+          return {
+            id: raw.id || d.id,
+            name: raw.name || '',
+            coordinatorName: raw.coordinatorName || '',
+            phone: raw.phone || '',
+            messenger: raw.messenger || '',
+            defaultAmount:
+              typeof raw.defaultAmount === 'number' && Number.isFinite(raw.defaultAmount)
+                ? raw.defaultAmount
+                : 0,
+            defaultCurrency: ALLOWED_PAYOUT_CURRENCIES.includes(
+              raw.defaultCurrency as PayoutCurrency
+            )
+              ? (raw.defaultCurrency as PayoutCurrency)
+              : 'PLN',
+            defaultPaymentTermDays:
+              typeof raw.defaultPaymentTermDays === 'number' &&
+              Number.isFinite(raw.defaultPaymentTermDays)
+                ? raw.defaultPaymentTermDays
+                : 14,
+            factories: raw.factories || '',
+            notes: raw.notes || '',
+            createdAt: raw.createdAt || '',
+            updatedAt: raw.updatedAt || '',
+          } as PartnerAgency;
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
+      onData(list);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function savePartnerAgencyToCloud(agency: PartnerAgency): Promise<void> {
+  const clean = sanitizePartnerAgencyPayload({
+    ...agency,
+    updatedAt: new Date().toISOString(),
+  });
+  const path = `partner_agencies/${clean.id}`;
+  try {
+    const ref = doc(firestoreDb, 'partner_agencies', clean.id);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        name: clean.name,
+        coordinatorName: clean.coordinatorName,
+        phone: clean.phone,
+        messenger: clean.messenger,
+        defaultAmount: clean.defaultAmount,
+        defaultCurrency: clean.defaultCurrency,
+        defaultPaymentTermDays: clean.defaultPaymentTermDays,
+        factories: clean.factories,
+        notes: clean.notes,
+        updatedAt: clean.updatedAt,
+      });
+    } else {
+      await setDoc(ref, clean);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deletePartnerAgencyFromCloud(agencyId: string): Promise<void> {
+  const cleanId = sanitizeId(agencyId, 'ag');
+  const path = `partner_agencies/${cleanId}`;
+  try {
+    const ref = doc(firestoreDb, 'partner_agencies', cleanId);
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await deleteDoc(ref);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 export async function saveVacancyToCloud(vacancy: Vacancy): Promise<void> {
   const clean = sanitizeVacancyPayload(vacancy);
   const path = `vacancies/${clean.id}`;
@@ -479,6 +791,16 @@ export async function saveVacancyToCloud(vacancy: Vacancy): Promise<void> {
         shortDescription: clean.shortDescription,
         fullDescription: clean.fullDescription,
         status: clean.status,
+        nextArrivalDate: clean.nextArrivalDate || '',
+        spotsLeft: clean.spotsLeft ?? null,
+        requiresSanepid: Boolean(clean.requiresSanepid),
+        locationRequirement: clean.locationRequirement || 'accepts_abroad',
+        shiftType: clean.shiftType || 'day_and_night',
+        workHours: clean.workHours || '10_12h',
+        temperatureType: clean.temperatureType || 'warm',
+        polishRequirement: clean.polishRequirement || 'none',
+        requiredDriverCategories: clean.requiredDriverCategories || [],
+        hasPit0Bonus: Boolean(clean.hasPit0Bonus),
       });
     } else {
       await setDoc(ref, clean);

@@ -57,7 +57,10 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'title', 'cityId', 'categoryId', 'salary', 'tags',
-          'shortDescription', 'fullDescription', 'status', 'createdAt'
+          'shortDescription', 'fullDescription', 'status', 'createdAt',
+          'nextArrivalDate', 'spotsLeft', 'requiresSanepid',
+          'locationRequirement', 'shiftType', 'workHours', 'temperatureType',
+          'polishRequirement', 'requiredDriverCategories', 'hasPit0Bonus'
         ]) &&
         data.id == vacancyId &&
         isValidId(data.id) &&
@@ -71,7 +74,21 @@ service cloud.firestore {
         isValidLocalizedText(data.shortDescription, 600) &&
         isValidLocalizedText(data.fullDescription, 4000) &&
         data.status in ['active', 'archived'] &&
-        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64;
+        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64 &&
+        (!('nextArrivalDate' in data) || (data.nextArrivalDate is string && data.nextArrivalDate.size() <= 20)) &&
+        (!('spotsLeft' in data) || data.spotsLeft == null || (data.spotsLeft is number && data.spotsLeft >= 0 && data.spotsLeft <= 500)) &&
+        (!('requiresSanepid' in data) || data.requiresSanepid is bool) &&
+        (!('locationRequirement' in data) || data.locationRequirement in ['in_poland_only', 'accepts_abroad']) &&
+        (!('shiftType' in data) || data.shiftType in ['day_only', 'day_and_night']) &&
+        (!('workHours' in data) || data.workHours in ['8h', '10_12h', 'flexible']) &&
+        (!('temperatureType' in data) || data.temperatureType in ['warm', 'cool']) &&
+        (!('polishRequirement' in data) || data.polishRequirement in ['none', 'basic', 'conversational']) &&
+        (!('requiredDriverCategories' in data) || (
+          data.requiredDriverCategories is list &&
+          data.requiredDriverCategories.size() <= 5 &&
+          (data.requiredDriverCategories.size() == 0 || data.requiredDriverCategories.hasOnly(['B', 'C', 'C+E', 'D', 'UDT']))
+        )) &&
+        (!('hasPit0Bonus' in data) || data.hasPit0Bonus is bool);
     }
 
     function isValidMessengers(m) {
@@ -95,7 +112,10 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'createdAt', 'vacancyId', 'vacancyTitleSnapshot', 'fullName', 'phone',
           'messengers', 'telegramUsername', 'age', 'currentCity', 'categoryId',
-          'customSphere', 'experience', 'documentStatus', 'polishLevel', 'sanepid',
+          'categoryIds', 'customSphere', 'applicantType', 'relocationReadiness',
+          'preferredCountries', 'currentLocation', 'startUrgency', 'nightShiftsOk',
+          'preferredHours', 'coldEnvironmentOk',
+          'experience', 'documentStatus', 'polishLevel', 'sanepid',
           'hasDriverLicense', 'driverCategories', 'hasOwnCar', 'needsHousing',
           'comment', 'rodoAccepted', 'status', 'recruiterNotes',
           'documentExpiryDate', 'documentExpiryType', 'nextCallDate', 'contactLogs'
@@ -112,7 +132,24 @@ service cloud.firestore {
         (data.age == null || (data.age is number && data.age >= 16 && data.age <= 90)) &&
         data.currentCity is string && data.currentCity.size() <= 100 &&
         data.categoryId is string && data.categoryId.size() <= 64 &&
+        (!('categoryIds' in data) || (
+          data.categoryIds is list &&
+          data.categoryIds.size() <= 10 &&
+          (data.categoryIds.size() == 0 || data.categoryIds[0] is string)
+        )) &&
         data.customSphere is string && data.customSphere.size() <= 120 &&
+        (!('applicantType' in data) || data.applicantType in ['', 'man', 'woman', 'couple', 'two_people']) &&
+        (!('relocationReadiness' in data) || data.relocationReadiness in ['local_only', 'poland_wide', 'eu_wide']) &&
+        (!('preferredCountries' in data) || (
+          data.preferredCountries is list &&
+          data.preferredCountries.size() <= 5 &&
+          (data.preferredCountries.size() == 0 || data.preferredCountries.hasOnly(['PL', 'DE', 'ES', 'FR', 'NO']))
+        )) &&
+        (!('currentLocation' in data) || data.currentLocation in ['in_poland', 'in_eu', 'in_ukraine']) &&
+        (!('startUrgency' in data) || data.startUrgency in ['asap', '1_2_weeks', 'month', 'browsing']) &&
+        (!('nightShiftsOk' in data) || data.nightShiftsOk is bool) &&
+        (!('preferredHours' in data) || data.preferredHours in ['8h', '10_12h', 'any']) &&
+        (!('coldEnvironmentOk' in data) || data.coldEnvironmentOk is bool) &&
         data.experience is string && data.experience.size() <= 2000 &&
         data.documentStatus in ['pesel_ukr', 'karta_pobytu', 'work_visa', 'biometrics', 'eu_citizen', 'other'] &&
         data.polishLevel in ['none', 'basic', 'conversational', 'fluent'] &&
@@ -186,11 +223,12 @@ service cloud.firestore {
 
     function isValidVacancyNote(data, vacancyId) {
       return data.keys().hasAll(['vacancyId', 'factoryName', 'note', 'updatedAt']) &&
-        data.keys().hasOnly(['vacancyId', 'factoryName', 'note', 'updatedAt']) &&
+        data.keys().hasOnly(['vacancyId', 'factoryName', 'note', 'maxAgeLimit', 'updatedAt']) &&
         data.vacancyId == vacancyId &&
         isValidId(data.vacancyId) &&
         data.factoryName is string && data.factoryName.size() <= 200 &&
         data.note is string && data.note.size() <= 1500 &&
+        (!('maxAgeLimit' in data) || data.maxAgeLimit == null || (data.maxAgeLimit is number && data.maxAgeLimit >= 18 && data.maxAgeLimit <= 80)) &&
         data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 64;
     }
 
@@ -202,7 +240,7 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'candidateId', 'candidateName', 'vacancyId', 'agencyName', 'factoryName',
-          'amount', 'currency', 'isPaid', 'arrivalDate', 'employmentDate',
+          'amount', 'currency', 'workStage', 'isPaid', 'arrivalDate', 'employmentDate',
           'paymentTermDays', 'dueDate', 'paidDate', 'note', 'createdAt', 'updatedAt'
         ]) &&
         data.id == payoutId &&
@@ -214,6 +252,7 @@ service cloud.firestore {
         data.factoryName is string && data.factoryName.size() <= 200 &&
         data.amount is number && data.amount >= 0 && data.amount <= 1000000 &&
         data.currency in ['PLN', 'EUR', 'USD', 'UAH'] &&
+        (!('workStage' in data) || data.workStage in ['departed', 'started', 'completed', 'left_early']) &&
         data.isPaid is bool &&
         data.arrivalDate is string && data.arrivalDate.size() <= 20 &&
         data.employmentDate is string && data.employmentDate.size() <= 20 &&
@@ -221,6 +260,32 @@ service cloud.firestore {
         data.dueDate is string && data.dueDate.size() <= 20 &&
         data.paidDate is string && data.paidDate.size() <= 20 &&
         data.note is string && data.note.size() <= 1000 &&
+        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPartnerAgency(data, agencyId) {
+      return data.keys().hasAll([
+          'id', 'name', 'coordinatorName', 'phone', 'messenger',
+          'defaultAmount', 'defaultCurrency', 'defaultPaymentTermDays',
+          'factories', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'coordinatorName', 'phone', 'messenger',
+          'defaultAmount', 'defaultCurrency', 'defaultPaymentTermDays',
+          'factories', 'notes', 'createdAt', 'updatedAt'
+        ]) &&
+        data.id == agencyId &&
+        isValidId(data.id) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 200 &&
+        data.coordinatorName is string && data.coordinatorName.size() <= 150 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.messenger is string && data.messenger.size() <= 120 &&
+        data.defaultAmount is number && data.defaultAmount >= 0 && data.defaultAmount <= 1000000 &&
+        data.defaultCurrency in ['PLN', 'EUR', 'USD', 'UAH'] &&
+        data.defaultPaymentTermDays is number && data.defaultPaymentTermDays >= 0 && data.defaultPaymentTermDays <= 365 &&
+        data.factories is string && data.factories.size() <= 1000 &&
+        data.notes is string && data.notes.size() <= 1500 &&
         data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64 &&
         data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 64;
     }
@@ -236,7 +301,10 @@ service cloud.firestore {
         isAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'cityId', 'categoryId', 'salary', 'tags',
-          'shortDescription', 'fullDescription', 'status'
+          'shortDescription', 'fullDescription', 'status',
+          'nextArrivalDate', 'spotsLeft', 'requiresSanepid',
+          'locationRequirement', 'shiftType', 'workHours', 'temperatureType',
+          'polishRequirement', 'requiredDriverCategories', 'hasPit0Bonus'
         ]);
       allow delete: if isValidId(vacancyId) && isAdmin();
     }
@@ -308,7 +376,7 @@ service cloud.firestore {
         isValidId(vacancyId) &&
         incoming().vacancyId == existing().vacancyId &&
         isAdmin() &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['factoryName', 'note', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['factoryName', 'note', 'maxAgeLimit', 'updatedAt']);
       allow delete: if isValidId(vacancyId) && isAdmin();
     }
 
@@ -324,10 +392,28 @@ service cloud.firestore {
         isAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'candidateId', 'candidateName', 'vacancyId', 'agencyName', 'factoryName',
-          'amount', 'currency', 'isPaid', 'arrivalDate', 'employmentDate',
+          'amount', 'currency', 'workStage', 'isPaid', 'arrivalDate', 'employmentDate',
           'paymentTermDays', 'dueDate', 'paidDate', 'note', 'updatedAt'
         ]);
       allow delete: if isValidId(payoutId) && isAdmin();
+    }
+
+    // --- Collection 8: Private Admin-Only Partner Recruiting Agencies Directory ---
+    match /partner_agencies/{agencyId} {
+      allow get: if isValidId(agencyId) && isAdmin();
+      allow list: if isBootstrappedAdmin();
+      allow create: if isValidId(agencyId) && isValidPartnerAgency(incoming(), agencyId) && isAdmin();
+      allow update: if isValidPartnerAgency(incoming(), agencyId) &&
+        isValidId(agencyId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin() &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'coordinatorName', 'phone', 'messenger',
+          'defaultAmount', 'defaultCurrency', 'defaultPaymentTermDays',
+          'factories', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(agencyId) && isAdmin();
     }
   }
 }

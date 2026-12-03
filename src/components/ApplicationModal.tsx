@@ -3,15 +3,22 @@ import { AnimatePresence, motion } from 'motion/react';
 import { Camera, CheckCircle2, FileCheck2, Send, X } from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
 import {
+  ApplicantType,
   Candidate,
+  CandidateLocation,
   Category,
+  CountryCode,
   DocumentStatus,
   DriverCategory,
   Language,
   PolishLevel,
+  PreferredHours,
+  RelocationReadiness,
   SanepidStatus,
+  StartUrgency,
   Vacancy,
 } from '../types';
+import { EUROPEAN_COUNTRIES } from '../services/storageService';
 import { sanitizePhoneDigits } from '../services/telegramService';
 
 interface ApplicationModalProps {
@@ -49,6 +56,161 @@ const DOC_STATUSES: DocumentStatus[] = [
 const POLISH_LEVELS: PolishLevel[] = ['none', 'basic', 'conversational', 'fluent'];
 const SANEPID_STATUSES: SanepidStatus[] = ['has', 'no', 'willing'];
 
+const QUICK_COPY: Record<
+  Language,
+  {
+    applicantTypeLabel: string;
+    applicantTypes: Record<Exclude<ApplicantType, ''>, string>;
+    currentLocationLabel: string;
+    locations: Record<CandidateLocation, string>;
+    startUrgencyLabel: string;
+    urgencies: Record<StartUrgency, string>;
+    relocationLabel: string;
+    relocations: Record<RelocationReadiness, string>;
+    countriesLabel: string;
+    multiSphereHint: string;
+    workConditionsTitle: string;
+    nightShiftsLabel: string;
+    nightYes: string;
+    nightNo: string;
+    hoursLabel: string;
+    hoursOptions: Record<PreferredHours, string>;
+    coldLabel: string;
+    coldYes: string;
+    coldNo: string;
+  }
+> = {
+  ru: {
+    applicantTypeLabel: 'Кто ищет работу',
+    applicantTypes: {
+      man: 'Мужчина',
+      woman: 'Женщина',
+      couple: 'Семейная пара',
+      two_people: '2 человека вместе',
+    },
+    currentLocationLabel: 'Где вы сейчас находитесь',
+    locations: {
+      in_poland: 'Уже в Польше',
+      in_eu: 'В другой стране ЕС',
+      in_ukraine: 'В Украине',
+    },
+    startUrgencyLabel: 'Когда готовы выйти на работу',
+    urgencies: {
+      asap: 'Срочно (1–3 дня)',
+      '1_2_weeks': 'Через 1–2 недели',
+      month: 'Через месяц',
+      browsing: 'Пока присматриваюсь',
+    },
+    relocationLabel: 'Готовность к переезду',
+    relocations: {
+      local_only: 'Только мой город',
+      poland_wide: 'По всей Польше',
+      eu_wide: 'Другие страны ЕС',
+    },
+    countriesLabel: 'Какие страны рассматриваете',
+    multiSphereHint: 'Можно выбрать несколько сфер сразу',
+    workConditionsTitle: 'Условия работы и график',
+    nightShiftsLabel: 'Ночные смены',
+    nightYes: 'Готов к ночным',
+    nightNo: 'Только дневные',
+    hoursLabel: 'Желаемый график',
+    hoursOptions: {
+      any: 'Любой',
+      '10_12h': '10–12 часов',
+      '8h': '8 часов',
+    },
+    coldLabel: 'Прохладный цех (+2…+8°C)',
+    coldYes: 'Готов',
+    coldNo: 'Только тёплое помещение',
+  },
+  ua: {
+    applicantTypeLabel: 'Хто шукає роботу',
+    applicantTypes: {
+      man: 'Чоловік',
+      woman: 'Жінка',
+      couple: 'Сімейна пара',
+      two_people: '2 людини разом',
+    },
+    currentLocationLabel: 'Де ви зараз перебуваєте',
+    locations: {
+      in_poland: 'Вже у Польщі',
+      in_eu: 'В іншій країні ЄС',
+      in_ukraine: 'В Україні',
+    },
+    startUrgencyLabel: 'Коли готові вийти на роботу',
+    urgencies: {
+      asap: 'Терміново (1–3 дні)',
+      '1_2_weeks': 'Через 1–2 тижні',
+      month: 'Через місяць',
+      browsing: 'Поки приглядаюсь',
+    },
+    relocationLabel: 'Готовність до переїзду',
+    relocations: {
+      local_only: 'Тільки моє місто',
+      poland_wide: 'По всій Польщі',
+      eu_wide: 'Інші країни ЄС',
+    },
+    countriesLabel: 'Які країни розглядаєте',
+    multiSphereHint: 'Можна обрати кілька сфер одразу',
+    workConditionsTitle: 'Умови роботи та графік',
+    nightShiftsLabel: 'Нічні зміни',
+    nightYes: 'Готовий до нічних',
+    nightNo: 'Тільки денні',
+    hoursLabel: 'Бажаний графік',
+    hoursOptions: {
+      any: 'Будь-який',
+      '10_12h': '10–12 годин',
+      '8h': '8 годин',
+    },
+    coldLabel: 'Прохолодний цех (+2…+8°C)',
+    coldYes: 'Готовий',
+    coldNo: 'Тільки тепле приміщення',
+  },
+  pl: {
+    applicantTypeLabel: 'Kto szuka pracy',
+    applicantTypes: {
+      man: 'Mężczyzna',
+      woman: 'Kobieta',
+      couple: 'Para',
+      two_people: '2 osoby razem',
+    },
+    currentLocationLabel: 'Gdzie obecnie przebywasz',
+    locations: {
+      in_poland: 'Już w Polsce',
+      in_eu: 'W innym kraju UE',
+      in_ukraine: 'Na Ukrainie',
+    },
+    startUrgencyLabel: 'Kiedy możesz zacząć pracę',
+    urgencies: {
+      asap: 'Pilnie (1–3 dni)',
+      '1_2_weeks': 'Za 1–2 tygodnie',
+      month: 'Za miesiąc',
+      browsing: 'Na razie sprawdzam',
+    },
+    relocationLabel: 'Gotowość do relokacji',
+    relocations: {
+      local_only: 'Tylko moje miasto',
+      poland_wide: 'Cała Polska',
+      eu_wide: 'Inne kraje UE',
+    },
+    countriesLabel: 'Jakie kraje bierzesz pod uwagę',
+    multiSphereHint: 'Możesz wybrać kilka branż naraz',
+    workConditionsTitle: 'Warunki pracy i grafik',
+    nightShiftsLabel: 'Zmiany nocne',
+    nightYes: 'Tak, mogą być nocne',
+    nightNo: 'Tylko dzienne',
+    hoursLabel: 'Preferowany grafik',
+    hoursOptions: {
+      any: 'Dowolny',
+      '10_12h': '10–12 godzin',
+      '8h': '8 godzin',
+    },
+    coldLabel: 'Chłodna hala (+2…+8°C)',
+    coldYes: 'Tak, pasuje',
+    coldNo: 'Tylko ciepłe pomieszczenie',
+  },
+};
+
 export function ApplicationModal({
   isOpen,
   vacancy,
@@ -60,6 +222,7 @@ export function ApplicationModal({
   onSubmitCandidate,
 }: ApplicationModalProps) {
   const dict = translations[lang];
+  const qc = QUICK_COPY[lang];
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -69,10 +232,20 @@ export function ApplicationModal({
     viber: false,
   });
   const [telegramUsername, setTelegramUsername] = useState('');
+  const [applicantType, setApplicantType] = useState<ApplicantType>('');
   const [age, setAge] = useState('');
   const [currentCity, setCurrentCity] = useState('');
-  const [categoryId, setCategoryId] = useState('');
+  const [currentLocation, setCurrentLocation] = useState<CandidateLocation>('in_poland');
+  const [startUrgency, setStartUrgency] = useState<StartUrgency>('asap');
+  const [relocationReadiness, setRelocationReadiness] =
+    useState<RelocationReadiness>('poland_wide');
+  const [preferredCountries, setPreferredCountries] = useState<CountryCode[]>(['PL']);
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
+  const [customSphereEnabled, setCustomSphereEnabled] = useState(false);
   const [customSphere, setCustomSphere] = useState('');
+  const [nightShiftsOk, setNightShiftsOk] = useState(true);
+  const [preferredHours, setPreferredHours] = useState<PreferredHours>('any');
+  const [coldEnvironmentOk, setColdEnvironmentOk] = useState(true);
   const [experience, setExperience] = useState('');
   const [documentStatus, setDocumentStatus] = useState<DocumentStatus>('pesel_ukr');
   const [polishLevel, setPolishLevel] = useState<PolishLevel>('basic');
@@ -94,9 +267,9 @@ export function ApplicationModal({
       setSubmitted(false);
       setSubmitting(false);
       if (vacancy) {
-        setCategoryId(vacancy.categoryId);
+        setSelectedCategoryIds(vacancy.categoryId ? [vacancy.categoryId] : []);
       } else if (categories.length > 0) {
-        setCategoryId(categories[0].id);
+        setSelectedCategoryIds([categories[0].id]);
       }
     }
   }, [isOpen, vacancy, categories]);
@@ -106,9 +279,19 @@ export function ApplicationModal({
     setPhone('');
     setMessengers({ telegram: true, whatsapp: true, viber: false });
     setTelegramUsername('');
+    setApplicantType('');
     setAge('');
     setCurrentCity('');
+    setCurrentLocation('in_poland');
+    setStartUrgency('asap');
+    setRelocationReadiness('poland_wide');
+    setPreferredCountries(['PL']);
+    setSelectedCategoryIds(categories.length > 0 ? [categories[0].id] : []);
+    setCustomSphereEnabled(false);
     setCustomSphere('');
+    setNightShiftsOk(true);
+    setPreferredHours('any');
+    setColdEnvironmentOk(true);
     setExperience('');
     setDocumentStatus('pesel_ukr');
     setPolishLevel('basic');
@@ -126,6 +309,21 @@ export function ApplicationModal({
     setDriverCategories((prev) =>
       prev.includes(cat) ? prev.filter((item) => item !== cat) : [...prev, cat]
     );
+  };
+
+  const toggleCategoryId = (catId: string) => {
+    setSelectedCategoryIds((prev) =>
+      prev.includes(catId) ? prev.filter((item) => item !== catId) : [...prev, catId]
+    );
+  };
+
+  const togglePreferredCountry = (code: CountryCode) => {
+    setPreferredCountries((prev) => {
+      if (prev.includes(code)) {
+        return prev.length > 1 ? prev.filter((c) => c !== code) : prev;
+      }
+      return [...prev, code];
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -153,6 +351,14 @@ export function ApplicationModal({
       const rawTitle = vacancy ? pickLocalized(vacancy.title, lang) : '';
       const numberedSnapshot =
         vacancy && vacancyNumber ? `№${vacancyNumber} · ${rawTitle}` : rawTitle;
+      const finalCategoryIds = selectedCategoryIds.slice(0, 10);
+      const finalCountries: CountryCode[] =
+        relocationReadiness === 'eu_wide'
+          ? preferredCountries.length > 0
+            ? preferredCountries
+            : ['PL', 'DE']
+          : ['PL'];
+
       await onSubmitCandidate({
         vacancyId: vacancy ? vacancy.id : null,
         vacancyTitleSnapshot: numberedSnapshot,
@@ -162,8 +368,17 @@ export function ApplicationModal({
         telegramUsername: telegramUsername.trim(),
         age: parsedAge && !Number.isNaN(parsedAge) ? parsedAge : null,
         currentCity: currentCity.trim(),
-        categoryId: categoryId === '__custom__' ? '' : categoryId,
-        customSphere: categoryId === '__custom__' ? customSphere.trim() : '',
+        categoryId: finalCategoryIds[0] || '',
+        categoryIds: finalCategoryIds,
+        customSphere: customSphereEnabled ? customSphere.trim() : '',
+        applicantType,
+        relocationReadiness,
+        preferredCountries: finalCountries,
+        currentLocation,
+        startUrgency,
+        nightShiftsOk,
+        preferredHours,
+        coldEnvironmentOk,
         experience: experience.trim(),
         documentStatus,
         polishLevel,
@@ -184,6 +399,13 @@ export function ApplicationModal({
 
   const inputBase =
     'w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2.5 text-sm font-medium text-[#2E1065] placeholder:text-[#6B4C8A]/85 transition-colors focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]';
+
+  const quickBtnClass = (active: boolean) =>
+    `min-h-[36px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
+      active
+        ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+        : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
+    }`;
 
   return (
     <AnimatePresence>
@@ -379,6 +601,25 @@ export function ApplicationModal({
                     </div>
                   </div>
 
+                  {/* 1. Who is looking for work (Man / Woman / Couple / 2 people) */}
+                  <div>
+                    <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                      {qc.applicantTypeLabel}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {(['man', 'woman', 'couple', 'two_people'] as const).map((type) => (
+                        <button
+                          key={type}
+                          type="button"
+                          onClick={() => setApplicantType((prev) => (prev === type ? '' : type))}
+                          className={quickBtnClass(applicantType === type)}
+                        >
+                          {qc.applicantTypes[type]}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   {/* Age & Current City */}
                   <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
@@ -409,30 +650,133 @@ export function ApplicationModal({
                     </div>
                   </div>
 
-                  {/* Sphere / Category + optional custom sphere */}
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  {/* 2 & 3. Current location + Start urgency + Relocation & Countries */}
+                  <div className="space-y-4 rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/65 p-4">
                     <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.sphere}
-                      </label>
-                      <select
-                        value={categoryId}
-                        onChange={(e) => setCategoryId(e.target.value)}
-                        className={inputBase}
-                      >
-                        {categories.map((cat) => (
-                          <option key={cat.id} value={cat.id}>
-                            {pickLocalized(cat.name, lang)}
-                          </option>
+                      <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                        {qc.currentLocationLabel}
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {(['in_poland', 'in_eu', 'in_ukraine'] as CandidateLocation[]).map((loc) => (
+                          <button
+                            key={loc}
+                            type="button"
+                            onClick={() => setCurrentLocation(loc)}
+                            className={quickBtnClass(currentLocation === loc)}
+                          >
+                            {qc.locations[loc]}
+                          </button>
                         ))}
-                        <option value="__custom__">{dict.form.sphereCustomOption}</option>
-                      </select>
+                      </div>
                     </div>
-                    {categoryId === '__custom__' && (
-                      <div>
-                        <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                          {dict.form.customSpherePlaceholder}
-                        </label>
+
+                    <div>
+                      <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                        {qc.startUrgencyLabel}
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {(['asap', '1_2_weeks', 'month', 'browsing'] as StartUrgency[]).map(
+                          (urg) => (
+                            <button
+                              key={urg}
+                              type="button"
+                              onClick={() => setStartUrgency(urg)}
+                              className={quickBtnClass(startUrgency === urg)}
+                            >
+                              {qc.urgencies[urg]}
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                        {qc.relocationLabel}
+                      </span>
+                      <div className="flex flex-wrap gap-2">
+                        {(['local_only', 'poland_wide', 'eu_wide'] as RelocationReadiness[]).map(
+                          (rel) => (
+                            <button
+                              key={rel}
+                              type="button"
+                              onClick={() => {
+                                setRelocationReadiness(rel);
+                                if (rel === 'eu_wide' && preferredCountries.length <= 1) {
+                                  setPreferredCountries(['PL', 'DE']);
+                                }
+                              }}
+                              className={quickBtnClass(relocationReadiness === rel)}
+                            >
+                              {qc.relocations[rel]}
+                            </button>
+                          )
+                        )}
+                      </div>
+
+                      {relocationReadiness === 'eu_wide' && (
+                        <div className="mt-3 border-t border-amber-900/15 pt-3">
+                          <span className="mb-2 block text-[11px] font-bold text-[#5B3E82]">
+                            {qc.countriesLabel}
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {EUROPEAN_COUNTRIES.map((country) => {
+                              const active = preferredCountries.includes(country.code);
+                              return (
+                                <button
+                                  key={country.code}
+                                  type="button"
+                                  onClick={() => togglePreferredCountry(country.code)}
+                                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                    active
+                                      ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                      : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7]'
+                                  }`}
+                                >
+                                  {country.flag} {pickLocalized(country.name, lang)}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 4. Multi-select Spheres / Categories */}
+                  <div>
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-xs font-bold text-[#2E1065]">
+                        {dict.form.sphere}
+                      </span>
+                      <span className="text-[11px] font-medium text-[#6B4C8A]">
+                        {qc.multiSphereHint}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {categories.map((cat) => {
+                        const active = selectedCategoryIds.includes(cat.id);
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => toggleCategoryId(cat.id)}
+                            className={quickBtnClass(active)}
+                          >
+                            {pickLocalized(cat.name, lang)}
+                          </button>
+                        );
+                      })}
+                      <button
+                        type="button"
+                        onClick={() => setCustomSphereEnabled((v) => !v)}
+                        className={quickBtnClass(customSphereEnabled)}
+                      >
+                        + {dict.form.sphereCustomOption}
+                      </button>
+                    </div>
+                    {customSphereEnabled && (
+                      <div className="mt-2.5">
                         <input
                           type="text"
                           value={customSphere}
@@ -444,13 +788,103 @@ export function ApplicationModal({
                     )}
                   </div>
 
+                  {/* 5 & 6. Work conditions: Night shifts, Preferred hours, Cool facility */}
+                  <div className="space-y-3 rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/65 p-4">
+                    <span className="block text-xs font-extrabold uppercase tracking-wide text-[#5B3E82]">
+                      {qc.workConditionsTitle}
+                    </span>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div>
+                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                          {qc.nightShiftsLabel}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setNightShiftsOk(true)}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                              nightShiftsOk
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            {qc.nightYes}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setNightShiftsOk(false)}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                              !nightShiftsOk
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            {qc.nightNo}
+                          </button>
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                          {qc.hoursLabel}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(['any', '10_12h', '8h'] as PreferredHours[]).map((h) => (
+                            <button
+                              key={h}
+                              type="button"
+                              onClick={() => setPreferredHours(h)}
+                              className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                preferredHours === h
+                                  ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                  : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                              }`}
+                            >
+                              {qc.hoursOptions[h]}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div>
+                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                          {qc.coldLabel}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setColdEnvironmentOk(true)}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                              coldEnvironmentOk
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            {qc.coldYes}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setColdEnvironmentOk(false)}
+                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                              !coldEnvironmentOk
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            {qc.coldNo}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
                   {/* Work Experience (NO education field) */}
                   <div>
                     <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
                       {dict.form.experience}
                     </label>
                     <textarea
-                      rows={3}
+                      rows={2}
                       value={experience}
                       onChange={(e) => setExperience(e.target.value)}
                       placeholder={dict.form.experiencePlaceholder}

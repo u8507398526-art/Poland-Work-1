@@ -14,7 +14,17 @@
         "shortDescription": { "type": "object", "description": "LocalizedText {ru, ua, pl}, each <= 600 chars" },
         "fullDescription": { "type": "object", "description": "LocalizedText {ru, ua, pl}, each <= 4000 chars" },
         "status": { "type": "string", "enum": ["active", "archived"] },
-        "createdAt": { "type": "string", "maxLength": 64 }
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "nextArrivalDate": { "type": "string", "maxLength": 20 },
+        "spotsLeft": { "type": "number" },
+        "requiresSanepid": { "type": "boolean" },
+        "locationRequirement": { "type": "string", "enum": ["in_poland_only", "accepts_abroad"] },
+        "shiftType": { "type": "string", "enum": ["day_only", "day_and_night"] },
+        "workHours": { "type": "string", "enum": ["8h", "10_12h", "flexible"] },
+        "temperatureType": { "type": "string", "enum": ["warm", "cool"] },
+        "polishRequirement": { "type": "string", "enum": ["none", "basic", "conversational"] },
+        "requiredDriverCategories": { "type": "array", "description": "Up to 5 required categories: B, C, C+E, D, UDT" },
+        "hasPit0Bonus": { "type": "boolean" }
       },
       "required": ["id", "title", "cityId", "categoryId", "salary", "tags", "shortDescription", "fullDescription", "status", "createdAt"]
     },
@@ -34,7 +44,16 @@
         "age": { "type": "number" },
         "currentCity": { "type": "string", "maxLength": 100 },
         "categoryId": { "type": "string", "maxLength": 64 },
+        "categoryIds": { "type": "array", "description": "Multi-select spheres (up to 10 category IDs)" },
         "customSphere": { "type": "string", "maxLength": 120 },
+        "applicantType": { "type": "string", "enum": ["", "man", "woman", "couple", "two_people"] },
+        "relocationReadiness": { "type": "string", "enum": ["local_only", "poland_wide", "eu_wide"] },
+        "preferredCountries": { "type": "array", "description": "Up to 5 European country codes: PL, DE, ES, FR, NO" },
+        "currentLocation": { "type": "string", "enum": ["in_poland", "in_eu", "in_ukraine"] },
+        "startUrgency": { "type": "string", "enum": ["asap", "1_2_weeks", "month", "browsing"] },
+        "nightShiftsOk": { "type": "boolean" },
+        "preferredHours": { "type": "string", "enum": ["8h", "10_12h", "any"] },
+        "coldEnvironmentOk": { "type": "boolean" },
         "experience": { "type": "string", "maxLength": 2000 },
         "documentStatus": { "type": "string", "enum": ["pesel_ukr", "karta_pobytu", "work_visa", "biometrics", "eu_citizen", "other"] },
         "polishLevel": { "type": "string", "enum": ["none", "basic", "conversational", "fluent"] },
@@ -94,6 +113,7 @@
         "vacancyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "factoryName": { "type": "string", "maxLength": 200 },
         "note": { "type": "string", "maxLength": 1500 },
+        "maxAgeLimit": { "type": "number", "description": "Strictly admin-only agency age limit (18..80) or null" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["vacancyId", "factoryName", "note", "updatedAt"]
@@ -111,6 +131,7 @@
         "factoryName": { "type": "string", "maxLength": 200 },
         "amount": { "type": "number" },
         "currency": { "type": "string", "enum": ["PLN", "EUR", "USD", "UAH"] },
+        "workStage": { "type": "string", "enum": ["departed", "started", "completed", "left_early"] },
         "isPaid": { "type": "boolean" },
         "arrivalDate": { "type": "string", "maxLength": 20 },
         "employmentDate": { "type": "string", "maxLength": 20 },
@@ -122,6 +143,26 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "candidateName", "agencyName", "factoryName", "amount", "currency", "isPaid", "arrivalDate", "employmentDate", "paymentTermDays", "dueDate", "paidDate", "note", "createdAt", "updatedAt"]
+    },
+    "PartnerAgency": {
+      "title": "PartnerAgency",
+      "description": "Strictly admin-only directory of partner recruiting agencies, coordinator contacts, default commission rates (e.g., 400/500 PLN), standard payment terms (14/30 days), and factory lists.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "coordinatorName": { "type": "string", "maxLength": 150 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "messenger": { "type": "string", "maxLength": 120 },
+        "defaultAmount": { "type": "number" },
+        "defaultCurrency": { "type": "string", "enum": ["PLN", "EUR", "USD", "UAH"] },
+        "defaultPaymentTermDays": { "type": "number" },
+        "factories": { "type": "string", "maxLength": 1000 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "name", "coordinatorName", "phone", "messenger", "defaultAmount", "defaultCurrency", "defaultPaymentTermDays", "factories", "notes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -152,6 +193,10 @@
     "/candidate_payouts/{payoutId}": {
       "schema": { "$ref": "#/entities/CandidatePayout" },
       "description": "Strictly admin-only recruiter commission/payout accounting records. Never readable or writable by public visitors."
+    },
+    "/partner_agencies/{agencyId}": {
+      "schema": { "$ref": "#/entities/PartnerAgency" },
+      "description": "Strictly admin-only partner recruiting agencies and coordinator directory. Never readable or writable by public visitors."
     }
   }
 }

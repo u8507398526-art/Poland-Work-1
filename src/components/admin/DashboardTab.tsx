@@ -91,7 +91,7 @@ export function DashboardTab({
       .join(' + ');
   };
 
-  const unpaidPayouts = payouts.filter((p) => !p.isPaid);
+  const unpaidPayouts = payouts.filter((p) => !p.isPaid && p.workStage !== 'left_early');
   const paidPayouts = payouts.filter((p) => p.isPaid);
 
   const urgentPayouts = unpaidPayouts

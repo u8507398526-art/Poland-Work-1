@@ -148,7 +148,10 @@ function buildSafeTelegramHref(username: string, phone: string): string {
   return digits ? `https://t.me/+${digits}` : '';
 }
 
-function formatServerCandidateTelegramHtml(body: Record<string, unknown>): {
+function formatServerCandidateTelegramHtml(
+  body: Record<string, unknown>,
+  crmBaseUrl: string
+): {
   valid: boolean;
   html: string;
 } {
@@ -158,9 +161,20 @@ function formatServerCandidateTelegramHtml(body: Record<string, unknown>): {
   if (fullName.length < 2 || digits.length < 7 || body.rodoAccepted !== true) {
     return { valid: false, html: '' };
   }
+  const rawCandidateId = clampString(body.candidateId, 128);
+  const safeCandidateId = /^[a-zA-Z0-9_-]{1,128}$/.test(rawCandidateId) ? rawCandidateId : '';
+  const crmMatchUrl =
+    crmBaseUrl && safeCandidateId
+      ? `${crmBaseUrl}/?matchCandidate=${encodeURIComponent(safeCandidateId)}`
+      : '';
 
   const vacancyLabel = clampString(body.vacancyLabel, 240) || 'Анкета в базу (общая)';
-  const sphereLabel = clampString(body.sphereLabel, 120) || '—';
+  const sphereLabel = clampString(body.sphereLabel, 240) || '—';
+  const applicantTypeLabel = clampString(body.applicantTypeLabel, 80);
+  const locationLabel = clampString(body.locationLabel, 80);
+  const urgencyLabel = clampString(body.urgencyLabel, 80);
+  const relocationLabel = clampString(body.relocationLabel, 180);
+  const workConditionsLabel = clampString(body.workConditionsLabel, 180);
   const currentCity = clampString(body.currentCity, 100) || '—';
   const ageNum =
     typeof body.age === 'number' && Number.isFinite(body.age) && body.age >= 16 && body.age <= 90
@@ -185,9 +199,14 @@ function formatServerCandidateTelegramHtml(body: Record<string, unknown>): {
     `📌 <b>Вакансия:</b> ${escapeTelegramHtml(vacancyLabel)}`,
     ``,
     `👤 <b>Кандидат:</b> ${escapeTelegramHtml(fullName)}`,
+    applicantTypeLabel ? `👥 <b>Кто ищет:</b> ${escapeTelegramHtml(applicantTypeLabel)}` : '',
     ageNum ? `🎂 <b>Возраст:</b> ${ageNum}` : '',
+    locationLabel ? `🌍 <b>Где сейчас:</b> ${escapeTelegramHtml(locationLabel)}` : '',
+    urgencyLabel ? `⏱ <b>Выход:</b> ${escapeTelegramHtml(urgencyLabel)}` : '',
     `📍 <b>Город сейчас:</b> ${escapeTelegramHtml(currentCity)}`,
-    `💼 <b>Сфера:</b> ${escapeTelegramHtml(sphereLabel)}`,
+    relocationLabel ? `🧭 <b>Переезд:</b> ${escapeTelegramHtml(relocationLabel)}` : '',
+    `💼 <b>Сферы:</b> ${escapeTelegramHtml(sphereLabel)}`,
+    workConditionsLabel ? `⚙️ <b>Условия:</b> ${escapeTelegramHtml(workConditionsLabel)}` : '',
     `📄 <b>Документы:</b> ${escapeTelegramHtml(documentLabel)}`,
     `🗣 <b>Польский:</b> ${escapeTelegramHtml(polishLabel)}`,
     `🩺 <b>Санкнижка:</b> ${escapeTelegramHtml(sanepidLabel)}`,
@@ -206,6 +225,8 @@ function formatServerCandidateTelegramHtml(body: Record<string, unknown>): {
     waUrl ? `• <a href="${waUrl}">Написать в WhatsApp</a>` : '',
     tgUrl ? `• <a href="${tgUrl}">Открыть Telegram</a>` : '',
     viberUrl ? `• Viber: <code>${viberUrl}</code>` : '',
+    crmMatchUrl ? `` : '',
+    crmMatchUrl ? `🔎 <a href="${crmMatchUrl}">Подобрать вакансию в CRM</a>` : '',
   ].filter(Boolean);
 
   return { valid: true, html: lines.join('\n') };
@@ -267,7 +288,14 @@ async function createServer() {
 
       const bodyObj =
         req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-      const formatted = formatServerCandidateTelegramHtml(bodyObj);
+      const envAppUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+      const protoHeader = req.headers['x-forwarded-proto'];
+      const proto = typeof protoHeader === 'string' ? protoHeader.split(',')[0].trim() : req.protocol;
+      const host = req.get('host') || '';
+      const inferredBase = host && (proto === 'http' || proto === 'https') ? `${proto}://${host}` : '';
+      const crmBaseUrl = /^https?:\/\//i.test(envAppUrl) ? envAppUrl : inferredBase;
+
+      const formatted = formatServerCandidateTelegramHtml(bodyObj, crmBaseUrl);
       if (!formatted.valid) {
         res.status(400).json({ sent: false, reason: 'invalid_payload' });
         return;

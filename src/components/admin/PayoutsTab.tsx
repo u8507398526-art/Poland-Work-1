@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -27,7 +27,9 @@ import {
   Candidate,
   CandidatePayout,
   Language,
+  PartnerAgency,
   PayoutCurrency,
+  PayoutWorkStage,
   Vacancy,
   VacancyPrivateNote,
 } from '../../types';
@@ -36,14 +38,38 @@ import { addDaysToIsoDate, formatShortDate, getExpiryInfo } from '../../utils/da
 interface PayoutsTabProps {
   lang: Language;
   payouts: CandidatePayout[];
+  agencies: PartnerAgency[];
   candidates: Candidate[];
   vacancies: Vacancy[];
   vacancyNotes: Record<string, VacancyPrivateNote>;
+  initialAgencyFilter?: string;
+  onClearInitialAgencyFilter?: () => void;
   onSavePayout: (payout: CandidatePayout) => Promise<void> | void;
   onDeletePayout: (payoutId: string) => Promise<void> | void;
   onOpenCandidate: (candidateId: string) => void;
   onShowToast: (msg: string) => void;
 }
+
+const WORK_STAGES: PayoutWorkStage[] = ['departed', 'started', 'completed', 'left_early'];
+
+const WORK_STAGE_STYLES: Record<PayoutWorkStage, { badge: string; activeBtn: string }> = {
+  departed: {
+    badge: 'border-purple-300 bg-[#F3E8FF] text-[#6B21A8]',
+    activeBtn: 'border-[#9333EA] bg-[#9333EA] text-white',
+  },
+  started: {
+    badge: 'border-amber-400 bg-amber-100 text-amber-950',
+    activeBtn: 'border-amber-600 bg-amber-600 text-white',
+  },
+  completed: {
+    badge: 'border-emerald-400 bg-emerald-100 text-emerald-950',
+    activeBtn: 'border-emerald-700 bg-emerald-700 text-white',
+  },
+  left_early: {
+    badge: 'border-rose-400 bg-rose-100 text-rose-900',
+    activeBtn: 'border-rose-600 bg-rose-600 text-white',
+  },
+};
 
 const CURRENCIES: PayoutCurrency[] = ['PLN', 'EUR', 'USD', 'UAH'];
 const AMOUNT_PRESETS = [300, 400, 500, 600];
@@ -101,14 +127,41 @@ function escapeCsvCell(val: string | number | boolean): string {
 export function PayoutsTab({
   lang,
   payouts,
+  agencies,
   candidates,
   vacancies,
   vacancyNotes,
+  initialAgencyFilter,
+  onClearInitialAgencyFilter,
   onSavePayout,
   onDeletePayout,
   onOpenCandidate,
   onShowToast,
 }: PayoutsTabProps) {
+  const stageLabels: Record<PayoutWorkStage, string> = useMemo(() => {
+    if (lang === 'ua') {
+      return {
+        departed: 'Виїхав',
+        started: 'Вийшов на зміну',
+        completed: 'Відпрацював строк',
+        left_early: 'Поїхав раніше',
+      };
+    }
+    if (lang === 'pl') {
+      return {
+        departed: 'Wyjechał',
+        started: 'Rozpoczął zmianę',
+        completed: 'Przepracował okres',
+        left_early: 'Wyjechał wcześniej',
+      };
+    }
+    return {
+      departed: 'Выехал',
+      started: 'Вышел на смену',
+      completed: 'Отработал срок',
+      left_early: 'Уехал раньше',
+    };
+  }, [lang]);
   const t = useMemo(() => {
     if (lang === 'ua') {
       return {
@@ -329,10 +382,18 @@ export function PayoutsTab({
   // Filters
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'due' | 'paid'>('all');
+  const [stageFilter, setStageFilter] = useState<'' | PayoutWorkStage>('');
   const [agencyFilter, setAgencyFilter] = useState('');
   const [factoryFilter, setFactoryFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialAgencyFilter) {
+      setAgencyFilter(initialAgencyFilter);
+      onClearInitialAgencyFilter?.();
+    }
+  }, [initialAgencyFilter, onClearInitialAgencyFilter]);
 
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -345,6 +406,7 @@ export function PayoutsTab({
   const [draftFactoryName, setDraftFactoryName] = useState('');
   const [draftAmount, setDraftAmount] = useState('');
   const [draftCurrency, setDraftCurrency] = useState<PayoutCurrency>('PLN');
+  const [draftWorkStage, setDraftWorkStage] = useState<PayoutWorkStage>('departed');
   const [draftIsPaid, setDraftIsPaid] = useState(false);
   const [draftArrivalDate, setDraftArrivalDate] = useState('');
   const [draftEmploymentDate, setDraftEmploymentDate] = useState('');
@@ -355,14 +417,17 @@ export function PayoutsTab({
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Distinct partner agencies from payouts
+  // Distinct partner agencies from directory + payouts
   const agencyOptions = useMemo(() => {
     const set = new Set<string>();
+    agencies.forEach((a) => {
+      if (a.name.trim()) set.add(a.name.trim());
+    });
     payouts.forEach((p) => {
       if (p.agencyName.trim()) set.add(p.agencyName.trim());
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [payouts]);
+  }, [agencies, payouts]);
 
   // Distinct factories from both payouts & vacancyNotes
   const factoryOptions = useMemo(() => {
@@ -386,11 +451,11 @@ export function PayoutsTab({
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [payouts]);
 
-  // Unpaid totals grouped by partner agency
+  // Unpaid totals grouped by partner agency (excluding left_early)
   const unpaidByAgency = useMemo(() => {
     const map = new Map<string, CandidatePayout[]>();
     payouts
-      .filter((p) => !p.isPaid && p.agencyName.trim())
+      .filter((p) => !p.isPaid && p.workStage !== 'left_early' && p.agencyName.trim())
       .forEach((p) => {
         const key = p.agencyName.trim();
         const arr = map.get(key) || [];
@@ -419,6 +484,9 @@ export function PayoutsTab({
       if (monthFilter && getMonthKey(p) !== monthFilter) {
         return false;
       }
+      if (stageFilter && p.workStage !== stageFilter) {
+        return false;
+      }
       if (q) {
         const vac = p.vacancyId ? vacancies.find((v) => v.id === p.vacancyId) : null;
         const hay = [
@@ -426,6 +494,7 @@ export function PayoutsTab({
           p.agencyName,
           p.factoryName,
           p.note,
+          stageLabels[p.workStage],
           vac?.title.ru,
           vac?.title.ua,
           vac?.title.pl,
@@ -437,11 +506,11 @@ export function PayoutsTab({
       }
       return true;
     });
-  }, [payouts, agencyFilter, factoryFilter, monthFilter, search, vacancies]);
+  }, [payouts, agencyFilter, factoryFilter, monthFilter, stageFilter, search, vacancies, stageLabels]);
 
   const dueNowItems = useMemo(() => {
     return baseScoped.filter((p) => {
-      if (p.isPaid) return false;
+      if (p.isPaid || p.workStage === 'left_early') return false;
       const due = getEffectiveDueDate(p);
       if (!due) return false;
       const info = getExpiryInfo(due);
@@ -452,10 +521,10 @@ export function PayoutsTab({
   const filtered = useMemo(() => {
     return baseScoped
       .filter((p) => {
-        if (statusFilter === 'unpaid') return !p.isPaid;
+        if (statusFilter === 'unpaid') return !p.isPaid && p.workStage !== 'left_early';
         if (statusFilter === 'paid') return p.isPaid;
         if (statusFilter === 'due') {
-          if (p.isPaid) return false;
+          if (p.isPaid || p.workStage === 'left_early') return false;
           const due = getEffectiveDueDate(p);
           if (!due) return false;
           const info = getExpiryInfo(due);
@@ -470,6 +539,8 @@ export function PayoutsTab({
         }
         // For unpaid payouts, surface earliest due date (overdue/upcoming) first
         if (!a.isPaid && !b.isPaid) {
+          if (a.workStage === 'left_early' && b.workStage !== 'left_early') return 1;
+          if (a.workStage !== 'left_early' && b.workStage === 'left_early') return -1;
           const dueA = getEffectiveDueDate(a);
           const dueB = getEffectiveDueDate(b);
           if (dueA && dueB && dueA !== dueB) return dueA.localeCompare(dueB);
@@ -482,16 +553,24 @@ export function PayoutsTab({
       });
   }, [baseScoped, statusFilter]);
 
-  const unpaidItems = useMemo(() => baseScoped.filter((p) => !p.isPaid), [baseScoped]);
+  const unpaidItems = useMemo(
+    () => baseScoped.filter((p) => !p.isPaid && p.workStage !== 'left_early'),
+    [baseScoped]
+  );
   const paidItems = useMemo(() => baseScoped.filter((p) => p.isPaid), [baseScoped]);
+  const validScopedItems = useMemo(
+    () => baseScoped.filter((p) => p.workStage !== 'left_early' || p.isPaid),
+    [baseScoped]
+  );
 
   const unpaidTotals = useMemo(() => sumByCurrency(unpaidItems), [unpaidItems]);
   const paidTotals = useMemo(() => sumByCurrency(paidItems), [paidItems]);
-  const allTotals = useMemo(() => sumByCurrency(baseScoped), [baseScoped]);
+  const allTotals = useMemo(() => sumByCurrency(validScopedItems), [validScopedItems]);
 
   const hasFilters =
     Boolean(search.trim()) ||
     statusFilter !== 'all' ||
+    Boolean(stageFilter) ||
     Boolean(agencyFilter) ||
     Boolean(factoryFilter) ||
     Boolean(monthFilter);
@@ -499,6 +578,7 @@ export function PayoutsTab({
   const resetFilters = () => {
     setSearch('');
     setStatusFilter('all');
+    setStageFilter('');
     setAgencyFilter('');
     setFactoryFilter('');
     setMonthFilter('');
@@ -514,22 +594,65 @@ export function PayoutsTab({
     }
   };
 
+  const applyPartnerAgencyPreset = (
+    agency: PartnerAgency,
+    empDateOverride?: string,
+    arrDateOverride?: string
+  ) => {
+    setDraftAgencyName(agency.name);
+    if (agency.defaultAmount > 0) {
+      setDraftAmount(String(agency.defaultAmount));
+    }
+    setDraftCurrency(agency.defaultCurrency);
+    const termStr = agency.defaultPaymentTermDays > 0 ? String(agency.defaultPaymentTermDays) : '14';
+    setDraftPaymentTermDays(termStr);
+    recalcDueDate(
+      empDateOverride !== undefined ? empDateOverride : draftEmploymentDate,
+      arrDateOverride !== undefined ? arrDateOverride : draftArrivalDate,
+      termStr
+    );
+  };
+
+  const handleAgencyNameInputChange = (val: string) => {
+    setDraftAgencyName(val);
+    const matched = agencies.find((a) => a.name.trim().toLowerCase() === val.trim().toLowerCase());
+    if (matched) {
+      if (matched.defaultAmount > 0) setDraftAmount(String(matched.defaultAmount));
+      setDraftCurrency(matched.defaultCurrency);
+      if (matched.defaultPaymentTermDays > 0) {
+        const termStr = String(matched.defaultPaymentTermDays);
+        setDraftPaymentTermDays(termStr);
+        recalcDueDate(draftEmploymentDate, draftArrivalDate, termStr);
+      }
+    }
+  };
+
   const openCreateModal = () => {
     const today = getTodayIsoDate();
+    const matchedFilterAgency = agencyFilter
+      ? agencies.find((a) => a.name.trim().toLowerCase() === agencyFilter.trim().toLowerCase())
+      : undefined;
+    const initialTerm = matchedFilterAgency?.defaultPaymentTermDays || 14;
+
     setEditingId(null);
     setEditingCreatedAt('');
     setDraftCandidateId('');
     setDraftCandidateName('');
     setDraftVacancyId('');
-    setDraftAgencyName(agencyFilter || '');
+    setDraftAgencyName(matchedFilterAgency?.name || agencyFilter || '');
     setDraftFactoryName('');
-    setDraftAmount('');
-    setDraftCurrency('PLN');
+    setDraftAmount(
+      matchedFilterAgency && matchedFilterAgency.defaultAmount > 0
+        ? String(matchedFilterAgency.defaultAmount)
+        : ''
+    );
+    setDraftCurrency(matchedFilterAgency?.defaultCurrency || 'PLN');
+    setDraftWorkStage('departed');
     setDraftIsPaid(false);
     setDraftArrivalDate(today);
     setDraftEmploymentDate('');
-    setDraftPaymentTermDays('14');
-    setDraftDueDate(addDaysToIsoDate(today, 14));
+    setDraftPaymentTermDays(String(initialTerm));
+    setDraftDueDate(addDaysToIsoDate(today, initialTerm));
     setDraftPaidDate('');
     setDraftNote('');
     setFormError(null);
@@ -546,6 +669,7 @@ export function PayoutsTab({
     setDraftFactoryName(payout.factoryName);
     setDraftAmount(payout.amount > 0 ? String(payout.amount) : '');
     setDraftCurrency(payout.currency);
+    setDraftWorkStage(payout.workStage || 'departed');
     setDraftIsPaid(payout.isPaid);
     setDraftArrivalDate(payout.arrivalDate);
     setDraftEmploymentDate(payout.employmentDate);
@@ -609,6 +733,7 @@ export function PayoutsTab({
       factoryName: draftFactoryName.trim(),
       amount: safeAmount,
       currency: draftCurrency,
+      workStage: draftWorkStage,
       isPaid: draftIsPaid,
       arrivalDate: draftArrivalDate,
       employmentDate: draftEmploymentDate,
@@ -630,11 +755,26 @@ export function PayoutsTab({
     }
   };
 
+  const handleQuickStageChange = async (payout: CandidatePayout, nextStage: PayoutWorkStage) => {
+    if (payout.workStage === nextStage) return;
+    await onSavePayout({
+      ...payout,
+      workStage: nextStage,
+      employmentDate:
+        nextStage === 'started' && !payout.employmentDate
+          ? getTodayIsoDate()
+          : payout.employmentDate,
+      updatedAt: new Date().toISOString(),
+    });
+    onShowToast(`${payout.candidateName}: ${stageLabels[nextStage]}`);
+  };
+
   const handleTogglePaid = async (payout: CandidatePayout) => {
     const nextPaid = !payout.isPaid;
     await onSavePayout({
       ...payout,
       isPaid: nextPaid,
+      workStage: nextPaid && payout.workStage !== 'left_early' ? 'completed' : payout.workStage,
       paidDate: nextPaid ? payout.paidDate || getTodayIsoDate() : '',
       updatedAt: new Date().toISOString(),
     });
@@ -646,6 +786,7 @@ export function PayoutsTab({
       t.fullNameLabel,
       t.agencyLabel,
       t.factoryLabel,
+      lang === 'pl' ? 'Etap pracy' : lang === 'ua' ? 'Етап відпрацювання' : 'Этап отработки',
       t.amountLabel,
       t.currencyLabel,
       t.paymentStatusLabel,
@@ -660,6 +801,7 @@ export function PayoutsTab({
       p.candidateName,
       p.agencyName,
       p.factoryName,
+      stageLabels[p.workStage],
       p.amount,
       p.currency,
       p.isPaid ? t.statusPaid : t.statusUnpaid,
@@ -909,6 +1051,21 @@ export function PayoutsTab({
             ))}
           </div>
 
+          <select
+            value={stageFilter}
+            onChange={(e) => setStageFilter(e.target.value as '' | PayoutWorkStage)}
+            className="min-h-[38px] rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-1.5 text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+          >
+            <option value="">
+              {lang === 'pl' ? 'Wszystkie etapy' : lang === 'ua' ? 'Усі етапи' : 'Все этапы'}
+            </option>
+            {WORK_STAGES.map((st) => (
+              <option key={st} value={st}>
+                {stageLabels[st]}
+              </option>
+            ))}
+          </select>
+
           {agencyOptions.length > 0 && (
             <select
               value={agencyFilter}
@@ -991,8 +1148,12 @@ export function PayoutsTab({
             const linkedCandidateExists = Boolean(
               item.candidateId && candidates.some((c) => c.id === item.candidateId)
             );
+            const isLeftEarly = item.workStage === 'left_early';
             const effectiveDueDate = getEffectiveDueDate(item);
-            const dueInfo = !item.isPaid && effectiveDueDate ? getExpiryInfo(effectiveDueDate) : null;
+            const dueInfo =
+              !item.isPaid && !isLeftEarly && effectiveDueDate
+                ? getExpiryInfo(effectiveDueDate)
+                : null;
             const isOverdue = Boolean(
               dueInfo?.hasDate && dueInfo.daysRemaining !== null && dueInfo.daysRemaining < 0
             );
@@ -1008,13 +1169,15 @@ export function PayoutsTab({
               <div
                 key={item.id}
                 className={`glass-panel rounded-2xl p-4 transition-all sm:p-5 ${
-                  item.isPaid
-                    ? 'border-emerald-300/70'
-                    : isOverdue
-                      ? 'border-rose-400/90 shadow-sm'
-                      : isDueToday
-                        ? 'border-amber-500 shadow-sm'
-                        : 'border-amber-400/75 shadow-sm'
+                  isLeftEarly
+                    ? 'border-rose-300/90 opacity-90'
+                    : item.isPaid
+                      ? 'border-emerald-300/70'
+                      : isOverdue
+                        ? 'border-rose-400/90 shadow-sm'
+                        : isDueToday
+                          ? 'border-amber-500 shadow-sm'
+                          : 'border-amber-400/75 shadow-sm'
                 }`}
               >
                 <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
@@ -1030,7 +1193,9 @@ export function PayoutsTab({
                         className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-0.5 text-[11px] font-bold ${
                           item.isPaid
                             ? 'border-emerald-300 bg-emerald-100 text-emerald-900'
-                            : 'border-amber-400 bg-amber-100 text-amber-950'
+                            : isLeftEarly
+                              ? 'border-rose-300 bg-rose-100 text-rose-900'
+                              : 'border-amber-400 bg-amber-100 text-amber-950'
                         }`}
                       >
                         {item.isPaid ? (
@@ -1038,11 +1203,15 @@ export function PayoutsTab({
                         ) : (
                           <Clock className="h-3 w-3" />
                         )}
-                        {item.isPaid ? t.statusPaid : t.statusUnpaid}
+                        {item.isPaid
+                          ? t.statusPaid
+                          : isLeftEarly
+                            ? stageLabels.left_early
+                            : t.statusUnpaid}
                       </span>
 
-                      {/* Payment Due Countdown Badge (Unpaid only) */}
-                      {!item.isPaid && dueInfo?.hasDate && dueInfo.daysRemaining !== null && (
+                      {/* Payment Due Countdown Badge (Unpaid & active only) */}
+                      {!item.isPaid && !isLeftEarly && dueInfo?.hasDate && dueInfo.daysRemaining !== null && (
                         <span
                           className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-0.5 font-mono text-[11px] font-extrabold tabular-nums ${
                             isOverdue
@@ -1161,6 +1330,27 @@ export function PayoutsTab({
                           </strong>
                         </span>
                       )}
+                    </div>
+
+                    {/* 1-Click Guarantee / Work Stage Stepper */}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {WORK_STAGES.map((st) => {
+                        const active = item.workStage === st;
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => handleQuickStageChange(item, st)}
+                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-all ${
+                              active
+                                ? WORK_STAGE_STYLES[st].activeBtn
+                                : 'border-amber-900/15 bg-[#FAF0D7]/90 text-[#5B3E82] hover:border-[#9333EA] hover:bg-[#F3E8FF]'
+                            }`}
+                          >
+                            {stageLabels[st]}
+                          </button>
+                        );
+                      })}
                     </div>
 
                     {linkedVacancy && (
@@ -1345,7 +1535,7 @@ export function PayoutsTab({
                         list="payout-agency-suggestions"
                         maxLength={200}
                         value={draftAgencyName}
-                        onChange={(e) => setDraftAgencyName(e.target.value)}
+                        onChange={(e) => handleAgencyNameInputChange(e.target.value)}
                         placeholder={t.agencyPlaceholder}
                         className="w-full rounded-xl border border-purple-300/80 bg-[#FAF0D7] px-3.5 py-2.5 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
                       />
@@ -1354,6 +1544,71 @@ export function PayoutsTab({
                           <option key={ag} value={ag} />
                         ))}
                       </datalist>
+                    </div>
+                  </div>
+
+                  {/* Quick-pick chips from Partner Agencies Directory (auto-fills rate + term!) */}
+                  {agencies.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {agencies.map((ag) => {
+                        const active =
+                          draftAgencyName.trim().toLowerCase() === ag.name.trim().toLowerCase();
+                        return (
+                          <button
+                            key={ag.id}
+                            type="button"
+                            onClick={() => applyPartnerAgencyPreset(ag)}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                              active
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-purple-300/80 bg-[#F3E8FF]/80 text-[#6B21A8] hover:border-[#9333EA] hover:bg-[#E9D5FF]'
+                            }`}
+                          >
+                            <span>{ag.name}</span>
+                            {ag.defaultAmount > 0 && (
+                              <span className={`font-mono ${active ? 'text-purple-100' : 'text-[#7E22CE]'}`}>
+                                · {ag.defaultAmount} {ag.defaultCurrency}
+                              </span>
+                            )}
+                            {ag.defaultPaymentTermDays > 0 && (
+                              <span className={`font-mono ${active ? 'text-purple-200' : 'text-[#5B3E82]'}`}>
+                                / {ag.defaultPaymentTermDays}
+                                {t.daysShort}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Work / Guarantee Period Stage */}
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                      {lang === 'pl'
+                        ? 'Kontrola okresu gwarancyjnego (etap pracownika)'
+                        : lang === 'ua'
+                          ? 'Контроль відпрацювання (гарантійний строк)'
+                          : 'Контроль отработки (гарантийный срок)'}
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      {WORK_STAGES.map((st) => {
+                        const active = draftWorkStage === st;
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => setDraftWorkStage(st)}
+                            className={`min-h-[36px] rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-all ${
+                              active
+                                ? WORK_STAGE_STYLES[st].activeBtn
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#4A2B73] hover:border-[#9333EA]'
+                            }`}
+                          >
+                            {stageLabels[st]}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 

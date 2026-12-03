@@ -1,0 +1,1168 @@
+import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  AlertTriangle,
+  Briefcase,
+  Calendar,
+  Check,
+  Copy,
+  Home,
+  Lock,
+  MapPin,
+  MessageCircle,
+  Send,
+  Sparkles,
+  Stethoscope,
+  X,
+} from 'lucide-react';
+import { pickLocalized, translations } from '../../i18n/translations';
+import { getCityCountryCode, getCountryByCode } from '../../services/storageService';
+import { buildTelegramLink, buildWhatsAppLink } from '../../services/telegramService';
+import {
+  ApplicantType,
+  Candidate,
+  CandidateLocation,
+  Category,
+  City,
+  Language,
+  PolishLevel,
+  PreferredHours,
+  RelocationReadiness,
+  StartUrgency,
+  Vacancy,
+  VacancyPolishRequirement,
+  VacancyPrivateNote,
+} from '../../types';
+import { formatDayMonth, formatSpotsLeft } from '../../utils/dateUtils';
+import { buildVacancyDirectUrl } from '../../utils/postGenerator';
+
+interface VacancyMatchModalProps {
+  candidate: Candidate | null;
+  vacancies: Vacancy[];
+  vacancyNotes: Record<string, VacancyPrivateNote>;
+  cities: City[];
+  categories: Category[];
+  lang: Language;
+  onClose: () => void;
+  onShowToast: (msg: string) => void;
+}
+
+type SanepidPriorityMode = 'sanepid_first' | 'no_sanepid_first';
+type CityMode = '__candidate_first__' | '__sort_city_asc__' | string;
+
+const POLISH_RANK: Record<PolishLevel | VacancyPolishRequirement, number> = {
+  none: 0,
+  basic: 1,
+  conversational: 2,
+  fluent: 3,
+};
+
+interface VacancyEvaluation {
+  score: number;
+  hasHardConflict: boolean;
+  badges: { label: string; tone: 'positive' | 'warning' | 'neutral' }[];
+}
+
+export function VacancyMatchModal({
+  candidate,
+  vacancies,
+  vacancyNotes,
+  cities,
+  categories,
+  lang,
+  onClose,
+  onShowToast,
+}: VacancyMatchModalProps) {
+  const dict = translations[lang];
+
+  const [selectedCategory, setSelectedCategory] = useState<string>('');
+  const [sanepidMode, setSanepidMode] = useState<SanepidPriorityMode>('sanepid_first');
+  const [cityMode, setCityMode] = useState<CityMode>('__candidate_first__');
+  const [hideIncompatible, setHideIncompatible] = useState(false);
+  const [copiedVacancyId, setCopiedVacancyId] = useState<string | null>(null);
+
+  const activeVacancies = useMemo(
+    () => vacancies.filter((v) => v.status === 'active'),
+    [vacancies]
+  );
+
+  const activeNumberMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    activeVacancies.forEach((v, idx) => {
+      map[v.id] = idx + 1;
+    });
+    return map;
+  }, [activeVacancies]);
+
+  const candidateSphereIds = useMemo(() => {
+    if (!candidate) return [] as string[];
+    const list = Array.isArray(candidate.categoryIds) ? [...candidate.categoryIds] : [];
+    if (candidate.categoryId && !list.includes(candidate.categoryId)) {
+      list.unshift(candidate.categoryId);
+    }
+    return list;
+  }, [candidate]);
+
+  // Initialize smart defaults from candidate's application when opened
+  useEffect(() => {
+    if (!candidate) return;
+    const spheres = Array.isArray(candidate.categoryIds) && candidate.categoryIds.length > 0
+      ? candidate.categoryIds
+      : candidate.categoryId
+        ? [candidate.categoryId]
+        : [];
+    // If candidate selected exactly 1 sphere that has active vacancies, pre-filter; if >1, show all with candidate spheres ranked first
+    if (spheres.length === 1 && activeVacancies.some((v) => v.categoryId === spheres[0])) {
+      setSelectedCategory(spheres[0]);
+    } else {
+      setSelectedCategory('');
+    }
+    setSanepidMode(candidate.sanepid === 'no' ? 'no_sanepid_first' : 'sanepid_first');
+    setCityMode('__candidate_first__');
+    setHideIncompatible(false);
+    setCopiedVacancyId(null);
+  }, [candidate, activeVacancies]);
+
+  const categoryCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    activeVacancies.forEach((v) => {
+      map[v.categoryId] = (map[v.categoryId] || 0) + 1;
+    });
+    return map;
+  }, [activeVacancies]);
+
+  const activeCityOptions = useMemo(() => {
+    const usedIds = new Set(activeVacancies.map((v) => v.cityId));
+    return cities
+      .filter((c) => usedIds.has(c.id))
+      .sort((a, b) => pickLocalized(a.name, lang).localeCompare(pickLocalized(b.name, lang)));
+  }, [activeVacancies, cities, lang]);
+
+  const ui = {
+    ru: {
+      title: 'Быстрый подбор вакансии для кандидата',
+      allSpheres: 'Все сферы',
+      sanepidFirst: 'Все: сначала с санпином',
+      noSanepidFirst: 'Все: сначала без санпина',
+      sanepidHint: 'Показываются все вакансии — санпин можно оформить',
+      cityCandidateFirst: 'Сначала город кандидата',
+      citySortAsc: 'Сортировать по городу (А–Я)',
+      hideIncompatible: 'Скрыть неподходящие',
+      sanepidRequired: 'Нужен санпин',
+      sanepidCanMake: 'Нужен санпин (можно сделать)',
+      sanepidNotRequired: 'Без санпина',
+      cityExact: 'Город совпадает',
+      sphereExact: 'Сфера совпадает',
+      housingOk: 'Есть жильё',
+      housingGap: 'Нет жилья',
+      coupleOk: 'Подходит для пары',
+      coupleGap: 'Нет мест для пар',
+      genderOk: 'Пол подходит',
+      onlyMen: 'Только для мужчин',
+      onlyWomen: 'Только для женщин',
+      inPolandOnlyGap: 'Только уже в Польше',
+      inPolandOk: 'Уже в Польше — ок',
+      localOnlyGap: 'Кандидат без переезда',
+      countryOk: 'Подходящая страна',
+      nightGap: 'Есть ночные смены',
+      dayOnlyOk: 'Только дневные',
+      hoursGap: 'График 10–12 ч',
+      coldGap: 'Прохладный цех (+2…+8°C)',
+      polishOk: 'Польский подходит',
+      polishGap: 'Нужен польский',
+      driverOk: 'Права/UDT подходят',
+      driverGap: 'Нужны права',
+      pit0Bonus: 'Ставка выше до 26 (PIT-0)',
+      ageLimitGap: 'Лимит завода',
+      sendWa: 'WhatsApp',
+      openTg: 'Telegram',
+      copyOffer: 'Копировать предложение',
+      copiedOffer: 'Предложение скопировано',
+      empty: 'По выбранным фильтрам активных вакансий нет.',
+      showAllSpheres: 'Сбросить фильтры',
+      foundLabel: 'Показано вакансий',
+      applicantTypes: {
+        man: 'Мужчина',
+        woman: 'Женщина',
+        couple: 'Семейная пара',
+        two_people: '2 чел. вместе',
+      } as Record<Exclude<ApplicantType, ''>, string>,
+      locations: {
+        in_poland: 'Уже в Польше',
+        in_eu: 'В стране ЕС',
+        in_ukraine: 'В Украине',
+      } as Record<CandidateLocation, string>,
+      urgencies: {
+        asap: 'Срочно (1–3 дня)',
+        '1_2_weeks': '1–2 недели',
+        month: 'Через месяц',
+        browsing: 'Присматривается',
+      } as Record<StartUrgency, string>,
+      relocations: {
+        local_only: 'Только свой город',
+        poland_wide: 'Переезд по Польше',
+        eu_wide: 'Страны ЕС',
+      } as Record<RelocationReadiness, string>,
+      hours: {
+        any: 'Любой график',
+        '10_12h': '10–12 ч',
+        '8h': '8 ч',
+      } as Record<PreferredHours, string>,
+      noNights: 'Без ночных',
+      noCold: 'Только тёплое',
+    },
+    ua: {
+      title: 'Швидкий підбір вакансії для кандидата',
+      allSpheres: 'Усі сфери',
+      sanepidFirst: 'Усі: спочатку з санпіном',
+      noSanepidFirst: 'Усі: спочатку без санпіну',
+      sanepidHint: 'Показуються всі вакансії — санпін можна оформити',
+      cityCandidateFirst: 'Спочатку місто кандидата',
+      citySortAsc: 'Сортувати за містом (А–Я)',
+      hideIncompatible: 'Сховати невідповідні',
+      sanepidRequired: 'Потрібен санпін',
+      sanepidCanMake: 'Потрібен санпін (можна зробити)',
+      sanepidNotRequired: 'Без санпіну',
+      cityExact: 'Місто збігається',
+      sphereExact: 'Сфера збігається',
+      housingOk: 'Є житло',
+      housingGap: 'Немає житла',
+      coupleOk: 'Підходить для пари',
+      coupleGap: 'Немає місць для пар',
+      genderOk: 'Стать підходить',
+      onlyMen: 'Тільки для чоловіків',
+      onlyWomen: 'Тільки для жінок',
+      inPolandOnlyGap: 'Тільки вже у Польщі',
+      inPolandOk: 'Вже у Польщі — ок',
+      localOnlyGap: 'Кандидат без переїзду',
+      countryOk: 'Відповідна країна',
+      nightGap: 'Є нічні зміни',
+      dayOnlyOk: 'Тільки денні',
+      hoursGap: 'Графік 10–12 год',
+      coldGap: 'Прохолодний цех (+2…+8°C)',
+      polishOk: 'Польська підходить',
+      polishGap: 'Потрібна польська',
+      driverOk: 'Права/UDT підходять',
+      driverGap: 'Потрібні права',
+      pit0Bonus: 'Ставка вища до 26 (PIT-0)',
+      ageLimitGap: 'Ліміт заводу',
+      sendWa: 'WhatsApp',
+      openTg: 'Telegram',
+      copyOffer: 'Копіювати пропозицію',
+      copiedOffer: 'Пропозицію скопійовано',
+      empty: 'За вибраними фільтрами активних вакансій немає.',
+      showAllSpheres: 'Скинути фільтри',
+      foundLabel: 'Показано вакансій',
+      applicantTypes: {
+        man: 'Чоловік',
+        woman: 'Жінка',
+        couple: 'Сімейна пара',
+        two_people: '2 людини разом',
+      } as Record<Exclude<ApplicantType, ''>, string>,
+      locations: {
+        in_poland: 'Вже у Польщі',
+        in_eu: 'В країні ЄС',
+        in_ukraine: 'В Україні',
+      } as Record<CandidateLocation, string>,
+      urgencies: {
+        asap: 'Терміново (1–3 дні)',
+        '1_2_weeks': '1–2 тижні',
+        month: 'Через місяць',
+        browsing: 'Приглядається',
+      } as Record<StartUrgency, string>,
+      relocations: {
+        local_only: 'Тільки своє місто',
+        poland_wide: 'Переїзд по Польщі',
+        eu_wide: 'Країни ЄС',
+      } as Record<RelocationReadiness, string>,
+      hours: {
+        any: 'Будь-який графік',
+        '10_12h': '10–12 год',
+        '8h': '8 год',
+      } as Record<PreferredHours, string>,
+      noNights: 'Без нічних',
+      noCold: 'Тільки тепле',
+    },
+    pl: {
+      title: 'Szybki dobór oferty pracy dla kandydata',
+      allSpheres: 'Wszystkie branże',
+      sanepidFirst: 'Wszystkie: najpierw z sanepidem',
+      noSanepidFirst: 'Wszystkie: najpierw bez sanepidu',
+      sanepidHint: 'Wyświetlane są wszystkie oferty — sanepid można wyrobić',
+      cityCandidateFirst: 'Najpierw miasto kandydata',
+      citySortAsc: 'Sortuj według miasta (A–Z)',
+      hideIncompatible: 'Ukryj niepasujące',
+      sanepidRequired: 'Wymagany sanepid',
+      sanepidCanMake: 'Wymagany sanepid (można wyrobić)',
+      sanepidNotRequired: 'Bez sanepidu',
+      cityExact: 'Miasto pasuje',
+      sphereExact: 'Branża pasuje',
+      housingOk: 'Jest zakwaterowanie',
+      housingGap: 'Brak zakwaterowania',
+      coupleOk: 'Dla pary',
+      coupleGap: 'Brak miejsc dla par',
+      genderOk: 'Płeć pasuje',
+      onlyMen: 'Tylko dla mężczyzn',
+      onlyWomen: 'Tylko dla kobiet',
+      inPolandOnlyGap: 'Tylko już w Polsce',
+      inPolandOk: 'Już w Polsce — OK',
+      localOnlyGap: 'Kandydat bez relokacji',
+      countryOk: 'Pasujący kraj',
+      nightGap: 'Są zmiany nocne',
+      dayOnlyOk: 'Tylko dzienne',
+      hoursGap: 'Zmiany 10–12 godz.',
+      coldGap: 'Chłodna hala (+2…+8°C)',
+      polishOk: 'Język polski OK',
+      polishGap: 'Wymagany polski',
+      driverOk: 'Uprawnienia OK',
+      driverGap: 'Wymagane uprawnienia',
+      pit0Bonus: 'Wyższa stawka <26 (PIT-0)',
+      ageLimitGap: 'Limit zakładu',
+      sendWa: 'WhatsApp',
+      openTg: 'Telegram',
+      copyOffer: 'Kopiuj ofertę',
+      copiedOffer: 'Oferta skopiowana',
+      empty: 'Brak aktywnych ofert dla wybranych filtrów.',
+      showAllSpheres: 'Resetuj filtry',
+      foundLabel: 'Wyświetlono ofert',
+      applicantTypes: {
+        man: 'Mężczyzna',
+        woman: 'Kobieta',
+        couple: 'Para',
+        two_people: '2 osoby razem',
+      } as Record<Exclude<ApplicantType, ''>, string>,
+      locations: {
+        in_poland: 'Już w Polsce',
+        in_eu: 'W kraju UE',
+        in_ukraine: 'Na Ukrainie',
+      } as Record<CandidateLocation, string>,
+      urgencies: {
+        asap: 'Pilnie (1–3 dni)',
+        '1_2_weeks': '1–2 tygodnie',
+        month: 'Za miesiąc',
+        browsing: 'Sprawdza',
+      } as Record<StartUrgency, string>,
+      relocations: {
+        local_only: 'Tylko swoje miasto',
+        poland_wide: 'Relokacja w Polsce',
+        eu_wide: 'Kraje UE',
+      } as Record<RelocationReadiness, string>,
+      hours: {
+        any: 'Dowolny grafik',
+        '10_12h': '10–12 godz.',
+        '8h': '8 godz.',
+      } as Record<PreferredHours, string>,
+      noNights: 'Bez nocnych',
+      noCold: 'Tylko ciepłe',
+    },
+  }[lang];
+
+  const isCityMatchingCandidate = (city: City | undefined, candCity: string): boolean => {
+    const norm = candCity.trim().toLowerCase();
+    if (!norm || !city) return false;
+    return [city.name.ru, city.name.ua, city.name.pl].some((n) => {
+      const lower = n.trim().toLowerCase();
+      return lower.length >= 3 && (norm.includes(lower) || lower.includes(norm));
+    });
+  };
+
+  const evaluateVacancy = (cand: Candidate, v: Vacancy): VacancyEvaluation => {
+    const vCity = cities.find((c) => c.id === v.cityId);
+    const vCountryCode = getCityCountryCode(vCity);
+    const pNote = vacancyNotes[v.id];
+    const badges: VacancyEvaluation['badges'] = [];
+    let score = 0;
+    let hasHardConflict = false;
+
+    const cityMatches = isCityMatchingCandidate(vCity, cand.currentCity);
+    if (cityMatches) {
+      score += 30;
+      badges.push({ label: `📍 ${ui.cityExact}`, tone: 'positive' });
+    } else if (cand.relocationReadiness === 'local_only' && cand.currentCity.trim()) {
+      score -= 25;
+      badges.push({ label: `⚠️ ${ui.localOnlyGap}`, tone: 'warning' });
+    }
+
+    if (
+      cand.relocationReadiness === 'eu_wide' &&
+      Array.isArray(cand.preferredCountries) &&
+      cand.preferredCountries.length > 0
+    ) {
+      if (cand.preferredCountries.includes(vCountryCode)) {
+        score += 12;
+        if (vCountryCode !== 'PL') {
+          badges.push({ label: `🌍 ${ui.countryOk}`, tone: 'positive' });
+        }
+      } else {
+        score -= 20;
+      }
+    }
+
+    // Multi-sphere match
+    if (candidateSphereIds.includes(v.categoryId)) {
+      score += 28;
+      badges.push({ label: `💼 ${ui.sphereExact}`, tone: 'positive' });
+    }
+
+    // 1. Applicant type vs Vacancy tags (forMen / forWomen / forCouples)
+    const forMen = v.tags.includes('forMen');
+    const forWomen = v.tags.includes('forWomen');
+    const forCouples = v.tags.includes('forCouples');
+    if (cand.applicantType === 'couple' || cand.applicantType === 'two_people') {
+      if (forCouples) {
+        score += 24;
+        badges.push({ label: `👫 ${ui.coupleOk}`, tone: 'positive' });
+      } else {
+        score -= 35;
+        hasHardConflict = true;
+        badges.push({ label: ui.coupleGap, tone: 'warning' });
+      }
+    } else if (cand.applicantType === 'man') {
+      if (forWomen && !forMen && !forCouples) {
+        score -= 40;
+        hasHardConflict = true;
+        badges.push({ label: ui.onlyWomen, tone: 'warning' });
+      } else if (forMen) {
+        score += 12;
+      }
+    } else if (cand.applicantType === 'woman') {
+      if (forMen && !forWomen && !forCouples) {
+        score -= 40;
+        hasHardConflict = true;
+        badges.push({ label: ui.onlyMen, tone: 'warning' });
+      } else if (forWomen) {
+        score += 12;
+      }
+    }
+
+    // 3. Location requirement vs candidate current location
+    if (v.locationRequirement === 'in_poland_only') {
+      if (cand.currentLocation && cand.currentLocation !== 'in_poland') {
+        score -= 35;
+        hasHardConflict = true;
+        badges.push({ label: `🇵🇱 ${ui.inPolandOnlyGap}`, tone: 'warning' });
+      } else if (cand.currentLocation === 'in_poland') {
+        score += 10;
+        badges.push({ label: `🇵🇱 ${ui.inPolandOk}`, tone: 'positive' });
+      }
+    }
+
+    // Urgent / upcoming arrival synergy
+    if (cand.startUrgency === 'asap' && (v.tags.includes('urgent') || v.nextArrivalDate)) {
+      score += 8;
+    }
+
+    // Housing
+    if (cand.needsHousing && v.tags.includes('housing')) {
+      score += 15;
+      badges.push({ label: `🏠 ${ui.housingOk}`, tone: 'positive' });
+    } else if (cand.needsHousing && !v.tags.includes('housing')) {
+      score -= 12;
+      badges.push({ label: ui.housingGap, tone: 'warning' });
+    }
+
+    // 5. Night shifts & work hours
+    if (cand.nightShiftsOk === false) {
+      if (v.shiftType === 'day_only') {
+        score += 14;
+        badges.push({ label: `☀️ ${ui.dayOnlyOk}`, tone: 'positive' });
+      } else {
+        score -= 22;
+        badges.push({ label: `🌙 ${ui.nightGap}`, tone: 'warning' });
+      }
+    }
+    if (cand.preferredHours === '8h' && v.workHours === '10_12h') {
+      score -= 10;
+      badges.push({ label: `⏱️ ${ui.hoursGap}`, tone: 'warning' });
+    }
+
+    // 6. Cold environment
+    if (cand.coldEnvironmentOk === false && v.temperatureType === 'cool') {
+      score -= 26;
+      hasHardConflict = true;
+      badges.push({ label: `❄️ ${ui.coldGap}`, tone: 'warning' });
+    }
+
+    // 7a. Polish language requirement
+    const polReq = v.polishRequirement || 'none';
+    if (polReq !== 'none') {
+      const candRank = POLISH_RANK[cand.polishLevel] ?? 0;
+      const reqRank = POLISH_RANK[polReq] ?? 0;
+      if (candRank >= reqRank) {
+        score += 12;
+        badges.push({ label: `🗣️ ${ui.polishOk}`, tone: 'positive' });
+      } else {
+        score -= 25;
+        hasHardConflict = true;
+        badges.push({
+          label: `🗣️ ${ui.polishGap}: ${dict.polishLevels[polReq]}`,
+          tone: 'warning',
+        });
+      }
+    }
+
+    // 7b. Driver license / UDT requirement
+    const reqDrivers = v.requiredDriverCategories || [];
+    if (reqDrivers.length > 0) {
+      const candDrivers = cand.driverCategories || [];
+      const hasMatch = reqDrivers.some((d) => candDrivers.includes(d));
+      if (hasMatch) {
+        score += 20;
+        badges.push({
+          label: `🚗 ${ui.driverOk} (${reqDrivers.filter((d) => candDrivers.includes(d)).join(', ')})`,
+          tone: 'positive',
+        });
+      } else {
+        score -= 35;
+        hasHardConflict = true;
+        badges.push({
+          label: `🚗 ${ui.driverGap}: ${reqDrivers.join(', ')}`,
+          tone: 'warning',
+        });
+      }
+    }
+
+    // 7c. PIT-0 bonus under 26
+    if (cand.age !== null && cand.age < 26 && v.hasPit0Bonus) {
+      score += 10;
+      badges.push({ label: `✨ ${ui.pit0Bonus}`, tone: 'positive' });
+    }
+
+    // 7d. Strictly private CRM age limit check
+    if (
+      cand.age !== null &&
+      typeof pNote?.maxAgeLimit === 'number' &&
+      pNote.maxAgeLimit > 0 &&
+      cand.age > pNote.maxAgeLimit
+    ) {
+      score -= 45;
+      hasHardConflict = true;
+      badges.push({
+        label: `🔒 ${ui.ageLimitGap}: ≤${pNote.maxAgeLimit} (${cand.age})`,
+        tone: 'warning',
+      });
+    }
+
+    return { score, hasHardConflict, badges };
+  };
+
+  const rankedEntries = useMemo(() => {
+    if (!candidate) return [];
+
+    const filtered = activeVacancies
+      .filter((v) => {
+        if (selectedCategory && v.categoryId !== selectedCategory) return false;
+        if (
+          cityMode !== '__candidate_first__' &&
+          cityMode !== '__sort_city_asc__' &&
+          v.cityId !== cityMode
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .map((v) => ({ vacancy: v, evalResult: evaluateVacancy(candidate, v) }))
+      .filter((entry) => (!hideIncompatible ? true : !entry.evalResult.hasHardConflict));
+
+    return [...filtered].sort((a, b) => {
+      const cityA = cities.find((c) => c.id === a.vacancy.cityId);
+      const cityB = cities.find((c) => c.id === b.vacancy.cityId);
+
+      // 1. If sorting alphabetically by city
+      if (cityMode === '__sort_city_asc__') {
+        const nameA = cityA ? pickLocalized(cityA.name, lang) : '';
+        const nameB = cityB ? pickLocalized(cityB.name, lang) : '';
+        const cityCmp = nameA.localeCompare(nameB);
+        if (cityCmp !== 0) return cityCmp;
+      }
+
+      // 2. Sanepid priority (always shows ALL vacancies, just orders chosen Sanepid group first!)
+      const sanA = Boolean(a.vacancy.requiresSanepid) ? 1 : 0;
+      const sanB = Boolean(b.vacancy.requiresSanepid) ? 1 : 0;
+      if (sanepidMode === 'sanepid_first' && sanB !== sanA) {
+        return sanB - sanA;
+      }
+      if (sanepidMode === 'no_sanepid_first' && sanA !== sanB) {
+        return sanA - sanB;
+      }
+
+      // 3. Hard conflicts go below compatible vacancies within the same Sanepid group
+      if (a.evalResult.hasHardConflict !== b.evalResult.hasHardConflict) {
+        return a.evalResult.hasHardConflict ? 1 : -1;
+      }
+
+      // 4. Candidate city match boost
+      if (cityMode === '__candidate_first__') {
+        const matchCityA = isCityMatchingCandidate(cityA, candidate.currentCity) ? 1 : 0;
+        const matchCityB = isCityMatchingCandidate(cityB, candidate.currentCity) ? 1 : 0;
+        if (matchCityB !== matchCityA) return matchCityB - matchCityA;
+      }
+
+      // 5. Overall paired compatibility score
+      if (b.evalResult.score !== a.evalResult.score) {
+        return b.evalResult.score - a.evalResult.score;
+      }
+
+      return b.vacancy.createdAt.localeCompare(a.vacancy.createdAt);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    candidate,
+    activeVacancies,
+    selectedCategory,
+    cityMode,
+    sanepidMode,
+    hideIncompatible,
+    cities,
+    vacancyNotes,
+    candidateSphereIds,
+    lang,
+  ]);
+
+  const buildOfferMessage = (cand: Candidate, v: Vacancy): string => {
+    const firstName = cand.fullName.trim().split(/\s+/)[0] || '';
+    const vTitle = pickLocalized(v.title, lang);
+    const vSalary = pickLocalized(v.salary, lang);
+    const vCity = cities.find((c) => c.id === v.cityId);
+    const cityName = vCity ? pickLocalized(vCity.name, lang) : '';
+    const num = activeNumberMap[v.id];
+    const directUrl = buildVacancyDirectUrl(v.id);
+    const arrivalPart = v.nextArrivalDate ? formatDayMonth(v.nextArrivalDate, lang) : '';
+    const spotsPart =
+      typeof v.spotsLeft === 'number' && v.spotsLeft > 0
+        ? formatSpotsLeft(v.spotsLeft, lang)
+        : '';
+
+    if (lang === 'pl') {
+      const arrival = [arrivalPart ? `Przyjazd: ${arrivalPart}` : '', spotsPart]
+        .filter(Boolean)
+        .join(' · ');
+      return [
+        `Dzień dobry${firstName ? `, ${firstName}` : ''}! Otrzymałam Pani/Pana zgłoszenie i dobrałam aktualną ofertę:`,
+        `📌 ${num ? `№${num} · ` : ''}${vTitle}${cityName ? ` (${cityName})` : ''}`,
+        `💰 ${vSalary}`,
+        arrival ? `📅 ${arrival}` : '',
+        v.requiresSanepid ? '🩺 Wymagana książeczka sanepidowska (pomagamy wyrobić)' : '',
+        `🔗 Szczegóły: ${directUrl}`,
+        'Proszę dać znać, czy ta oferta pasuje!',
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
+
+    if (lang === 'ua') {
+      const arrival = [arrivalPart ? `Заїзд: ${arrivalPart}` : '', spotsPart]
+        .filter(Boolean)
+        .join(' · ');
+      return [
+        `Доброго дня${firstName ? `, ${firstName}` : ''}! Отримала вашу анкету та підібрала актуальну вакансію:`,
+        `📌 ${num ? `№${num} · ` : ''}${vTitle}${cityName ? ` (${cityName})` : ''}`,
+        `💰 ${vSalary}`,
+        arrival ? `📅 ${arrival}` : '',
+        v.requiresSanepid ? '🩺 Потрібна санкнижка (допомагаємо оформити)' : '',
+        `🔗 Деталі: ${directUrl}`,
+        'Підкажіть, чи підходить вам цей варіант?',
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
+
+    const arrival = [arrivalPart ? `Заезд: ${arrivalPart}` : '', spotsPart]
+      .filter(Boolean)
+      .join(' · ');
+    return [
+      `Здравствуйте${firstName ? `, ${firstName}` : ''}! Получила вашу анкету и подобрала актуальную вакансию:`,
+      `📌 ${num ? `№${num} · ` : ''}${vTitle}${cityName ? ` (${cityName})` : ''}`,
+      `💰 ${vSalary}`,
+      arrival ? `📅 ${arrival}` : '',
+      v.requiresSanepid ? '🩺 Нужна санкнижка (помогаем оформить)' : '',
+      `🔗 Подробнее: ${directUrl}`,
+      'Подскажите, подходит ли вам этот вариант?',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  };
+
+  const handleCopyOffer = async (cand: Candidate, v: Vacancy) => {
+    const text = buildOfferMessage(cand, v);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+    setCopiedVacancyId(v.id);
+    onShowToast(ui.copiedOffer);
+    window.setTimeout(
+      () => setCopiedVacancyId((prev) => (prev === v.id ? null : prev)),
+      2000
+    );
+  };
+
+  const candSphereLabels = useMemo(() => {
+    if (!candidate) return [] as string[];
+    const names = candidateSphereIds
+      .map((id) => {
+        const obj = categories.find((c) => c.id === id);
+        return obj ? pickLocalized(obj.name, lang) : '';
+      })
+      .filter(Boolean);
+    if (candidate.customSphere) names.push(candidate.customSphere);
+    return names;
+  }, [candidate, candidateSphereIds, categories, lang]);
+
+  return (
+    <AnimatePresence>
+      {candidate && (
+        <div
+          className="fixed inset-0 z-[60] flex items-end justify-center p-0 sm:items-center sm:p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-[#2E1065]/45 backdrop-blur-sm"
+          />
+
+          <motion.div
+            initial={{ opacity: 0, y: 20, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.97 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="glass-panel-strong relative z-10 flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl"
+          >
+            {/* Header + Full Candidate Brief */}
+            <div className="border-b border-purple-200/80 px-6 py-4">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#7E22CE]">
+                    <Sparkles className="h-4 w-4 shrink-0" />
+                    <span>{ui.title}</span>
+                  </div>
+                  <div className="mt-1 flex flex-wrap items-baseline gap-2">
+                    <h2 className="truncate text-lg font-extrabold text-[#2E1065]">
+                      {candidate.fullName}
+                    </h2>
+                    {candidate.age !== null && (
+                      <span className="rounded-md border border-amber-900/15 bg-[#FAF0D7] px-2 py-0.5 font-mono text-xs font-extrabold text-[#5B3E82] tabular-nums">
+                        {candidate.age} {candidate.age < 26 ? '· PIT-0' : ''}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Quick Candidate Profile Chips */}
+                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                    {candidate.applicantType && (
+                      <span className="rounded-lg border border-purple-400/70 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
+                        👤 {ui.applicantTypes[candidate.applicantType]}
+                      </span>
+                    )}
+                    {candidate.currentLocation && (
+                      <span className="rounded-lg border border-amber-500/45 bg-amber-100/80 px-2 py-0.5 text-amber-950">
+                        📍 {ui.locations[candidate.currentLocation]}
+                      </span>
+                    )}
+                    {candidate.startUrgency && (
+                      <span className="rounded-lg border border-emerald-400/70 bg-emerald-50 px-2 py-0.5 text-emerald-900">
+                        ⚡ {ui.urgencies[candidate.startUrgency]}
+                      </span>
+                    )}
+                    {candidate.relocationReadiness && (
+                      <span className="rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#3B1F60]">
+                        🧳 {ui.relocations[candidate.relocationReadiness]}
+                        {candidate.relocationReadiness === 'eu_wide' &&
+                        candidate.preferredCountries?.length
+                          ? `: ${candidate.preferredCountries
+                              .map((code) => getCountryByCode(code).flag)
+                              .join(' ')}`
+                          : ''}
+                      </span>
+                    )}
+                    {candSphereLabels.length > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-purple-300/80 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
+                        <Briefcase className="h-3 w-3" />
+                        <span>{candSphereLabels.join(', ')}</span>
+                      </span>
+                    )}
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 ${
+                        candidate.sanepid === 'has'
+                          ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
+                          : candidate.sanepid === 'willing'
+                            ? 'border-amber-400 bg-amber-100 text-amber-950'
+                            : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82]'
+                      }`}
+                    >
+                      <Stethoscope className="h-3 w-3" />
+                      <span>Sanepid: {dict.sanepidStatuses[candidate.sanepid]}</span>
+                    </span>
+                    {candidate.currentCity && (
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#2E1065]">
+                        <MapPin className="h-3 w-3 text-[#7E22CE]" />
+                        <span>{candidate.currentCity}</span>
+                      </span>
+                    )}
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#5B3E82]">
+                      <Home className="h-3 w-3" />
+                      <span>
+                        {candidate.needsHousing
+                          ? dict.admin.candidatesTab.housingNeeded
+                          : dict.admin.candidatesTab.housingNotNeeded}
+                      </span>
+                    </span>
+                    <span className="rounded-lg border border-amber-900/15 bg-[#FAF0D7] px-2 py-0.5 text-[#5B3E82]">
+                      🗣️ PL: {dict.polishLevels[candidate.polishLevel]}
+                    </span>
+                    {candidate.driverCategories.length > 0 && (
+                      <span className="rounded-lg border border-purple-300 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
+                        🚗 {candidate.driverCategories.join(', ')}
+                      </span>
+                    )}
+                    {candidate.nightShiftsOk === false && (
+                      <span className="rounded-lg border border-amber-500/50 bg-amber-50 px-2 py-0.5 text-amber-950">
+                        ☀️ {ui.noNights}
+                      </span>
+                    )}
+                    {candidate.preferredHours && candidate.preferredHours !== 'any' && (
+                      <span className="rounded-lg border border-amber-900/15 bg-[#FAF0D7] px-2 py-0.5 text-[#5B3E82]">
+                        ⏱️ {ui.hours[candidate.preferredHours]}
+                      </span>
+                    )}
+                    {candidate.coldEnvironmentOk === false && (
+                      <span className="rounded-lg border border-amber-500/50 bg-amber-50 px-2 py-0.5 text-amber-950">
+                        🔥 {ui.noCold}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* 3 Core Filters: 1. Sphere Buttons, 2. Sanepid Priority (Show All), 3. City Filter & Sort + Hide Conflicts */}
+            <div className="space-y-3 border-b border-amber-900/15 bg-[#EFE1B8]/70 px-6 py-3.5">
+              {/* 1. Sphere buttons */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSelectedCategory('')}
+                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                    selectedCategory === ''
+                      ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                      : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+                  }`}
+                >
+                  {ui.allSpheres} ({activeVacancies.length})
+                </button>
+                {categories.map((cat) => {
+                  const cnt = categoryCounts[cat.id] || 0;
+                  const active = selectedCategory === cat.id;
+                  const isCandSphere = candidateSphereIds.includes(cat.id);
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setSelectedCategory(active ? '' : cat.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                        active
+                          ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                          : isCandSphere
+                            ? 'border-[#9333EA]/70 bg-[#F3E8FF] text-[#6B21A8]'
+                            : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      <span>
+                        {isCandSphere ? '★ ' : ''}
+                        {pickLocalized(cat.name, lang)}
+                      </span>
+                      <span
+                        className={`rounded-md px-1.5 font-mono text-[10px] tabular-nums ${
+                          active ? 'bg-white/20 text-white' : 'bg-purple-100 text-[#6B21A8]'
+                        }`}
+                      >
+                        {cnt}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 2. Sanepid priority + 3. City filter/sort + hide incompatible toggle */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
+                    <button
+                      type="button"
+                      onClick={() => setSanepidMode('sanepid_first')}
+                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                        sanepidMode === 'sanepid_first'
+                          ? 'bg-emerald-700 text-white shadow-xs'
+                          : 'text-[#5B3E82] hover:text-[#2E1065]'
+                      }`}
+                    >
+                      <Stethoscope className="h-3.5 w-3.5" />
+                      <span>{ui.sanepidFirst}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSanepidMode('no_sanepid_first')}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                        sanepidMode === 'no_sanepid_first'
+                          ? 'bg-[#9333EA] text-white shadow-xs'
+                          : 'text-[#5B3E82] hover:text-[#2E1065]'
+                      }`}
+                    >
+                      {ui.noSanepidFirst}
+                    </button>
+                  </div>
+                  <span className="hidden text-[11px] font-semibold text-[#6B4C8A] xl:inline">
+                    {ui.sanepidHint}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setHideIncompatible((v) => !v)}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                      hideIncompatible
+                        ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                        : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:bg-[#F3E8FF]'
+                    }`}
+                  >
+                    {ui.hideIncompatible}
+                  </button>
+
+                  <select
+                    value={cityMode}
+                    onChange={(e) => setCityMode(e.target.value)}
+                    className="rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                  >
+                    <option value="__candidate_first__">
+                      📍 {ui.cityCandidateFirst}
+                      {candidate.currentCity ? ` (${candidate.currentCity})` : ''}
+                    </option>
+                    <option value="__sort_city_asc__">🔤 {ui.citySortAsc}</option>
+                    {activeCityOptions.map((c) => {
+                      const cInfo = getCountryByCode(getCityCountryCode(c));
+                      return (
+                        <option key={c.id} value={c.id}>
+                          {cInfo.flag} {pickLocalized(c.name, lang)}
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <span className="font-mono text-xs font-bold text-[#6B21A8] tabular-nums">
+                    {ui.foundLabel}: {rankedEntries.length}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Matching Vacancies List */}
+            <div className="space-y-3 overflow-y-auto p-6">
+              {rankedEntries.length === 0 ? (
+                <div className="rounded-2xl border border-amber-900/15 bg-[#FAF0D7]/95 px-6 py-10 text-center">
+                  <Briefcase className="mx-auto h-9 w-9 text-[#9333EA]/50" />
+                  <p className="mt-3 text-sm font-extrabold text-[#2E1065]">{ui.empty}</p>
+                  {(selectedCategory || hideIncompatible) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedCategory('');
+                        setHideIncompatible(false);
+                      }}
+                      className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#9333EA] px-4 py-2 text-xs font-bold text-white hover:bg-[#7E22CE]"
+                    >
+                      {ui.showAllSpheres}
+                    </button>
+                  )}
+                </div>
+              ) : (
+                rankedEntries.map(({ vacancy: v, evalResult }) => {
+                  const vCity = cities.find((c) => c.id === v.cityId);
+                  const vCountry = getCountryByCode(getCityCountryCode(vCity));
+                  const vCat = categories.find((c) => c.id === v.categoryId);
+                  const pNote = vacancyNotes[v.id];
+                  const activeNum = activeNumberMap[v.id];
+
+                  const offerText = buildOfferMessage(candidate, v);
+                  const waBase = buildWhatsAppLink(candidate.phone);
+                  const waHref = waBase
+                    ? `${waBase}?text=${encodeURIComponent(offerText)}`
+                    : '';
+                  const tgHref = buildTelegramLink(
+                    candidate.telegramUsername,
+                    candidate.phone
+                  );
+
+                  const arrivalSummary = [
+                    v.nextArrivalDate
+                      ? `${lang === 'pl' ? 'Przyjazd' : lang === 'ua' ? 'Заїзд' : 'Заезд'} ${formatDayMonth(v.nextArrivalDate, lang)}`
+                      : '',
+                    typeof v.spotsLeft === 'number' && v.spotsLeft > 0
+                      ? formatSpotsLeft(v.spotsLeft, lang)
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+
+                  return (
+                    <div
+                      key={v.id}
+                      className={`rounded-2xl border p-4 shadow-xs transition-colors ${
+                        evalResult.hasHardConflict
+                          ? 'border-amber-500/45 bg-[#FAF0D7]/80 opacity-90'
+                          : 'border-amber-900/15 bg-[#FAF0D7]/95 hover:border-[#C084FC]'
+                      }`}
+                    >
+                      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {activeNum !== undefined && (
+                              <span className="rounded-md border border-purple-300 bg-[#F3E8FF] px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#6B21A8] tabular-nums">
+                                № {activeNum}
+                              </span>
+                            )}
+
+                            {/* Sanepid badge */}
+                            {v.requiresSanepid ? (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/80 bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-900">
+                                <Stethoscope className="h-3 w-3 shrink-0" />
+                                <span>
+                                  {candidate.sanepid === 'has'
+                                    ? ui.sanepidRequired
+                                    : ui.sanepidCanMake}
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center rounded-md border border-amber-900/15 bg-[#EFE1B8]/80 px-2 py-0.5 text-[11px] font-bold text-[#5B3E82]">
+                                {ui.sanepidNotRequired}
+                              </span>
+                            )}
+
+                            {/* Confidential internal factory badge */}
+                            {pNote?.factoryName && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-amber-600/40 bg-amber-100/90 px-2 py-0.5 text-[11px] font-extrabold text-amber-950">
+                                <Lock className="h-3 w-3 shrink-0" />
+                                <span>{pNote.factoryName}</span>
+                              </span>
+                            )}
+
+                            {/* All paired match & warning badges */}
+                            {evalResult.badges.map((b, idx) => (
+                              <span
+                                key={`${v.id}-b-${idx}`}
+                                className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-extrabold ${
+                                  b.tone === 'warning'
+                                    ? 'border-rose-300 bg-rose-50 text-rose-900'
+                                    : 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                                }`}
+                              >
+                                {b.tone === 'warning' && (
+                                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                                )}
+                                <span>{b.label}</span>
+                              </span>
+                            ))}
+                          </div>
+
+                          <h3 className="mt-1.5 text-base font-extrabold text-[#2E1065]">
+                            {pickLocalized(v.title, lang)}
+                          </h3>
+
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-[#5B3E82]">
+                            <span className="text-[#7E22CE]">
+                              {vCountry.flag}{' '}
+                              {vCity
+                                ? pickLocalized(vCity.name, lang)
+                                : pickLocalized(vCountry.name, lang)}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                            <span>{vCat ? pickLocalized(vCat.name, lang) : '—'}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono font-extrabold text-[#9333EA] tabular-nums">
+                              {pickLocalized(v.salary, lang)}
+                            </span>
+                            {arrivalSummary && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="inline-flex items-center gap-1 font-bold text-amber-950">
+                                  <Calendar className="h-3 w-3" />
+                                  <span>{arrivalSummary}</span>
+                                </span>
+                              </>
+                            )}
+                          </div>
+
+                          <p className="mt-1.5 line-clamp-2 text-xs font-medium text-[#4A2B73]">
+                            {pickLocalized(v.shortDescription, lang)}
+                          </p>
+                        </div>
+
+                        {/* Quick Send Actions */}
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0 sm:flex-col sm:items-stretch">
+                          <div className="flex items-center gap-1.5">
+                            {waHref && (
+                              <a
+                                href={waHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#166534] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
+                              >
+                                <MessageCircle className="h-3.5 w-3.5" />
+                                <span>{ui.sendWa}</span>
+                              </a>
+                            )}
+                            {tgHref && (
+                              <a
+                                href={tgHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#7E22CE] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
+                              >
+                                <Send className="h-3.5 w-3.5" />
+                                <span>{ui.openTg}</span>
+                              </a>
+                            )}
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => handleCopyOffer(candidate, v)}
+                            className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded-xl border border-purple-300 bg-[#F3E8FF] px-3 py-1.5 text-xs font-extrabold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] whitespace-nowrap"
+                          >
+                            {copiedVacancyId === v.id ? (
+                              <Check className="h-3.5 w-3.5 text-emerald-700" />
+                            ) : (
+                              <Copy className="h-3.5 w-3.5" />
+                            )}
+                            <span>{ui.copyOffer}</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+}

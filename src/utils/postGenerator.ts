@@ -1,7 +1,38 @@
 import { pickLocalized, translations } from '../i18n/translations';
-import { Category, City, Language, Vacancy } from '../types';
+import { getCityCountryCode, getCountryByCode } from '../services/storageService';
+import { Category, City, CountryCode, Language, Vacancy } from '../types';
+import { formatDayMonth, formatSpotsLeft } from './dateUtils';
 
-export type SocialPlatform = 'facebook' | 'telegram';
+export type SocialPlatform = 'telegram' | 'viber' | 'facebook';
+
+const COUNTRY_PREPOSITIONAL: Record<CountryCode, Record<Language, string>> = {
+  PL: { ru: 'в Польше', ua: 'у Польщі', pl: 'w Polsce' },
+  DE: { ru: 'в Германии', ua: 'у Німеччині', pl: 'w Niemczech' },
+  ES: { ru: 'в Испании', ua: 'в Іспанії', pl: 'w Hiszpanii' },
+  FR: { ru: 'во Франции', ua: 'у Франції', pl: 'we Francji' },
+  NO: { ru: 'в Норвегии', ua: 'у Норвегії', pl: 'w Norwegii' },
+};
+
+const COUNTRY_HASHTAG: Record<CountryCode, Record<Language, string>> = {
+  PL: { ru: '#работавпольше #вакансиипольша', ua: '#роботавпольщі #вакансіїпольща', pl: '#pracawpolsce #ofertypracy' },
+  DE: { ru: '#работавгермании #вакансиигермания', ua: '#роботавнімеччині #вакансіїнімеччина', pl: '#pracawniemczech #ofertypracy' },
+  ES: { ru: '#работависпании #вакансиииспания', ua: '#роботавіспанії #вакансіїіспанія', pl: '#pracawhiszpanii #ofertypracy' },
+  FR: { ru: '#работавофранции #вакансиифранция', ua: '#роботауфранції #вакансіїфранція', pl: '#pracawefrancji #ofertypracy' },
+  NO: { ru: '#работавнорвегии #вакансиинорвегия', ua: '#роботавнорвегії #вакансіїнорвегія', pl: '#pracawnorwegii #ofertypracy' },
+};
+
+function buildArrivalLine(vacancy: Vacancy, lang: Language): string {
+  const arrivalDateLabel = vacancy.nextArrivalDate
+    ? formatDayMonth(vacancy.nextArrivalDate, lang)
+    : '';
+  const spotsLabel =
+    typeof vacancy.spotsLeft === 'number' && vacancy.spotsLeft > 0
+      ? formatSpotsLeft(vacancy.spotsLeft, lang)
+      : '';
+  const prefix = lang === 'pl' ? 'Przyjazd' : lang === 'ua' ? 'Заїзд' : 'Заезд';
+  const parts = [arrivalDateLabel ? `${prefix} ${arrivalDateLabel}` : '', spotsLabel].filter(Boolean);
+  return parts.length > 0 ? `📅 ${parts.join(' · ')}` : '';
+}
 
 export function buildVacancyDirectUrl(vacancyId: string): string {
   if (typeof window === 'undefined') return `?vacancy=${encodeURIComponent(vacancyId)}`;
@@ -21,18 +52,24 @@ export function buildShareableVacancyText(
   const dict = translations[lang];
   const title = pickLocalized(vacancy.title, lang);
   const numberedTitle = vacancyNumber ? `№${vacancyNumber} · ${title}` : title;
+  const countryCode = getCityCountryCode(city);
+  const country = getCountryByCode(countryCode);
+  const countryName = pickLocalized(country.name, lang);
   const cityName = city ? pickLocalized(city.name, lang) : '';
+  const locationLabel = cityName ? `${cityName}, ${countryName}` : countryName;
   const categoryName = category ? pickLocalized(category.name, lang) : '';
   const salary = pickLocalized(vacancy.salary, lang);
   const shortDesc = pickLocalized(vacancy.shortDescription, lang);
   const tagsLine = vacancy.tags.map((t) => `• ${dict.tags[t]}`).join('  ');
+  const arrivalLine = buildArrivalLine(vacancy, lang);
   const directUrl = buildVacancyDirectUrl(vacancy.id);
 
   const lines = [
     `💜 ${numberedTitle}`,
-    cityName ? `📍 ${dict.filters.cityLabel}: ${cityName}` : '',
+    locationLabel ? `📍 ${dict.filters.cityLabel}: ${country.flag} ${locationLabel}` : '',
     categoryName ? `💼 ${dict.filters.categoryLabel}: ${categoryName}` : '',
     `💰 ${salary}`,
+    arrivalLine,
     tagsLine ? `✨ ${tagsLine}` : '',
     '',
     shortDesc,
@@ -53,7 +90,13 @@ export function generateSocialPost(
 ): string {
   const dict = translations[lang];
   const title = pickLocalized(vacancy.title, lang);
-  const cityName = city ? pickLocalized(city.name, lang) : 'Polska';
+  const countryCode = getCityCountryCode(city);
+  const country = getCountryByCode(countryCode);
+  const countryName = pickLocalized(country.name, lang);
+  const countryIn = COUNTRY_PREPOSITIONAL[countryCode]?.[lang] || COUNTRY_PREPOSITIONAL.PL[lang];
+  const countryInUpper = countryIn.toUpperCase();
+  const cityName = city ? pickLocalized(city.name, lang) : countryName;
+  const locationText = city ? `${country.flag} ${cityName} (${countryName})` : `${country.flag} ${countryName}`;
   const categoryName = category ? pickLocalized(category.name, lang) : '';
   const salary = pickLocalized(vacancy.salary, lang);
   const fullDesc =
@@ -64,6 +107,7 @@ export function generateSocialPost(
   const hasMen = vacancy.tags.includes('forMen');
   const hasWomen = vacancy.tags.includes('forWomen');
   const hasCouples = vacancy.tags.includes('forCouples');
+  const arrivalLine = buildArrivalLine(vacancy, lang);
   const directUrl = buildVacancyDirectUrl(vacancy.id);
 
   const audiencePartsRu = [
@@ -82,11 +126,14 @@ export function generateSocialPost(
     hasCouples ? 'pary' : '',
   ].filter(Boolean);
 
+  const cityHash = cityName.replace(/[^\p{L}\p{N}]+/gu, '');
+  const baseCountryTags = COUNTRY_HASHTAG[countryCode]?.[lang] || COUNTRY_HASHTAG.PL[lang];
+
   const copy = {
     ru: {
-      urgentBadge: '🔥 СРОЧНЫЙ НАБОР В ПОЛЬШЕ!',
-      normalBadge: '💜 АКТУАЛЬНАЯ ВАКАНСИЯ В ПОЛЬШЕ',
-      city: 'Город',
+      urgentBadge: `🔥 СРОЧНЫЙ НАБОР ${countryInUpper}!`,
+      normalBadge: `💜 АКТУАЛЬНАЯ ВАКАНСИЯ ${countryInUpper}`,
+      city: 'Локация',
       sphere: 'Сфера',
       rate: 'Ставка',
       housingYes: 'Жильё: предоставляется работодателем',
@@ -95,16 +142,17 @@ export function generateSocialPost(
       extras: [
         audiencePartsRu.length > 0 ? `👥 Подходит для: ${audiencePartsRu.join(', ')}` : '',
         hasNoExp ? '✅ Можно без опыта — проводим обучение на месте' : '',
-        '📄 Полностью официальное трудоустройство (Umowa)',
+        '📄 Полностью официальное трудоустройство (договор)',
       ].filter(Boolean),
       ctaFb: `📩 Подробнее и быстрая анкета по ссылке: ${directUrl}\nИли напишите "+" в комментариях — свяжемся в Telegram / WhatsApp / Viber!`,
-      ctaTg: `👉 Откликнуться на вакансию прямо сейчас:\n${directUrl}`,
-      hashtags: `#работавпольше #вакансиипольша #${cityName.replace(/\s+/g, '')} #PolandWork`,
+      ctaTg: `👉 Откликнуться на вакансию и уточнить актуальность:\n${directUrl}`,
+      ctaViber: `📲 Чтобы записаться или уточнить актуальность — пишите в личные сообщения или заполните анкету:\n${directUrl}`,
+      hashtags: `${baseCountryTags} ${cityHash ? `#${cityHash}` : ''} #PolandWork`.trim(),
     },
     ua: {
-      urgentBadge: '🔥 ТЕРМІНОВИЙ НАБІР У ПОЛЬЩІ!',
-      normalBadge: '💜 АКТУАЛЬНА ВАКАНСІЯ В ПОЛЬЩІ',
-      city: 'Місто',
+      urgentBadge: `🔥 ТЕРМІНОВИЙ НАБІР ${countryInUpper}!`,
+      normalBadge: `💜 АКТУАЛЬНА ВАКАНСІЯ ${countryInUpper}`,
+      city: 'Локація',
       sphere: 'Сфера',
       rate: 'Ставка',
       housingYes: 'Житло: надається роботодавцем',
@@ -113,16 +161,17 @@ export function generateSocialPost(
       extras: [
         audiencePartsUa.length > 0 ? `👥 Підходить для: ${audiencePartsUa.join(', ')}` : '',
         hasNoExp ? '✅ Можна без досвіду — навчаємо на місці' : '',
-        '📄 Повністю офіційне працевлаштування (Umowa)',
+        '📄 Повністю офіційне працевлаштування (договір)',
       ].filter(Boolean),
       ctaFb: `📩 Деталі та швидка анкета за посиланням: ${directUrl}\nАбо ставте "+" у коментарях — зв’яжемося у Telegram / WhatsApp / Viber!`,
-      ctaTg: `👉 Відгукнутися на вакансію просто зараз:\n${directUrl}`,
-      hashtags: `#роботавпольщі #вакансіїпольща #${cityName.replace(/\s+/g, '')} #PolandWork`,
+      ctaTg: `👉 Відгукнутися на вакансію та уточнити актуальність:\n${directUrl}`,
+      ctaViber: `📲 Щоб записатися або уточнити актуальність — пишіть в особисті або заповніть анкету:\n${directUrl}`,
+      hashtags: `${baseCountryTags} ${cityHash ? `#${cityHash}` : ''} #PolandWork`.trim(),
     },
     pl: {
-      urgentBadge: '🔥 PILNA REKRUTACJA W POLSCE!',
-      normalBadge: '💜 AKTUALNA OFERTA PRACY W POLSCE',
-      city: 'Miasto',
+      urgentBadge: `🔥 PILNA REKRUTACJA ${countryInUpper}!`,
+      normalBadge: `💜 AKTUALNA OFERTA PRACY ${countryInUpper}`,
+      city: 'Lokalizacja',
       sphere: 'Branża',
       rate: 'Stawka',
       housingYes: 'Zakwaterowanie: zapewnione przez pracodawcę',
@@ -135,32 +184,40 @@ export function generateSocialPost(
       ].filter(Boolean),
       ctaFb: `📩 Szczegóły i szybka aplikacja tutaj: ${directUrl}\nLub zostaw "+" w komentarzu — skontaktujemy się przez Telegram / WhatsApp / Viber!`,
       ctaTg: `👉 Aplikuj na tę ofertę bezpośrednio tutaj:\n${directUrl}`,
-      hashtags: `#pracawpolsce #ofertypracy #${cityName.replace(/\s+/g, '')} #PolandWork`,
+      ctaViber: `📲 Napisz wiadomość prywatną lub wypełnij szybki formularz:\n${directUrl}`,
+      hashtags: `${baseCountryTags} ${cityHash ? `#${cityHash}` : ''} #PolandWork`.trim(),
     },
   }[lang];
 
   const header = hasUrgent ? copy.urgentBadge : copy.normalBadge;
-  const formattedTitle = platform === 'telegram' ? `**${title}**` : title.toUpperCase();
+  const formattedTitle =
+    platform === 'telegram' ? `**${title}**` : platform === 'viber' ? `*${title}*` : title.toUpperCase();
+
+  const cta =
+    platform === 'facebook' ? copy.ctaFb : platform === 'viber' ? copy.ctaViber : copy.ctaTg;
 
   const sections = [
     header,
     '',
     `📌 ${formattedTitle}`,
     '',
-    `📍 ${copy.city}: ${cityName}`,
+    `📍 ${copy.city}: ${locationText}`,
     categoryName ? `💼 ${copy.sphere}: ${categoryName}` : '',
     `💰 ${copy.rate}: ${salary}`,
+    arrivalLine,
     `🏠 ${hasHousing ? copy.housingYes : copy.housingNo}`,
     ...copy.extras,
     '',
     `📝 ${copy.conditions}`,
     fullDesc,
     '',
-    platform === 'facebook' ? copy.ctaFb : copy.ctaTg,
-    '',
-    platform === 'facebook'
-      ? copy.hashtags
-      : `${copy.hashtags} #${dict.tags.housing.replace(/\s+/g, '')}`,
+    cta,
+    platform === 'viber' ? '' : '',
+    platform === 'viber'
+      ? ''
+      : platform === 'facebook'
+        ? copy.hashtags
+        : `${copy.hashtags} #${dict.tags.housing.replace(/\s+/g, '')}`,
   ].filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''));
 
   return sections.join('\n').trim();

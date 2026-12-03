@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
+  Briefcase,
   Building2,
   CalendarClock,
   Car,
@@ -23,6 +24,8 @@ import {
   Save,
   Search,
   Send,
+  Sparkles,
+  Stethoscope,
   Trash2,
   UserPlus,
   Wallet,
@@ -41,7 +44,9 @@ import {
   DocumentStatus,
   DriverCategory,
   Language,
+  PartnerAgency,
   PayoutCurrency,
+  PayoutWorkStage,
   PolishLevel,
   SanepidStatus,
   Vacancy,
@@ -55,6 +60,7 @@ import {
   sanitizePhoneE164,
 } from '../../services/telegramService';
 import { addDaysToIsoDate, formatShortDate, getExpiryInfo } from '../../utils/dateUtils';
+import { VacancyMatchModal } from './VacancyMatchModal';
 
 interface CandidatesTabProps {
   lang: Language;
@@ -62,10 +68,13 @@ interface CandidatesTabProps {
   vacancies: Vacancy[];
   vacancyNotes: Record<string, VacancyPrivateNote>;
   payouts: CandidatePayout[];
+  agencies: PartnerAgency[];
   cities: City[];
   categories: Category[];
   initialSelectedCandidateId: string | null;
   onClearInitialSelected: () => void;
+  initialMatchCandidateId?: string | null;
+  onClearInitialMatch?: () => void;
   onCreateCandidate: (candidate: Candidate) => Promise<void> | void;
   onUpdateCandidate: (candidate: Candidate) => void;
   onDeleteCandidate: (candidateId: string) => void;
@@ -113,10 +122,112 @@ const CRM_STATUSES: CandidateStatus[] = ['new', 'in_progress', 'reserve', 'emplo
 const CONTACT_CHANNELS: ContactLogChannel[] = ['phone', 'telegram', 'whatsapp', 'viber', 'note'];
 
 const PAYOUT_CURRENCIES: PayoutCurrency[] = ['PLN', 'EUR', 'USD', 'UAH'];
+const PAYOUT_WORK_STAGES: PayoutWorkStage[] = ['departed', 'started', 'completed', 'left_early'];
 
 function getTodayIsoLocal(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const COUNTRY_FLAGS: Record<string, string> = {
+  PL: '🇵🇱',
+  DE: '🇩🇪',
+  ES: '🇪🇸',
+  FR: '🇫🇷',
+  NO: '🇳🇴',
+};
+
+function getCandidateCategoryIds(c: Candidate): string[] {
+  if (Array.isArray(c.categoryIds) && c.categoryIds.length > 0) {
+    return c.categoryIds;
+  }
+  return c.categoryId ? [c.categoryId] : [];
+}
+
+function formatCandidateSpheres(c: Candidate, categories: Category[], lang: Language): string {
+  const ids = getCandidateCategoryIds(c);
+  const names = ids
+    .map((id) => {
+      const cat = categories.find((item) => item.id === id);
+      return cat ? pickLocalized(cat.name, lang) : '';
+    })
+    .filter(Boolean);
+  if (c.customSphere && !names.includes(c.customSphere)) {
+    names.push(c.customSphere);
+  }
+  return names.length > 0 ? names.join(', ') : '—';
+}
+
+function formatApplicantTypeLabel(val: Candidate['applicantType'], lang: Language): string {
+  if (!val) return '';
+  const map =
+    lang === 'ua'
+      ? { man: 'Чоловік', woman: 'Жінка', couple: 'Сімейна пара', two_people: '2 особи разом' }
+      : lang === 'pl'
+        ? { man: 'Mężczyzna', woman: 'Kobieta', couple: 'Para', two_people: '2 osoby razem' }
+        : { man: 'Мужчина', woman: 'Женщина', couple: 'Семейная пара', two_people: '2 чел. вместе' };
+  return map[val] || '';
+}
+
+function formatCurrentLocationLabel(val: Candidate['currentLocation'], lang: Language): string {
+  if (!val) return '';
+  const map =
+    lang === 'ua'
+      ? { in_poland: 'Вже в Польщі', in_eu: 'В іншій країні ЄС', in_ukraine: 'В Україні' }
+      : lang === 'pl'
+        ? { in_poland: 'Już w Polsce', in_eu: 'W innym kraju UE', in_ukraine: 'Na Ukrainie' }
+        : { in_poland: 'Уже в Польше', in_eu: 'В другой стране ЕС', in_ukraine: 'В Украине' };
+  return map[val] || '';
+}
+
+function formatStartUrgencyLabel(val: Candidate['startUrgency'], lang: Language): string {
+  if (!val) return '';
+  const map =
+    lang === 'ua'
+      ? { asap: 'Терміново (1–3 дні)', '1_2_weeks': 'За 1–2 тижні', month: 'За місяць', browsing: 'Придивляється' }
+      : lang === 'pl'
+        ? { asap: 'Pilnie (1–3 dni)', '1_2_weeks': 'Za 1–2 tyg.', month: 'Za miesiąc', browsing: 'Rozgląda się' }
+        : { asap: 'Срочно (1–3 дня)', '1_2_weeks': 'Через 1–2 нед.', month: 'Через месяц', browsing: 'Присматривается' };
+  return map[val] || '';
+}
+
+function formatRelocationLabel(
+  val: Candidate['relocationReadiness'],
+  preferredCountries: Candidate['preferredCountries'],
+  lang: Language
+): string {
+  if (!val) return '';
+  if (val === 'local_only') {
+    return lang === 'ua' ? 'Лише своє місто' : lang === 'pl' ? 'Tylko swoje miasto' : 'Только свой город';
+  }
+  if (val === 'poland_wide') {
+    return lang === 'ua' ? 'Переїзд по Польщі' : lang === 'pl' ? 'Przeprowadzka w PL' : 'Переезд по Польше';
+  }
+  const flags = (preferredCountries || []).map((cc) => COUNTRY_FLAGS[cc] || cc).join(' ');
+  const base = lang === 'ua' ? 'Країни ЄС' : lang === 'pl' ? 'Kraje UE' : 'Страны ЕС';
+  return flags ? `${base} (${flags})` : base;
+}
+
+function formatWorkConditionsSummary(c: Candidate, lang: Language): string {
+  const parts: string[] = [];
+  if (c.nightShiftsOk === false) {
+    parts.push(lang === 'ua' ? 'Без нічних' : lang === 'pl' ? 'Bez nocek' : 'Без ночных');
+  } else if (c.nightShiftsOk === true) {
+    parts.push(lang === 'ua' ? 'Нічні ОК' : lang === 'pl' ? 'Nocki OK' : 'Ночные ОК');
+  }
+  if (c.preferredHours === '8h') {
+    parts.push(lang === 'pl' ? '8 godz.' : '8 ч/день');
+  } else if (c.preferredHours === '10_12h') {
+    parts.push(lang === 'pl' ? '10–12 godz.' : '10–12 ч/день');
+  } else if (c.preferredHours === 'any') {
+    parts.push(lang === 'ua' ? 'Будь-який графік' : lang === 'pl' ? 'Dowolny grafik' : 'Любой график');
+  }
+  if (c.coldEnvironmentOk === false) {
+    parts.push(lang === 'ua' ? 'Лише теплий цех' : lang === 'pl' ? 'Tylko ciepło' : 'Только тепло');
+  } else if (c.coldEnvironmentOk === true) {
+    parts.push(lang === 'ua' ? 'Прохолода ОК' : lang === 'pl' ? 'Chłodnia OK' : 'Прохлада ОК');
+  }
+  return parts.join(' · ');
 }
 
 export function CandidatesTab({
@@ -125,10 +236,13 @@ export function CandidatesTab({
   vacancies,
   vacancyNotes,
   payouts,
+  agencies,
   cities,
   categories,
   initialSelectedCandidateId,
   onClearInitialSelected,
+  initialMatchCandidateId,
+  onClearInitialMatch,
   onCreateCandidate,
   onUpdateCandidate,
   onDeleteCandidate,
@@ -144,7 +258,7 @@ export function CandidatesTab({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragOverStatus, setDragOverStatus] = useState<CandidateStatus | null>(null);
 
-  // Filters
+  // Filters & smart sorting
   const [search, setSearch] = useState('');
   const [sphereFilter, setSphereFilter] = useState('');
   const [cityFilter, setCityFilter] = useState('');
@@ -155,10 +269,14 @@ export function CandidatesTab({
   const [housingFilter, setHousingFilter] = useState('');
   const [vacancyFilter, setVacancyFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [applicantTypeFilter, setApplicantTypeFilter] = useState('');
+  const [locationFilter, setLocationFilter] = useState('');
   const [expiringOnly, setExpiringOnly] = useState(false);
+  const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'city_asc'>('newest');
 
-  // Selected candidate drawer state
+  // Selected candidate drawer & Vacancy Matcher modal state
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [matchingCandidateId, setMatchingCandidateId] = useState<string | null>(null);
   const [draftStatus, setDraftStatus] = useState<CandidateStatus>('new');
   const [draftNotes, setDraftNotes] = useState('');
   const [draftExpiryDate, setDraftExpiryDate] = useState('');
@@ -173,6 +291,7 @@ export function CandidatesTab({
   const [draftPayoutAgency, setDraftPayoutAgency] = useState('');
   const [draftPayoutAmount, setDraftPayoutAmount] = useState('');
   const [draftPayoutCurrency, setDraftPayoutCurrency] = useState<PayoutCurrency>('PLN');
+  const [draftPayoutWorkStage, setDraftPayoutWorkStage] = useState<PayoutWorkStage>('departed');
   const [draftPayoutTermDays, setDraftPayoutTermDays] = useState('');
   const [draftPayoutDueDate, setDraftPayoutDueDate] = useState('');
   const [draftPayoutIsPaid, setDraftPayoutIsPaid] = useState(false);
@@ -225,6 +344,7 @@ export function CandidatesTab({
         age: null,
         currentCity: manualCity.trim(),
         categoryId: manualCategoryId || categories[0]?.id || 'other',
+        categoryIds: [manualCategoryId || categories[0]?.id || 'other'],
         customSphere: '',
         experience: '',
         documentStatus: manualDocStatus,
@@ -397,18 +517,37 @@ export function CandidatesTab({
 
   const existingAgencies = useMemo(() => {
     const set = new Set<string>();
+    agencies.forEach((a) => {
+      if (a.name.trim()) set.add(a.name.trim());
+    });
     payouts.forEach((p) => {
       const name = (p.agencyName || '').trim();
       if (name) set.add(name);
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [payouts]);
+  }, [agencies, payouts]);
 
   const recalcCandidateDueDate = (empDate: string, arrDate: string, termStr: string): string => {
     const base = empDate || arrDate;
     const days = parseInt(termStr, 10);
     if (!base || !Number.isFinite(days) || days <= 0) return '';
     return addDaysToIsoDate(base, days);
+  };
+
+  const applyAgencyToCandidatePayout = (agency: PartnerAgency) => {
+    setDraftPayoutAgency(agency.name);
+    if (agency.defaultAmount > 0) {
+      setDraftPayoutAmount(String(agency.defaultAmount));
+    }
+    setDraftPayoutCurrency(agency.defaultCurrency);
+    const termStr = agency.defaultPaymentTermDays > 0 ? String(agency.defaultPaymentTermDays) : '14';
+    setDraftPayoutTermDays(termStr);
+    const computed = recalcCandidateDueDate(
+      draftPayoutEmploymentDate,
+      draftPayoutArrivalDate,
+      termStr
+    );
+    if (computed) setDraftPayoutDueDate(computed);
   };
 
   useEffect(() => {
@@ -436,6 +575,7 @@ export function CandidatesTab({
       setDraftPayoutAgency(linkedPayout?.agencyName || '');
       setDraftPayoutAmount(linkedPayout && linkedPayout.amount > 0 ? String(linkedPayout.amount) : '');
       setDraftPayoutCurrency(linkedPayout?.currency || 'PLN');
+      setDraftPayoutWorkStage(linkedPayout?.workStage || 'departed');
       setDraftPayoutTermDays(termStr);
       setDraftPayoutDueDate(computedDue);
       setDraftPayoutIsPaid(Boolean(linkedPayout?.isPaid));
@@ -447,6 +587,18 @@ export function CandidatesTab({
     }
   }, [selectedCandidate, payoutsByCandidateId, vacancyNotes]);
 
+  useEffect(() => {
+    if (initialMatchCandidateId) {
+      setMatchingCandidateId(initialMatchCandidateId);
+      onClearInitialMatch?.();
+    }
+  }, [initialMatchCandidateId, onClearInitialMatch]);
+
+  const matchingCandidate = useMemo(
+    () => candidates.find((c) => c.id === matchingCandidateId) || null,
+    [candidates, matchingCandidateId]
+  );
+
   const cityOptions = useMemo(() => {
     const unique = new Set<string>();
     cities.forEach((c) => unique.add(pickLocalized(c.name, lang)));
@@ -456,11 +608,27 @@ export function CandidatesTab({
     return Array.from(unique);
   }, [cities, candidates, lang]);
 
+  const sphereCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    candidates.forEach((c) => {
+      const ids = Array.from(new Set(getCandidateCategoryIds(c)));
+      ids.forEach((id) => {
+        map[id] = (map[id] || 0) + 1;
+      });
+    });
+    return map;
+  }, [candidates]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return candidates
       .filter((c) => {
-        if (sphereFilter && c.categoryId !== sphereFilter) return false;
+        if (sphereFilter) {
+          const ids = getCandidateCategoryIds(c);
+          if (!ids.includes(sphereFilter)) return false;
+        }
+        if (applicantTypeFilter && (c.applicantType || '') !== applicantTypeFilter) return false;
+        if (locationFilter && (c.currentLocation || '') !== locationFilter) return false;
         if (cityFilter) {
           const matchCity =
             c.currentCity.toLowerCase().includes(cityFilter.toLowerCase()) ||
@@ -509,11 +677,23 @@ export function CandidatesTab({
         }
         return true;
       })
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      .sort((a, b) => {
+        if (sortMode === 'sanepid_first') {
+          const rank = (s: SanepidStatus) => (s === 'has' ? 2 : s === 'willing' ? 1 : 0);
+          const diff = rank(b.sanepid) - rank(a.sanepid);
+          if (diff !== 0) return diff;
+        } else if (sortMode === 'city_asc') {
+          const cmp = (a.currentCity || 'яяя').localeCompare(b.currentCity || 'яяя');
+          if (cmp !== 0) return cmp;
+        }
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
   }, [
     candidates,
     search,
     sphereFilter,
+    applicantTypeFilter,
+    locationFilter,
     cityFilter,
     docFilter,
     polishFilter,
@@ -523,6 +703,7 @@ export function CandidatesTab({
     vacancyFilter,
     statusFilter,
     expiringOnly,
+    sortMode,
     cities,
     lang,
   ]);
@@ -530,6 +711,8 @@ export function CandidatesTab({
   const resetAllFilters = () => {
     setSearch('');
     setSphereFilter('');
+    setApplicantTypeFilter('');
+    setLocationFilter('');
     setCityFilter('');
     setDocFilter('');
     setPolishFilter('');
@@ -539,6 +722,7 @@ export function CandidatesTab({
     setVacancyFilter('');
     setStatusFilter('');
     setExpiringOnly(false);
+    setSortMode('newest');
   };
 
   const handleExportCsv = () => {
@@ -600,7 +784,8 @@ export function CandidatesTab({
         draftPayoutPaidDate ||
         draftPayoutNote.trim() ||
         draftPayoutIsPaid ||
-        paymentTermDays > 0
+        paymentTermDays > 0 ||
+        draftPayoutWorkStage !== 'departed'
     );
 
     if (!selectedCandidatePayout && !hasAmount && !hasDatesOrNote) {
@@ -619,6 +804,7 @@ export function CandidatesTab({
       currency: draftPayoutCurrency,
       paymentTermDays,
       dueDate: resolvedDueDate,
+      workStage: draftPayoutWorkStage,
       isPaid: draftPayoutIsPaid,
       arrivalDate: draftPayoutArrivalDate,
       employmentDate: draftPayoutEmploymentDate,
@@ -779,6 +965,90 @@ export function CandidatesTab({
           </div>
         </div>
 
+        {/* Fast 1-click Sphere Buttons & Sanepid/City Priority Sort */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-amber-900/15 pt-3">
+          <button
+            type="button"
+            onClick={() => setSphereFilter('')}
+            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+              sphereFilter === ''
+                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+            }`}
+          >
+            {ct.allSpheres}
+          </button>
+
+          {categories.map((cat) => {
+            const active = sphereFilter === cat.id;
+            const count = sphereCounts[cat.id] || 0;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setSphereFilter(active ? '' : cat.id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                  active
+                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                }`}
+              >
+                <span>{pickLocalized(cat.name, lang)}</span>
+                <span
+                  className={`rounded-md px-1.5 font-mono text-[10px] tabular-nums ${
+                    active ? 'bg-white/20 text-white' : 'bg-purple-100 text-[#6B21A8]'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() =>
+                setSortMode((prev) => (prev === 'sanepid_first' ? 'newest' : 'sanepid_first'))
+              }
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                sortMode === 'sanepid_first'
+                  ? 'border-emerald-700 bg-emerald-700 text-white shadow-xs'
+                  : 'border-emerald-400/70 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+              }`}
+            >
+              <Stethoscope className="h-3.5 w-3.5" />
+              <span>
+                {lang === 'pl'
+                  ? 'Najpierw z sanepidem'
+                  : lang === 'ua'
+                    ? 'Спочатку з санпіном'
+                    : 'Сначала с санпином'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                setSortMode((prev) => (prev === 'city_asc' ? 'newest' : 'city_asc'))
+              }
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                sortMode === 'city_asc'
+                  ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                  : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:bg-[#F3E8FF]'
+              }`}
+            >
+              <span>
+                {lang === 'pl'
+                  ? '📍 Miasto A–Z'
+                  : lang === 'ua'
+                    ? '📍 Місто А–Я'
+                    : '📍 Город А–Я'}
+              </span>
+            </button>
+          </div>
+        </div>
+
         {/* Select Grid */}
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
           <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className={selectClass}>
@@ -861,6 +1131,41 @@ export function CandidatesTab({
             ))}
           </select>
 
+          <select
+            value={applicantTypeFilter}
+            onChange={(e) => setApplicantTypeFilter(e.target.value)}
+            className={selectClass}
+          >
+            <option value="">
+              {lang === 'pl'
+                ? 'Kto szuka: wszyscy'
+                : lang === 'ua'
+                  ? 'Хто шукає: всі'
+                  : 'Кто ищет: все'}
+            </option>
+            <option value="man">{formatApplicantTypeLabel('man', lang)}</option>
+            <option value="woman">{formatApplicantTypeLabel('woman', lang)}</option>
+            <option value="couple">{formatApplicantTypeLabel('couple', lang)}</option>
+            <option value="two_people">{formatApplicantTypeLabel('two_people', lang)}</option>
+          </select>
+
+          <select
+            value={locationFilter}
+            onChange={(e) => setLocationFilter(e.target.value)}
+            className={selectClass}
+          >
+            <option value="">
+              {lang === 'pl'
+                ? 'Lokalizacja: wszystkie'
+                : lang === 'ua'
+                  ? 'Де зараз: скрізь'
+                  : 'Где сейчас: везде'}
+            </option>
+            <option value="in_poland">{formatCurrentLocationLabel('in_poland', lang)}</option>
+            <option value="in_eu">{formatCurrentLocationLabel('in_eu', lang)}</option>
+            <option value="in_ukraine">{formatCurrentLocationLabel('in_ukraine', lang)}</option>
+          </select>
+
           <button
             type="button"
             onClick={resetAllFilters}
@@ -910,8 +1215,9 @@ export function CandidatesTab({
 
                 <div className="flex-1 space-y-2.5">
                   {colItems.map((c) => {
-                    const cat = categories.find((item) => item.id === c.categoryId);
-                    const sphere = c.customSphere || (cat ? pickLocalized(cat.name, lang) : '—');
+                    const sphere = formatCandidateSpheres(c, categories, lang);
+                    const applicantLabel = formatApplicantTypeLabel(c.applicantType, lang);
+                    const locationLabel = formatCurrentLocationLabel(c.currentLocation, lang);
                     return (
                       <div
                         key={c.id}
@@ -946,6 +1252,22 @@ export function CandidatesTab({
                         </div>
 
                         <div className="mt-2 flex flex-wrap gap-1">
+                          {applicantLabel && (
+                            <span className="inline-flex items-center rounded-md border border-purple-200 bg-[#F3E8FF] px-1.5 py-0.5 text-[10px] font-bold text-[#6B21A8]">
+                              {applicantLabel}
+                            </span>
+                          )}
+                          {locationLabel && (
+                            <span
+                              className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+                                c.currentLocation === 'in_poland'
+                                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                                  : 'border-amber-300 bg-amber-50 text-amber-900'
+                              }`}
+                            >
+                              {locationLabel}
+                            </span>
+                          )}
                           {renderExpiryBadge(c.documentExpiryDate)}
                           {payoutsByCandidateId[c.id] && (
                             <span
@@ -972,8 +1294,22 @@ export function CandidatesTab({
                           )}
                         </div>
 
-                        {/* Mobile/quick status switcher without drag */}
-                        <div className="mt-2.5 border-t border-purple-100 pt-2" onClick={(e) => e.stopPropagation()}>
+                        {/* Mobile/quick status switcher & Vacancy Picker button */}
+                        <div className="mt-2.5 space-y-1.5 border-t border-purple-100 pt-2" onClick={(e) => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => setMatchingCandidateId(c.id)}
+                            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-purple-300 bg-[#F3E8FF] px-2 py-1 text-[11px] font-extrabold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF]"
+                          >
+                            <Briefcase className="h-3 w-3" />
+                            <span>
+                              {lang === 'pl'
+                                ? 'Dobierz ofertę'
+                                : lang === 'ua'
+                                  ? 'Підібрати вакансію'
+                                  : 'Подобрать вакансию'}
+                            </span>
+                          </button>
                           <select
                             aria-label="Status"
                             value={c.status}
@@ -1006,8 +1342,15 @@ export function CandidatesTab({
       ) : (
         <div className="space-y-3">
           {filtered.map((c) => {
-            const cat = categories.find((item) => item.id === c.categoryId);
-            const sphere = c.customSphere || (cat ? pickLocalized(cat.name, lang) : '—');
+            const sphere = formatCandidateSpheres(c, categories, lang);
+            const applicantLabel = formatApplicantTypeLabel(c.applicantType, lang);
+            const locationLabel = formatCurrentLocationLabel(c.currentLocation, lang);
+            const urgencyLabel = formatStartUrgencyLabel(c.startUrgency, lang);
+            const relocationLabel = formatRelocationLabel(
+              c.relocationReadiness,
+              c.preferredCountries,
+              lang
+            );
             const telHref = `tel:${sanitizePhoneE164(c.phone)}`;
             const waHref = buildWhatsAppLink(c.phone);
             const tgHref = buildTelegramLink(c.telegramUsername, c.phone);
@@ -1038,6 +1381,11 @@ export function CandidatesTab({
                           {c.age} {ct.ageYears}
                         </span>
                       )}
+                      {applicantLabel && (
+                        <span className="rounded-md border border-purple-200 bg-[#F3E8FF] px-2 py-0.5 text-[11px] font-bold text-[#6B21A8]">
+                          {applicantLabel}
+                        </span>
+                      )}
                       <span
                         className={`rounded-md border px-2.5 py-0.5 text-[11px] font-bold ${
                           STATUS_STYLES[c.status]
@@ -1045,6 +1393,28 @@ export function CandidatesTab({
                       >
                         {dict.candidateStatuses[c.status]}
                       </span>
+                      {locationLabel && (
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
+                            c.currentLocation === 'in_poland'
+                              ? 'border-emerald-300 bg-emerald-50 text-emerald-900'
+                              : 'border-amber-300 bg-amber-50 text-amber-900'
+                          }`}
+                        >
+                          {locationLabel}
+                        </span>
+                      )}
+                      {urgencyLabel && (
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
+                            c.startUrgency === 'asap'
+                              ? 'border-rose-300 bg-rose-50 text-rose-800'
+                              : 'border-amber-900/15 bg-[#FAF0D7] text-[#5B3E82]'
+                          }`}
+                        >
+                          {urgencyLabel}
+                        </span>
+                      )}
                       {payoutsByCandidateId[c.id] && (
                         <span
                           className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums ${
@@ -1096,6 +1466,19 @@ export function CandidatesTab({
                           {c.vacancyTitleSnapshot || ct.generalBase}
                         </strong>
                       </span>
+                      {relocationLabel && (
+                        <span className="font-semibold text-[#6B21A8]">{relocationLabel}</span>
+                      )}
+                      {c.nightShiftsOk === false && (
+                        <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-900">
+                          {lang === 'ua' ? 'Без нічних' : lang === 'pl' ? 'Bez nocek' : 'Без ночных'}
+                        </span>
+                      )}
+                      {c.coldEnvironmentOk === false && (
+                        <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[11px] font-bold text-amber-900">
+                          {lang === 'ua' ? 'Лише тепло' : lang === 'pl' ? 'Tylko ciepło' : 'Только тепло'}
+                        </span>
+                      )}
                       {c.hasDriverLicense && (
                         <span className="inline-flex items-center gap-1 font-semibold text-[#7E22CE]">
                           <Car className="h-3.5 w-3.5" />
@@ -1125,6 +1508,20 @@ export function CandidatesTab({
                     </span>
 
                     <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setMatchingCandidateId(c.id)}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-3 py-1 text-xs font-extrabold text-white shadow-xs transition-all hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Dobierz ofertę'
+                            : lang === 'ua'
+                              ? 'Підібрати вакансію'
+                              : 'Подобрать вакансию'}
+                        </span>
+                      </button>
                       <a
                         href={telHref}
                         className="inline-flex min-h-[34px] items-center gap-1 rounded-lg bg-[#4C1D95] px-2.5 py-1 text-xs font-bold text-white transition-opacity hover:opacity-90 whitespace-nowrap"
@@ -1223,6 +1620,34 @@ export function CandidatesTab({
 
               {/* Drawer Body */}
               <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+                {/* 1-Click Smart Vacancy Picker CTA */}
+                <button
+                  type="button"
+                  onClick={() => setMatchingCandidateId(selectedCandidate.id)}
+                  className="flex w-full items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-3 text-left text-white shadow-md shadow-purple-500/20 transition-all hover:from-[#7E22CE] hover:to-[#9333EA]"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Sparkles className="h-5 w-5 shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold">
+                        {lang === 'pl'
+                          ? 'Dobierz pasującą ofertę pracy'
+                          : lang === 'ua'
+                            ? 'Підібрати підходящу вакансію'
+                            : 'Подобрать подходящую вакансию'}
+                      </div>
+                      <div className="truncate text-[11px] font-medium text-purple-100">
+                        {lang === 'pl'
+                          ? 'Filtruj wg branży, sanepidu (najpierw z sanepidem) i miasta'
+                          : lang === 'ua'
+                            ? 'Фільтр за сферою, санпіном (спочатку з санпіном) та містом'
+                            : 'Фильтр по сфере, санпину (сначала с санпином) и городу'}
+                      </div>
+                    </div>
+                  </div>
+                  <Briefcase className="h-4 w-4 shrink-0" />
+                </button>
+
                 {/* Quick Contact Panel */}
                 <div>
                   <span className="mb-2 block text-xs font-bold text-[#6B4C8A]">
@@ -1361,8 +1786,8 @@ export function CandidatesTab({
                     </span>
                   </div>
 
-                  {/* Partner Recruiting Agency */}
-                  <div>
+                  {/* Partner Recruiting Agency + Auto-Fill Directory Chips */}
+                  <div className="space-y-1.5">
                     <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-amber-950">
                       <Building2 className="h-3.5 w-3.5 text-[#7E22CE]" />
                       <span>
@@ -1378,7 +1803,14 @@ export function CandidatesTab({
                       list="candidate-payout-agencies"
                       maxLength={200}
                       value={draftPayoutAgency}
-                      onChange={(e) => setDraftPayoutAgency(e.target.value)}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftPayoutAgency(val);
+                        const match = agencies.find(
+                          (a) => a.name.trim().toLowerCase() === val.trim().toLowerCase()
+                        );
+                        if (match) applyAgencyToCandidatePayout(match);
+                      }}
                       placeholder={
                         lang === 'pl'
                           ? 'Np. WorkService, Randstad...'
@@ -1391,6 +1823,89 @@ export function CandidatesTab({
                         <option key={ag} value={ag} />
                       ))}
                     </datalist>
+                    {agencies.length > 0 && (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {agencies.map((ag) => {
+                          const active =
+                            draftPayoutAgency.trim().toLowerCase() === ag.name.trim().toLowerCase();
+                          return (
+                            <button
+                              key={ag.id}
+                              type="button"
+                              onClick={() => applyAgencyToCandidatePayout(ag)}
+                              className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold transition-colors ${
+                                active
+                                  ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                  : 'border-purple-300/80 bg-[#F3E8FF]/80 text-[#6B21A8] hover:border-[#9333EA]'
+                              }`}
+                            >
+                              {ag.name}
+                              {ag.defaultAmount > 0 ? ` · ${ag.defaultAmount}` : ''}
+                              {ag.defaultPaymentTermDays > 0 ? `/${ag.defaultPaymentTermDays}д` : ''}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Guarantee / Work Stage Control */}
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold text-amber-950">
+                      {lang === 'ua'
+                        ? 'Контроль відпрацювання (гарантійний строк)'
+                        : lang === 'pl'
+                          ? 'Etap okresu gwarancyjnego'
+                          : 'Контроль отработки (гарантийный срок)'}
+                    </label>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+                      {PAYOUT_WORK_STAGES.map((st) => {
+                        const active = draftPayoutWorkStage === st;
+                        const label =
+                          lang === 'ua'
+                            ? {
+                                departed: 'Виїхав',
+                                started: 'На зміні',
+                                completed: 'Відпрацював',
+                                left_early: 'Поїхав раніше',
+                              }[st]
+                            : lang === 'pl'
+                              ? {
+                                  departed: 'Wyjechał',
+                                  started: 'Na zmianie',
+                                  completed: 'Przepracował',
+                                  left_early: 'Wyjechał wcześnie',
+                                }[st]
+                              : {
+                                  departed: 'Выехал',
+                                  started: 'На смене',
+                                  completed: 'Отработал',
+                                  left_early: 'Уехал раньше',
+                                }[st];
+                        const activeStyle =
+                          st === 'completed'
+                            ? 'border-emerald-700 bg-emerald-700 text-white'
+                            : st === 'left_early'
+                              ? 'border-rose-600 bg-rose-600 text-white'
+                              : st === 'started'
+                                ? 'border-amber-600 bg-amber-600 text-white'
+                                : 'border-[#9333EA] bg-[#9333EA] text-white';
+                        return (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => setDraftPayoutWorkStage(st)}
+                            className={`rounded-lg border px-2 py-1.5 text-[11px] font-bold transition-all ${
+                              active
+                                ? activeStyle
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#4A2B73] hover:border-[#9333EA]'
+                            }`}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {/* Amount + Currency + 400/500 presets */}
@@ -1895,6 +2410,69 @@ export function CandidatesTab({
                         {selectedCandidate.currentCity || '—'}
                       </p>
                     </div>
+                    <div className="col-span-2">
+                      <span className="text-[#6B4C8A]">{dict.form.sphere}</span>
+                      <p className="mt-0.5 font-bold text-[#7E22CE]">
+                        {formatCandidateSpheres(selectedCandidate, categories, lang)}
+                      </p>
+                    </div>
+                    {selectedCandidate.applicantType && (
+                      <div>
+                        <span className="text-[#6B4C8A]">
+                          {lang === 'ua' ? 'Хто шукає' : lang === 'pl' ? 'Kto szuka' : 'Кто ищет'}
+                        </span>
+                        <p className="mt-0.5 font-bold text-[#2E1065]">
+                          {formatApplicantTypeLabel(selectedCandidate.applicantType, lang)}
+                        </p>
+                      </div>
+                    )}
+                    {(selectedCandidate.currentLocation || selectedCandidate.startUrgency) && (
+                      <div>
+                        <span className="text-[#6B4C8A]">
+                          {lang === 'ua'
+                            ? 'Локація та вихід'
+                            : lang === 'pl'
+                              ? 'Lokalizacja i start'
+                              : 'Где сейчас и выход'}
+                        </span>
+                        <p className="mt-0.5 font-bold text-[#2E1065]">
+                          {[
+                            formatCurrentLocationLabel(selectedCandidate.currentLocation, lang),
+                            formatStartUrgencyLabel(selectedCandidate.startUrgency, lang),
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+                      </div>
+                    )}
+                    {selectedCandidate.relocationReadiness && (
+                      <div>
+                        <span className="text-[#6B4C8A]">
+                          {lang === 'ua' ? 'Переїзд' : lang === 'pl' ? 'Przeprowadzka' : 'Переезд'}
+                        </span>
+                        <p className="mt-0.5 font-bold text-[#2E1065]">
+                          {formatRelocationLabel(
+                            selectedCandidate.relocationReadiness,
+                            selectedCandidate.preferredCountries,
+                            lang
+                          )}
+                        </p>
+                      </div>
+                    )}
+                    {formatWorkConditionsSummary(selectedCandidate, lang) && (
+                      <div>
+                        <span className="text-[#6B4C8A]">
+                          {lang === 'ua'
+                            ? 'Зміни, години, цех'
+                            : lang === 'pl'
+                              ? 'Zmiany, godziny, warunki'
+                              : 'Смены, часы, цех'}
+                        </span>
+                        <p className="mt-0.5 font-bold text-[#2E1065]">
+                          {formatWorkConditionsSummary(selectedCandidate, lang)}
+                        </p>
+                      </div>
+                    )}
                     <div>
                       <span className="text-[#6B4C8A]">{dict.form.documentStatus}</span>
                       <p className="mt-0.5 font-bold text-[#2E1065]">
@@ -2227,6 +2805,18 @@ export function CandidatesTab({
           </div>
         )}
       </AnimatePresence>
+
+      {/* Smart Vacancy Picker Modal for Incoming Candidate */}
+      <VacancyMatchModal
+        candidate={matchingCandidate}
+        vacancies={vacancies}
+        vacancyNotes={vacancyNotes}
+        cities={cities}
+        categories={categories}
+        lang={lang}
+        onClose={() => setMatchingCandidateId(null)}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 }

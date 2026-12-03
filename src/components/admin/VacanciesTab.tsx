@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   Archive,
   Building2,
+  Calendar,
   Check,
   Copy,
   Edit3,
@@ -13,22 +14,32 @@ import {
   Loader2,
   Lock,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
+  Stethoscope,
   Trash2,
+  UserCheck,
   X,
 } from 'lucide-react';
 import { pickLocalized, translations } from '../../i18n/translations';
 import {
+  Candidate,
   Category,
   City,
   CountryCode,
+  DriverCategory,
   Language,
   LocalizedText,
   Vacancy,
+  VacancyLocationRequirement,
+  VacancyPolishRequirement,
   VacancyPrivateNote,
+  VacancyShiftType,
   VacancyStatus,
   VacancyTag,
+  VacancyTemperatureType,
+  VacancyWorkHours,
 } from '../../types';
 import {
   EUROPEAN_COUNTRIES,
@@ -36,12 +47,15 @@ import {
   getCountryByCode,
 } from '../../services/storageService';
 import { translateVacancyFields } from '../../services/translationService';
+import { formatDayMonth, formatSpotsLeft } from '../../utils/dateUtils';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
+import { matchCandidatesForVacancy, ReserveMatchModal } from './ReserveMatchModal';
 import { SocialPostModal } from './SocialPostModal';
 
 interface VacanciesTabProps {
   lang: Language;
   vacancies: Vacancy[];
+  candidates: Candidate[];
   vacancyNotes: Record<string, VacancyPrivateNote>;
   cities: City[];
   categories: Category[];
@@ -49,12 +63,18 @@ interface VacanciesTabProps {
   onConsumeAutoOpenCreate?: () => void;
   onSaveVacancy: (
     vacancy: Vacancy,
-    privateNote?: { factoryName: string; note: string }
+    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null }
   ) => void;
-  onSaveVacancyNote: (vacancyId: string, factoryName: string, note: string) => void;
+  onSaveVacancyNote: (
+    vacancyId: string,
+    factoryName: string,
+    note: string,
+    maxAgeLimit?: number | null
+  ) => void;
   onDuplicateVacancy: (vacancy: Vacancy) => void;
   onToggleArchive: (vacancyId: string) => void;
   onDeleteVacancy: (vacancyId: string) => void;
+  onOpenCandidate: (candidateId: string) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -66,6 +86,8 @@ const ALL_TAGS: VacancyTag[] = [
   'forCouples',
   'urgent',
 ];
+const ALL_DRIVER_CATS: DriverCategory[] = ['B', 'C', 'C+E', 'D', 'UDT'];
+const AGE_LIMIT_PRESETS = [45, 50, 55, 60];
 
 function emptyLocalized(): LocalizedText {
   return { ru: '', ua: '', pl: '' };
@@ -95,6 +117,7 @@ function renderNoteWithSafeLinks(text: string): React.ReactNode {
 export function VacanciesTab({
   lang,
   vacancies,
+  candidates,
   vacancyNotes,
   cities,
   categories,
@@ -105,6 +128,7 @@ export function VacanciesTab({
   onDuplicateVacancy,
   onToggleArchive,
   onDeleteVacancy,
+  onOpenCandidate,
   onShowToast,
 }: VacanciesTabProps) {
   const dict = translations[lang];
@@ -112,9 +136,13 @@ export function VacanciesTab({
 
   const [search, setSearch] = useState('');
   const [countryFilter, setCountryFilter] = useState<'' | CountryCode>('');
+  const [cityFilter, setCityFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | VacancyStatus>('all');
   const [factoryFilter, setFactoryFilter] = useState('');
+  const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'no_sanepid_first' | 'city_asc'>('newest');
   const [postVacancy, setPostVacancy] = useState<Vacancy | null>(null);
+  const [matchVacancy, setMatchVacancy] = useState<Vacancy | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
 
@@ -122,6 +150,7 @@ export function VacanciesTab({
   const [inlineNoteVacancyId, setInlineNoteVacancyId] = useState<string | null>(null);
   const [inlineFactoryDraft, setInlineFactoryDraft] = useState('');
   const [inlineNoteDraft, setInlineNoteDraft] = useState('');
+  const [inlineMaxAgeDraft, setInlineMaxAgeDraft] = useState('');
 
   // Editor modal state
   const [editorOpen, setEditorOpen] = useState(false);
@@ -141,8 +170,37 @@ export function VacanciesTab({
   const [categoryId, setCategoryId] = useState(categories[0]?.id || '');
   const [tags, setTags] = useState<VacancyTag[]>(['housing']);
   const [status, setStatus] = useState<VacancyStatus>('active');
+  const [nextArrivalDate, setNextArrivalDate] = useState('');
+  const [spotsLeft, setSpotsLeft] = useState('');
+  const [requiresSanepid, setRequiresSanepid] = useState(false);
+  const [locationRequirement, setLocationRequirement] =
+    useState<VacancyLocationRequirement>('accepts_abroad');
+  const [shiftType, setShiftType] = useState<VacancyShiftType>('day_and_night');
+  const [workHours, setWorkHours] = useState<VacancyWorkHours>('10_12h');
+  const [temperatureType, setTemperatureType] = useState<VacancyTemperatureType>('warm');
+  const [polishRequirement, setPolishRequirement] = useState<VacancyPolishRequirement>('none');
+  const [requiredDriverCategories, setRequiredDriverCategories] = useState<DriverCategory[]>([]);
+  const [hasPit0Bonus, setHasPit0Bonus] = useState(false);
   const [privateFactoryName, setPrivateFactoryName] = useState('');
   const [privateNote, setPrivateNote] = useState('');
+  const [privateMaxAgeLimit, setPrivateMaxAgeLimit] = useState('');
+
+  const matchCountByVacancy = useMemo(() => {
+    const map: Record<string, number> = {};
+    vacancies.forEach((v) => {
+      if (v.status === 'active') {
+        map[v.id] = matchCandidatesForVacancy(
+          v,
+          candidates,
+          cities,
+          categories,
+          lang,
+          vacancyNotes[v.id]
+        ).length;
+      }
+    });
+    return map;
+  }, [vacancies, candidates, cities, categories, lang, vacancyNotes]);
 
   const activeVacancyNumberMap = useMemo(() => {
     const map: Record<string, number> = {};
@@ -166,13 +224,34 @@ export function VacanciesTab({
     return Array.from(counts.entries()).sort((a, b) => a[0].localeCompare(b[0]));
   }, [vacancies, vacancyNotes]);
 
+  const categoryCountMap = useMemo(() => {
+    const map: Record<string, number> = {};
+    vacancies.forEach((v) => {
+      if (statusFilter !== 'all' && v.status !== statusFilter) return;
+      map[v.categoryId] = (map[v.categoryId] || 0) + 1;
+    });
+    return map;
+  }, [vacancies, statusFilter]);
+
+  const cityFilterOptions = useMemo(() => {
+    const usedCityIds = new Set(vacancies.map((v) => v.cityId));
+    return cities
+      .filter((c) => {
+        if (countryFilter && getCityCountryCode(c) !== countryFilter) return false;
+        return usedCityIds.has(c.id);
+      })
+      .sort((a, b) => pickLocalized(a.name, lang).localeCompare(pickLocalized(b.name, lang)));
+  }, [vacancies, cities, countryFilter, lang]);
+
   const filteredVacancies = useMemo(() => {
     const q = search.trim().toLowerCase();
     const numericQuery = q.replace(/^[#№\s]+/, '');
     const isPureNumber = /^\d+$/.test(numericQuery);
 
-    return vacancies.filter((v) => {
+    const matched = vacancies.filter((v) => {
       if (statusFilter !== 'all' && v.status !== statusFilter) return false;
+      if (categoryFilter && v.categoryId !== categoryFilter) return false;
+      if (cityFilter && v.cityId !== cityFilter) return false;
       const city = cities.find((c) => c.id === v.cityId);
       const cCode = getCityCountryCode(city);
       if (countryFilter && cCode !== countryFilter) return false;
@@ -204,6 +283,33 @@ export function VacanciesTab({
         .toLowerCase();
       return haystack.includes(q);
     });
+
+    if (sortMode === 'sanepid_first') {
+      return [...matched].sort((a, b) => {
+        const diff = Number(Boolean(b.requiresSanepid)) - Number(Boolean(a.requiresSanepid));
+        if (diff !== 0) return diff;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+    }
+    if (sortMode === 'no_sanepid_first') {
+      return [...matched].sort((a, b) => {
+        const diff = Number(Boolean(a.requiresSanepid)) - Number(Boolean(b.requiresSanepid));
+        if (diff !== 0) return diff;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+    }
+    if (sortMode === 'city_asc') {
+      return [...matched].sort((a, b) => {
+        const cityA = cities.find((c) => c.id === a.cityId);
+        const cityB = cities.find((c) => c.id === b.cityId);
+        const nameA = cityA ? pickLocalized(cityA.name, lang) : '';
+        const nameB = cityB ? pickLocalized(cityB.name, lang) : '';
+        const cmp = nameA.localeCompare(nameB);
+        if (cmp !== 0) return cmp;
+        return Number(Boolean(b.requiresSanepid)) - Number(Boolean(a.requiresSanepid));
+      });
+    }
+    return matched;
   }, [
     vacancies,
     cities,
@@ -211,8 +317,12 @@ export function VacanciesTab({
     activeVacancyNumberMap,
     search,
     countryFilter,
+    cityFilter,
+    categoryFilter,
     statusFilter,
     factoryFilter,
+    sortMode,
+    lang,
   ]);
 
   const editorCitiesForCountry = useMemo(() => {
@@ -233,10 +343,28 @@ export function VacanciesTab({
     setInlineNoteVacancyId(vId);
     setInlineFactoryDraft(existing?.factoryName || '');
     setInlineNoteDraft(existing?.note || '');
+    setInlineMaxAgeDraft(
+      typeof existing?.maxAgeLimit === 'number' && existing.maxAgeLimit > 0
+        ? String(existing.maxAgeLimit)
+        : ''
+    );
+  };
+
+  const parseAgeLimitInput = (raw: string): number | null => {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const n = parseInt(trimmed, 10);
+    if (!Number.isFinite(n) || n < 18 || n > 80) return null;
+    return n;
   };
 
   const handleSaveInlineNote = (vId: string) => {
-    onSaveVacancyNote(vId, inlineFactoryDraft.trim(), inlineNoteDraft.trim());
+    onSaveVacancyNote(
+      vId,
+      inlineFactoryDraft.trim(),
+      inlineNoteDraft.trim(),
+      parseAgeLimitInput(inlineMaxAgeDraft)
+    );
     setInlineNoteVacancyId(null);
   };
 
@@ -274,8 +402,19 @@ export function VacanciesTab({
     setCategoryId(categories[0]?.id || '');
     setTags(['housing']);
     setStatus('active');
+    setNextArrivalDate('');
+    setSpotsLeft('');
+    setRequiresSanepid(false);
+    setLocationRequirement('accepts_abroad');
+    setShiftType('day_and_night');
+    setWorkHours('10_12h');
+    setTemperatureType('warm');
+    setPolishRequirement('none');
+    setRequiredDriverCategories([]);
+    setHasPit0Bonus(false);
     setPrivateFactoryName('');
     setPrivateNote('');
+    setPrivateMaxAgeLimit('');
     setEditorOpen(true);
   };
 
@@ -305,8 +444,22 @@ export function VacanciesTab({
     setCategoryId(v.categoryId);
     setTags([...v.tags]);
     setStatus(v.status);
+    setNextArrivalDate(v.nextArrivalDate || '');
+    setSpotsLeft(
+      typeof v.spotsLeft === 'number' && v.spotsLeft > 0 ? String(v.spotsLeft) : ''
+    );
+    setRequiresSanepid(Boolean(v.requiresSanepid));
+    setLocationRequirement(v.locationRequirement || 'accepts_abroad');
+    setShiftType(v.shiftType || 'day_and_night');
+    setWorkHours(v.workHours || '10_12h');
+    setTemperatureType(v.temperatureType || 'warm');
+    setPolishRequirement(v.polishRequirement || 'none');
+    setRequiredDriverCategories([...(v.requiredDriverCategories || [])]);
+    setHasPit0Bonus(Boolean(v.hasPit0Bonus));
     setPrivateFactoryName(vacancyNotes[v.id]?.factoryName || '');
     setPrivateNote(vacancyNotes[v.id]?.note || '');
+    const savedLimit = vacancyNotes[v.id]?.maxAgeLimit;
+    setPrivateMaxAgeLimit(typeof savedLimit === 'number' && savedLimit > 0 ? String(savedLimit) : '');
     setEditorOpen(true);
   };
 
@@ -328,6 +481,12 @@ export function VacanciesTab({
   const toggleTag = (tag: VacancyTag) => {
     setTags((prev) =>
       prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag]
+    );
+  };
+
+  const toggleRequiredDriver = (cat: DriverCategory) => {
+    setRequiredDriverCategories((prev) =>
+      prev.includes(cat) ? prev.filter((item) => item !== cat) : [...prev, cat]
     );
   };
 
@@ -438,6 +597,12 @@ export function VacanciesTab({
 
     const existing = editingId ? vacancies.find((v) => v.id === editingId) : undefined;
 
+    const parsedSpots = spotsLeft.trim() ? parseInt(spotsLeft.trim(), 10) : null;
+    const resolvedSpots =
+      parsedSpots !== null && Number.isFinite(parsedSpots) && parsedSpots >= 0
+        ? Math.min(500, parsedSpots)
+        : null;
+
     onSaveVacancy(
       {
         id: editingId || `vac-${Date.now()}`,
@@ -449,11 +614,22 @@ export function VacanciesTab({
         shortDescription: finalShort,
         fullDescription: finalFull,
         status,
+        nextArrivalDate: nextArrivalDate.trim() || '',
+        spotsLeft: resolvedSpots,
+        requiresSanepid,
+        locationRequirement,
+        shiftType,
+        workHours,
+        temperatureType,
+        polishRequirement,
+        requiredDriverCategories,
+        hasPit0Bonus,
         createdAt: existing?.createdAt || new Date().toISOString(),
       },
       {
         factoryName: privateFactoryName.trim(),
         note: privateNote.trim(),
+        maxAgeLimit: parseAgeLimitInput(privateMaxAgeLimit),
       }
     );
     setEditorOpen(false);
@@ -465,78 +641,201 @@ export function VacanciesTab({
   return (
     <div className="space-y-5">
       {/* Toolbar */}
-      <div className="glass-panel flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-1 flex-col gap-2.5 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#6B4C8A]" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={
-                lang === 'pl'
-                  ? 'Szukaj po numerze (np. 2), ofercie lub zakładzie...'
-                  : lang === 'ua'
-                    ? 'Пошук за номером (напр. 2), вакансією або заводом...'
-                    : 'Поиск по номеру (напр. 2), вакансии или заводу...'
-              }
-              className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 py-2 pr-3.5 pl-10 text-sm text-[#2E1065] placeholder:text-[#6B4C8A]/85 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
-            />
-          </div>
+      <div className="glass-panel space-y-3 rounded-2xl p-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-1 flex-wrap items-center gap-2">
+            <div className="relative min-w-[200px] flex-1">
+              <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#6B4C8A]" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={
+                  lang === 'pl'
+                    ? 'Szukaj po numerze (np. 2), ofercie lub zakładzie...'
+                    : lang === 'ua'
+                      ? 'Пошук за номером (напр. 2), вакансією або заводом...'
+                      : 'Поиск по номеру (напр. 2), вакансии или заводу...'
+                }
+                className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 py-2 pr-3.5 pl-10 text-sm text-[#2E1065] placeholder:text-[#6B4C8A]/85 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+              />
+            </div>
 
-          {factoryOptions.length > 0 && (
+            {factoryOptions.length > 0 && (
+              <select
+                value={factoryFilter}
+                onChange={(e) => setFactoryFilter(e.target.value)}
+                className="rounded-xl border border-purple-300/80 bg-[#F3E8FF]/95 px-3 py-2 text-xs font-bold text-[#6B21A8] focus:border-[#9333EA] focus:outline-none"
+              >
+                <option value="">
+                  {lang === 'pl'
+                    ? '🔒 Wszystkie zakłady'
+                    : lang === 'ua'
+                      ? '🔒 Усі заводи'
+                      : '🔒 Все заводы'}
+                </option>
+                {factoryOptions.map(([name, count]) => (
+                  <option key={name} value={name}>
+                    {name} ({count})
+                  </option>
+                ))}
+              </select>
+            )}
+
             <select
-              value={factoryFilter}
-              onChange={(e) => setFactoryFilter(e.target.value)}
-              className="rounded-xl border border-purple-300/80 bg-[#F3E8FF]/95 px-3.5 py-2 text-sm font-bold text-[#6B21A8] focus:border-[#9333EA] focus:outline-none"
+              value={countryFilter}
+              onChange={(e) => {
+                setCountryFilter(e.target.value as '' | CountryCode);
+                setCityFilter('');
+              }}
+              className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
             >
-              <option value="">
-                {lang === 'pl'
-                  ? '🔒 Wszystkie zakłady'
-                  : lang === 'ua'
-                    ? '🔒 Усі заводи'
-                    : '🔒 Все заводы'}
-              </option>
-              {factoryOptions.map(([name, count]) => (
-                <option key={name} value={name}>
-                  {name} ({count})
+              <option value="">🌍 {dict.filters.allCountries}</option>
+              {EUROPEAN_COUNTRIES.map((country) => (
+                <option key={country.code} value={country.code}>
+                  {country.flag} {pickLocalized(country.name, lang)}
                 </option>
               ))}
             </select>
-          )}
 
-          <select
-            value={countryFilter}
-            onChange={(e) => setCountryFilter(e.target.value as '' | CountryCode)}
-            className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-2 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
-          >
-            <option value="">🌍 {dict.filters.allCountries}</option>
-            {EUROPEAN_COUNTRIES.map((country) => (
-              <option key={country.code} value={country.code}>
-                {country.flag} {pickLocalized(country.name, lang)}
+            <select
+              value={cityFilter}
+              onChange={(e) => setCityFilter(e.target.value)}
+              className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+            >
+              <option value="">
+                📍 {lang === 'pl' ? 'Wszystkie miasta' : lang === 'ua' ? 'Усі міста' : 'Все города'}
               </option>
-            ))}
-          </select>
+              {cityFilterOptions.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {pickLocalized(c.name, lang)}
+                </option>
+              ))}
+            </select>
 
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | VacancyStatus)}
-            className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+            <select
+              value={sortMode}
+              onChange={(e) =>
+                setSortMode(
+                  e.target.value as 'newest' | 'sanepid_first' | 'no_sanepid_first' | 'city_asc'
+                )
+              }
+              className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-2 text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+            >
+              <option value="newest">
+                {lang === 'pl' ? 'Sort: najnowsze' : lang === 'ua' ? 'Сорт.: нові спочатку' : 'Сорт.: новые сначала'}
+              </option>
+              <option value="sanepid_first">
+                🩺 {lang === 'pl' ? 'Najpierw z sanepidem (wszystkie)' : lang === 'ua' ? 'Спочатку з санпіном (показати всі)' : 'Сначала с санпином (показать все)'}
+              </option>
+              <option value="no_sanepid_first">
+                {lang === 'pl' ? 'Najpierw bez sanepidu (wszystkie)' : lang === 'ua' ? 'Спочатку без санпіну (показати всі)' : 'Сначала без санпина (показать все)'}
+              </option>
+              <option value="city_asc">
+                📍 {lang === 'pl' ? 'Sortuj według miasta (A–Z)' : lang === 'ua' ? 'Сортувати за містом (А–Я)' : 'Сортировать по городу (А–Я)'}
+              </option>
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as 'all' | VacancyStatus)}
+              className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-2 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+            >
+              <option value="all">{vt.allStatuses}</option>
+              <option value="active">{dict.vacancy.active}</option>
+              <option value="archived">{dict.vacancy.archived}</option>
+            </select>
+          </div>
+
+          <button
+            type="button"
+            onClick={openCreate}
+            className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-sm font-bold text-white shadow-sm shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
           >
-            <option value="all">{vt.allStatuses}</option>
-            <option value="active">{dict.vacancy.active}</option>
-            <option value="archived">{dict.vacancy.archived}</option>
-          </select>
+            <Plus className="h-4 w-4" />
+            <span>{vt.addNew}</span>
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={openCreate}
-          className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-sm font-bold text-white shadow-sm shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{vt.addNew}</span>
-        </button>
+        {/* Fast 1-click Sphere & Sanepid priority filter chips */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-amber-900/15 pt-3">
+          <button
+            type="button"
+            onClick={() => setCategoryFilter('')}
+            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+              categoryFilter === ''
+                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+            }`}
+          >
+            {lang === 'pl' ? 'Wszystkie branże' : lang === 'ua' ? 'Усі сфери' : 'Все сферы'}
+          </button>
+
+          {categories.map((cat) => {
+            const count = categoryCountMap[cat.id] || 0;
+            const active = categoryFilter === cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setCategoryFilter(active ? '' : cat.id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                  active
+                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                }`}
+              >
+                <span>{pickLocalized(cat.name, lang)}</span>
+                <span
+                  className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                    active ? 'bg-white/20 text-white' : 'bg-purple-100 text-[#6B21A8]'
+                  }`}
+                >
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() =>
+              setSortMode((prev) => (prev === 'sanepid_first' ? 'newest' : 'sanepid_first'))
+            }
+            className={`ml-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors whitespace-nowrap ${
+              sortMode === 'sanepid_first'
+                ? 'border-emerald-700 bg-emerald-700 text-white shadow-xs'
+                : 'border-emerald-400/70 bg-emerald-50 text-emerald-900 hover:bg-emerald-100'
+            }`}
+          >
+            <Stethoscope className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {lang === 'pl'
+                ? 'Najpierw z sanepidem'
+                : lang === 'ua'
+                  ? 'Спочатку з санпіном'
+                  : 'Сначала с санпином'}
+            </span>
+          </button>
+
+          {(categoryFilter || cityFilter || countryFilter || factoryFilter || search || sortMode !== 'newest') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearch('');
+                setCategoryFilter('');
+                setCityFilter('');
+                setCountryFilter('');
+                setFactoryFilter('');
+                setSortMode('newest');
+              }}
+              className="inline-flex items-center gap-1 rounded-xl border border-purple-200 bg-[#F8F4FF] px-2.5 py-1.5 text-xs font-bold text-[#7E22CE] hover:bg-[#F3E8FF]"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              <span>{lang === 'pl' ? 'Reset' : lang === 'ua' ? 'Скинути' : 'Сброс'}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Vacancy List */}
@@ -635,6 +934,85 @@ export function VacanciesTab({
                     <span className="font-mono font-bold text-[#9333EA] tabular-nums">
                       {pickLocalized(v.salary, lang)}
                     </span>
+
+                    {v.requiresSanepid ? (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400/70 bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-900">
+                        <Stethoscope className="h-3 w-3 shrink-0" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Wymagany sanepid'
+                            : lang === 'ua'
+                              ? 'Потрібен санпін'
+                              : 'Нужен санпин'}
+                        </span>
+                      </span>
+                    ) : (sortMode === 'sanepid_first' || sortMode === 'no_sanepid_first') ? (
+                      <span className="inline-flex items-center rounded-md border border-amber-900/15 bg-[#FAF0D7] px-2 py-0.5 text-[11px] font-semibold text-[#6B4C8A]">
+                        {lang === 'pl' ? 'Bez sanepidu' : lang === 'ua' ? 'Без санпіну' : 'Без санпина'}
+                      </span>
+                    ) : null}
+
+                    {(v.nextArrivalDate || (typeof v.spotsLeft === 'number' && v.spotsLeft > 0)) && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/45 bg-amber-100/85 px-2 py-0.5 text-[11px] font-extrabold text-amber-950">
+                        <Calendar className="h-3 w-3 shrink-0" />
+                        <span>
+                          {[
+                            v.nextArrivalDate
+                              ? `${lang === 'pl' ? 'Przyjazd' : lang === 'ua' ? 'Заїзд' : 'Заезд'} ${formatDayMonth(v.nextArrivalDate, lang)}`
+                              : '',
+                            typeof v.spotsLeft === 'number' && v.spotsLeft > 0
+                              ? formatSpotsLeft(v.spotsLeft, lang)
+                              : '',
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </span>
+                      </span>
+                    )}
+
+                    {/* Paired matching badges */}
+                    {v.locationRequirement === 'in_poland_only' && (
+                      <span className="rounded-md border border-amber-600/35 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+                        🇵🇱 {lang === 'pl' ? 'Tylko w Polsce' : lang === 'ua' ? 'Тільки в Польщі' : 'Только в Польше'}
+                      </span>
+                    )}
+                    {v.temperatureType === 'cool' && (
+                      <span className="rounded-md border border-purple-300/70 bg-[#F3E8FF] px-2 py-0.5 text-[11px] font-bold text-[#6B21A8]">
+                        ❄️ {lang === 'pl' ? 'Chłodna hala' : lang === 'ua' ? 'Прохолодний цех' : 'Прохладный цех'}
+                      </span>
+                    )}
+                    {v.shiftType === 'day_only' && (
+                      <span className="rounded-md border border-amber-400/60 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                        ☀️ {lang === 'pl' ? 'Tylko dzienne' : lang === 'ua' ? 'Тільки денні' : 'Только дневные'}
+                      </span>
+                    )}
+                    {v.polishRequirement && v.polishRequirement !== 'none' && (
+                      <span className="rounded-md border border-purple-300/70 bg-white/80 px-2 py-0.5 text-[11px] font-bold text-[#6B21A8]">
+                        🗣️ PL: {dict.polishLevels[v.polishRequirement]}
+                      </span>
+                    )}
+                    {v.requiredDriverCategories && v.requiredDriverCategories.length > 0 && (
+                      <span className="rounded-md border border-purple-300/70 bg-[#F3E8FF] px-2 py-0.5 text-[11px] font-extrabold text-[#6B21A8]">
+                        🚗 {v.requiredDriverCategories.join(', ')}
+                      </span>
+                    )}
+                    {v.hasPit0Bonus && (
+                      <span className="rounded-md border border-emerald-400/70 bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-900">
+                        ✨ PIT-0 (&lt;26)
+                      </span>
+                    )}
+                    {typeof pNote?.maxAgeLimit === 'number' && pNote.maxAgeLimit > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-rose-50 px-2 py-0.5 text-[11px] font-extrabold text-rose-900">
+                        <Lock className="h-3 w-3 shrink-0" />
+                        <span>
+                          {lang === 'pl'
+                            ? `Do ${pNote.maxAgeLimit} lat`
+                            : lang === 'ua'
+                              ? `До ${pNote.maxAgeLimit} років`
+                              : `До ${pNote.maxAgeLimit} лет`}
+                        </span>
+                      </span>
+                    )}
                   </div>
 
                   <button
@@ -712,6 +1090,41 @@ export function VacanciesTab({
                         className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-medium text-[#2E1065] placeholder:text-[#6B4C8A]/80 focus:border-[#9333EA] focus:outline-none"
                       />
 
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[11px] font-bold text-[#6B21A8]">
+                          {lang === 'pl'
+                            ? 'Limit wieku (tylko CRM):'
+                            : lang === 'ua'
+                              ? 'Ліміт віку (тільки CRM):'
+                              : 'Лимит возраста (только CRM):'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setInlineMaxAgeDraft('')}
+                          className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${
+                            inlineMaxAgeDraft === ''
+                              ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                              : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                          }`}
+                        >
+                          {lang === 'pl' ? 'Bez limitu' : lang === 'ua' ? 'Без ліміту' : 'Без лимита'}
+                        </button>
+                        {AGE_LIMIT_PRESETS.map((ageNum) => (
+                          <button
+                            key={ageNum}
+                            type="button"
+                            onClick={() => setInlineMaxAgeDraft(String(ageNum))}
+                            className={`rounded-lg border px-2 py-1 text-[11px] font-bold tabular-nums ${
+                              inlineMaxAgeDraft === String(ageNum)
+                                ? 'border-rose-700 bg-rose-700 text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            ≤{ageNum}
+                          </button>
+                        ))}
+                      </div>
+
                       <div className="flex justify-end gap-2">
                         <button
                           type="button"
@@ -757,6 +1170,28 @@ export function VacanciesTab({
                     )}
                     <span>{vt.copyDirectLink}</span>
                   </button>
+
+                  {v.status === 'active' && (
+                    <button
+                      type="button"
+                      onClick={() => setMatchVacancy(v)}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-400/60 bg-emerald-50/95 px-3 py-1.5 text-xs font-extrabold text-emerald-900 transition-colors hover:border-emerald-600 hover:bg-emerald-100 whitespace-nowrap"
+                    >
+                      <UserCheck className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Dobierz z bazy'
+                          : lang === 'ua'
+                            ? 'Підбір із бази'
+                            : 'Подбор из базы'}
+                      </span>
+                      {(matchCountByVacancy[v.id] || 0) > 0 && (
+                        <span className="rounded-md bg-emerald-700 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-white tabular-nums">
+                          {matchCountByVacancy[v.id]}
+                        </span>
+                      )}
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -973,7 +1408,7 @@ export function VacanciesTab({
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div>
                       <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
                         {dict.filters.countryLabel}
@@ -1007,22 +1442,80 @@ export function VacanciesTab({
                         ))}
                       </select>
                     </div>
+                  </div>
 
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                        {vt.categoryLabel}
-                      </label>
-                      <select
-                        value={categoryId}
-                        onChange={(e) => setCategoryId(e.target.value)}
-                        className={inputBase}
-                      >
-                        {categories.map((cat) => (
-                          <option key={cat.id} value={cat.id}>
+                  {/* Quick 1-click Sphere (Category) Buttons */}
+                  <div>
+                    <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                      {vt.categoryLabel}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {categories.map((cat) => {
+                        const active = categoryId === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setCategoryId(cat.id)}
+                            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                              active
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                            }`}
+                          >
                             {pickLocalized(cat.name, lang)}
-                          </option>
-                        ))}
-                      </select>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Quick 1-click Sanepid Buttons */}
+                  <div className="rounded-2xl border border-emerald-400/45 bg-emerald-50/55 p-3.5">
+                    <span className="mb-2 flex items-center gap-1.5 text-xs font-extrabold text-[#2E1065]">
+                      <Stethoscope className="h-3.5 w-3.5 text-emerald-700" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Książeczka sanepidowska (Sanepid)'
+                          : lang === 'ua'
+                            ? 'Санкнижка (Санпін)'
+                            : 'Санкнижка (Санпин)'}
+                      </span>
+                    </span>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <button
+                        type="button"
+                        onClick={() => setRequiresSanepid(false)}
+                        className={`rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                          !requiresSanepid
+                            ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                            : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:bg-[#F3E8FF]'
+                        }`}
+                      >
+                        {lang === 'pl'
+                          ? 'Bez sanepidu (nie jest wymagany)'
+                          : lang === 'ua'
+                            ? 'Без санпіну (не потрібен)'
+                            : 'Без санпина (не требуется)'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRequiresSanepid(true)}
+                        className={`inline-flex items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors ${
+                          requiresSanepid
+                            ? 'border-emerald-700 bg-emerald-700 text-white shadow-xs'
+                            : 'border-emerald-400/60 bg-white/90 text-emerald-900 hover:bg-emerald-100/70'
+                        }`}
+                      >
+                        <Stethoscope className="h-3.5 w-3.5" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Wymagany sanepid (można wyrobić)'
+                            : lang === 'ua'
+                              ? 'Потрібен санпін (можна оформити)'
+                              : 'Нужен санпин (можно оформить)'}
+                        </span>
+                      </button>
                     </div>
                   </div>
 
@@ -1056,6 +1549,47 @@ export function VacanciesTab({
                     </div>
                   </div>
 
+                  {/* Next arrival date & remaining spots (shown publicly on cards) */}
+                  <div className="grid grid-cols-1 gap-4 rounded-2xl border border-amber-500/35 bg-amber-100/50 p-3.5 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[#2E1065]">
+                        <Calendar className="h-3.5 w-3.5 text-[#7E22CE]" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Data najbliższego przyjazdu (opcjonalnie)'
+                            : lang === 'ua'
+                              ? 'Дата найближчого заїзду (необов’язково)'
+                              : 'Дата ближайшего заезда (необязательно)'}
+                        </span>
+                      </label>
+                      <input
+                        type="date"
+                        value={nextArrivalDate}
+                        onChange={(e) => setNextArrivalDate(e.target.value)}
+                        className={inputBase}
+                      />
+                    </div>
+
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                        {lang === 'pl'
+                          ? 'Ile wolnych miejsc zostało (opcjonalnie)'
+                          : lang === 'ua'
+                            ? 'Скільки вільних місць залишилось'
+                            : 'Сколько мест осталось (необязательно)'}
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={500}
+                        value={spotsLeft}
+                        onChange={(e) => setSpotsLeft(e.target.value)}
+                        placeholder={lang === 'pl' ? 'Np. 3' : lang === 'ua' ? 'Напр. 3' : 'Напр. 3'}
+                        className={inputBase}
+                      />
+                    </div>
+                  </div>
+
                   <div>
                     <span className="mb-2 block text-xs font-bold text-[#2E1065]">
                       {vt.tagsLabel}
@@ -1078,6 +1612,290 @@ export function VacanciesTab({
                           </button>
                         );
                       })}
+                    </div>
+                  </div>
+
+                  {/* Paired Smart-Matching Vacancy Conditions (1-tap buttons) */}
+                  <div className="space-y-3.5 rounded-2xl border border-amber-900/20 bg-[#EFE1B8]/70 p-4">
+                    <div className="text-xs font-extrabold uppercase tracking-wide text-[#6B21A8]">
+                      {lang === 'pl'
+                        ? 'Parametry do szybkiego doboru kandydatów'
+                        : lang === 'ua'
+                          ? 'Параметри для швидкого підбору кандидатів'
+                          : 'Параметры для быстрого автоподбора кандидатов'}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      {/* Location requirement */}
+                      <div>
+                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                          {lang === 'pl'
+                            ? 'Skąd bierzemy kandydatów'
+                            : lang === 'ua'
+                              ? 'Звідки беремо кандидатів'
+                              : 'Откуда берём кандидатов'}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setLocationRequirement('accepts_abroad')}
+                            className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                              locationRequirement === 'accepts_abroad'
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            {lang === 'pl'
+                              ? 'Bierzemy z przyjazdem'
+                              : lang === 'ua'
+                                ? 'Беремо з приїздом'
+                                : 'Берём с приездом'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setLocationRequirement('in_poland_only')}
+                            className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                              locationRequirement === 'in_poland_only'
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            🇵🇱{' '}
+                            {lang === 'pl'
+                              ? 'Tylko już w Polsce'
+                              : lang === 'ua'
+                                ? 'Тільки вже в Польщі'
+                                : 'Только уже в Польше'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Temperature */}
+                      <div>
+                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                          {lang === 'pl'
+                            ? 'Temperatura na obiekcie'
+                            : lang === 'ua'
+                              ? 'Температура на об’єкті'
+                              : 'Температура на объекте'}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setTemperatureType('warm')}
+                            className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                              temperatureType === 'warm'
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            {lang === 'pl'
+                              ? 'Ciepłe pomieszczenie'
+                              : lang === 'ua'
+                                ? 'Тепле приміщення'
+                                : 'Тёплое помещение'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setTemperatureType('cool')}
+                            className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                              temperatureType === 'cool'
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            ❄️{' '}
+                            {lang === 'pl'
+                              ? 'Chłodna hala (+2…+8°C)'
+                              : lang === 'ua'
+                                ? 'Прохолодний цех (+2…+8°C)'
+                                : 'Прохладный цех (+2…+8°C)'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Shift type */}
+                      <div>
+                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                          {lang === 'pl' ? 'Zmiany' : lang === 'ua' ? 'Зміни' : 'Смены'}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setShiftType('day_and_night')}
+                            className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                              shiftType === 'day_and_night'
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            {lang === 'pl'
+                              ? 'Dzienne i nocne'
+                              : lang === 'ua'
+                                ? 'Денні та нічні'
+                                : 'Дневные и ночные'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setShiftType('day_only')}
+                            className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                              shiftType === 'day_only'
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            ☀️{' '}
+                            {lang === 'pl'
+                              ? 'Tylko dzienne'
+                              : lang === 'ua'
+                                ? 'Тільки денні'
+                                : 'Только дневные'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Work hours */}
+                      <div>
+                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                          {lang === 'pl'
+                            ? 'Godziny pracy'
+                            : lang === 'ua'
+                              ? 'Графік годин'
+                              : 'График часов'}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(
+                            [
+                              {
+                                id: '10_12h' as VacancyWorkHours,
+                                label: lang === 'pl' ? '10–12 godz.' : lang === 'ua' ? '10–12 год' : '10–12 часов',
+                              },
+                              {
+                                id: '8h' as VacancyWorkHours,
+                                label: lang === 'pl' ? '8 godz.' : lang === 'ua' ? '8 год' : '8 часов',
+                              },
+                              {
+                                id: 'flexible' as VacancyWorkHours,
+                                label: lang === 'pl' ? 'Elastyczny' : lang === 'ua' ? 'Гнучкий' : 'Гибкий',
+                              },
+                            ]
+                          ).map((opt) => (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => setWorkHours(opt.id)}
+                              className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                workHours === opt.id
+                                  ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                  : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Polish requirement */}
+                      <div>
+                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                          {lang === 'pl'
+                            ? 'Wymagany język polski'
+                            : lang === 'ua'
+                              ? 'Польська мова'
+                              : 'Польский язык'}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {(['none', 'basic', 'conversational'] as VacancyPolishRequirement[]).map(
+                            (plReq) => (
+                              <button
+                                key={plReq}
+                                type="button"
+                                onClick={() => setPolishRequirement(plReq)}
+                                className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                  polishRequirement === plReq
+                                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                                }`}
+                              >
+                                {dict.polishLevels[plReq]}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
+
+                      {/* PIT-0 bonus under 26 */}
+                      <div>
+                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                          {lang === 'pl'
+                            ? 'Dodatek do 26 lat (PIT-0)'
+                            : lang === 'ua'
+                              ? 'Надбавка до 26 років (PIT-0)'
+                              : 'Надбавка до 26 лет (PIT-0)'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setHasPit0Bonus((v) => !v)}
+                          className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                            hasPit0Bonus
+                              ? 'border-emerald-700 bg-emerald-700 text-white'
+                              : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-emerald-500'
+                          }`}
+                        >
+                          ✨{' '}
+                          {lang === 'pl'
+                            ? 'Wyższa stawka do 26 lat (PIT-0)'
+                            : lang === 'ua'
+                              ? 'Ставка вища до 26 років (PIT-0)'
+                              : 'Ставка выше до 26 лет (PIT-0)'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Required Driver License / UDT */}
+                    <div className="border-t border-amber-900/15 pt-3">
+                      <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                        {lang === 'pl'
+                          ? 'Wymagane prawo jazdy / UDT'
+                          : lang === 'ua'
+                            ? 'Потрібні права / UDT'
+                            : 'Нужны права / UDT'}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setRequiredDriverCategories([])}
+                          className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                            requiredDriverCategories.length === 0
+                              ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                              : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                          }`}
+                        >
+                          {lang === 'pl'
+                            ? 'Nie wymagane'
+                            : lang === 'ua'
+                              ? 'Не потрібні'
+                              : 'Не нужны'}
+                        </button>
+                        {ALL_DRIVER_CATS.map((cat) => {
+                          const active = requiredDriverCategories.includes(cat);
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => toggleRequiredDriver(cat)}
+                              className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                active
+                                  ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                  : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                              }`}
+                            >
+                              {dict.driverCategories[cat]}
+                            </button>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
 
@@ -1142,6 +1960,61 @@ export function VacanciesTab({
                         }
                         className={inputBase}
                       />
+                    </div>
+
+                    {/* Strictly Private Agency Age Limit (never published on site) */}
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                        {lang === 'pl'
+                          ? 'Wewnętrzny limit wieku agencji (tylko CRM — nie widać na stronie)'
+                          : lang === 'ua'
+                            ? 'Вікове обмеження агентства (тільки CRM — не видно на сайті)'
+                            : 'Возрастное ограничение агентства (только CRM — не видно на сайте)'}
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setPrivateMaxAgeLimit('')}
+                          className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                            privateMaxAgeLimit === ''
+                              ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                              : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                          }`}
+                        >
+                          {lang === 'pl'
+                            ? 'Bez ograniczeń'
+                            : lang === 'ua'
+                              ? 'Без обмежень'
+                              : 'Без ограничений'}
+                        </button>
+                        {AGE_LIMIT_PRESETS.map((ageNum) => (
+                          <button
+                            key={ageNum}
+                            type="button"
+                            onClick={() => setPrivateMaxAgeLimit(String(ageNum))}
+                            className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold tabular-nums transition-colors ${
+                              privateMaxAgeLimit === String(ageNum)
+                                ? 'border-rose-700 bg-rose-700 text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            }`}
+                          >
+                            {lang === 'pl'
+                              ? `Do ${ageNum}`
+                              : lang === 'ua'
+                                ? `До ${ageNum}`
+                                : `До ${ageNum}`}
+                          </button>
+                        ))}
+                        <input
+                          type="number"
+                          min={18}
+                          max={80}
+                          value={privateMaxAgeLimit}
+                          onChange={(e) => setPrivateMaxAgeLimit(e.target.value)}
+                          placeholder={lang === 'pl' ? 'Inny' : lang === 'ua' ? 'Інший' : 'Другой'}
+                          className="w-24 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-2.5 py-1.5 text-xs font-bold text-[#2E1065] tabular-nums focus:border-[#9333EA] focus:outline-none"
+                        />
+                      </div>
                     </div>
 
                     <div>
@@ -1209,6 +2082,19 @@ export function VacanciesTab({
         categories={categories}
         uiLang={lang}
         onClose={() => setPostVacancy(null)}
+      />
+
+      {/* Smart Candidate Matching from Reserve Modal */}
+      <ReserveMatchModal
+        vacancy={matchVacancy}
+        privateNote={matchVacancy ? vacancyNotes[matchVacancy.id] : undefined}
+        candidates={candidates}
+        cities={cities}
+        categories={categories}
+        lang={lang}
+        onClose={() => setMatchVacancy(null)}
+        onOpenCandidate={onOpenCandidate}
+        onShowToast={onShowToast}
       />
     </div>
   );

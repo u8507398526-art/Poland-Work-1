@@ -1,9 +1,10 @@
 import React, { useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowUpRight, Calculator, Check, MapPin, MessageCircle, Share2 } from 'lucide-react';
+import { ArrowUpRight, Calculator, Calendar, Check, MapPin, MessageCircle, Share2 } from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
 import { getCityCountryCode, getCountryByCode } from '../services/storageService';
 import { Category, City, Language, Vacancy, VacancyTag } from '../types';
+import { formatDayMonth, formatSpotsLeft } from '../utils/dateUtils';
 import { buildShareableVacancyText } from '../utils/postGenerator';
 
 interface FloatingVacancyCardProps {
@@ -52,6 +53,22 @@ export function FloatingVacancyCard({
   const categoryName = category ? pickLocalized(category.name, lang) : '';
   const salary = pickLocalized(vacancy.salary, lang);
   const shortDesc = pickLocalized(vacancy.shortDescription, lang);
+  const arrivalDateLabel = vacancy.nextArrivalDate
+    ? formatDayMonth(vacancy.nextArrivalDate, lang)
+    : '';
+  const spotsLabel =
+    typeof vacancy.spotsLeft === 'number' && vacancy.spotsLeft > 0
+      ? formatSpotsLeft(vacancy.spotsLeft, lang)
+      : '';
+  const arrivalPrefix =
+    lang === 'pl' ? 'Przyjazd' : lang === 'ua' ? 'Заїзд' : 'Заезд';
+  const arrivalSummary = [
+    arrivalDateLabel ? `${arrivalPrefix} ${arrivalDateLabel}` : '',
+    spotsLabel,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const isLowSpots = typeof vacancy.spotsLeft === 'number' && vacancy.spotsLeft > 0 && vacancy.spotsLeft <= 3;
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = cardRef.current?.getBoundingClientRect();
@@ -164,6 +181,20 @@ export function FloatingVacancyCard({
           <div className="mt-2.5 font-mono text-base font-bold text-[#7E22CE] tabular-nums">
             {salary}
           </div>
+
+          {/* Nearest arrival date & remaining spots */}
+          {arrivalSummary && (
+            <div
+              className={`mt-2.5 inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-extrabold ${
+                isLowSpots
+                  ? 'border-rose-300/90 bg-rose-50/95 text-rose-900'
+                  : 'border-amber-500/45 bg-amber-100/90 text-amber-950'
+              }`}
+            >
+              <Calendar className="h-3.5 w-3.5 shrink-0" />
+              <span>{arrivalSummary}</span>
+            </div>
+          )}
 
           {/* Condition tags */}
           {vacancy.tags.length > 0 && (
