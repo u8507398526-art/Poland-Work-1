@@ -6,9 +6,18 @@ export interface LocalizedText {
   ru: string;
 }
 
+export type CountryCode = 'PL' | 'DE' | 'ES' | 'FR' | 'NO';
+
+export interface CountryInfo {
+  code: CountryCode;
+  flag: string;
+  name: LocalizedText;
+}
+
 export interface City {
   id: string;
   name: LocalizedText;
+  countryCode?: CountryCode;
 }
 
 export interface Category {
@@ -61,13 +70,16 @@ export interface CandidatePayout {
   candidateId: string | null;
   candidateName: string;
   vacancyId: string | null;
+  agencyName: string; // рекрутинговое агентство-партнёр
   factoryName: string;
   amount: number;
   currency: PayoutCurrency;
   isPaid: boolean;
-  arrivalDate: string; // YYYY-MM-DD or '' (дата прихода / приезда)
-  employmentDate: string; // YYYY-MM-DD or '' (дата трудоустройства)
-  paidDate: string; // YYYY-MM-DD or '' (дата оплаты)
+  arrivalDate: string; // YYYY-MM-DD or '' (дата передачи / прихода)
+  employmentDate: string; // YYYY-MM-DD or '' (дата выхода / трудоустройства)
+  paymentTermDays: number; // 0 if unset, or e.g. 14 / 30 days
+  dueDate: string; // YYYY-MM-DD or '' (ожидаемая дата оплаты)
+  paidDate: string; // YYYY-MM-DD or '' (фактическая дата оплаты)
   note: string;
   createdAt: string;
   updatedAt: string;

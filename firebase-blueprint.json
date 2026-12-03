@@ -100,25 +100,28 @@
     },
     "CandidatePayout": {
       "title": "CandidatePayout",
-      "description": "Strictly admin-only recruiter commission/payout ledger tracking expected amount, paid/unpaid status, arrival date, employment date, and factory.",
+      "description": "Strictly admin-only recruiter commission/payout ledger tracking partner agency, factory, expected amount, payment term days (14/30), due date, paid/unpaid status, arrival date, and employment date.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "candidateId": { "type": "string", "maxLength": 128 },
         "candidateName": { "type": "string", "minLength": 1, "maxLength": 150 },
         "vacancyId": { "type": "string", "maxLength": 128 },
+        "agencyName": { "type": "string", "maxLength": 200 },
         "factoryName": { "type": "string", "maxLength": 200 },
         "amount": { "type": "number" },
         "currency": { "type": "string", "enum": ["PLN", "EUR", "USD", "UAH"] },
         "isPaid": { "type": "boolean" },
         "arrivalDate": { "type": "string", "maxLength": 20 },
         "employmentDate": { "type": "string", "maxLength": 20 },
+        "paymentTermDays": { "type": "number" },
+        "dueDate": { "type": "string", "maxLength": 20 },
         "paidDate": { "type": "string", "maxLength": 20 },
         "note": { "type": "string", "maxLength": 1000 },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["id", "candidateName", "amount", "currency", "isPaid", "arrivalDate", "employmentDate", "paidDate", "note", "createdAt", "updatedAt"]
+      "required": ["id", "candidateName", "agencyName", "factoryName", "amount", "currency", "isPaid", "arrivalDate", "employmentDate", "paymentTermDays", "dueDate", "paidDate", "note", "createdAt", "updatedAt"]
     }
   },
   "firestore": {

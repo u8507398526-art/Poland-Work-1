@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
+import { getCityCountryCode, getCountryByCode } from '../services/storageService';
 import { AgencyContacts, Category, City, Language, Vacancy, VacancyTag } from '../types';
 import { buildShareableVacancyText } from '../utils/postGenerator';
 import {
@@ -121,12 +122,18 @@ export function VacancyDetailModal({
                       № {vacancyNumber}
                     </span>
                   )}
-                  {city && (
-                    <span className="inline-flex items-center gap-1 text-[#7E22CE]">
-                      <MapPin className="h-3.5 w-3.5" />
-                      {pickLocalized(city.name, lang)}
-                    </span>
-                  )}
+                  {city && (() => {
+                    const country = getCountryByCode(getCityCountryCode(city));
+                    return (
+                      <span className="inline-flex items-center gap-1 text-[#7E22CE]">
+                        <MapPin className="h-3.5 w-3.5" />
+                        <span>
+                          {country.flag} {pickLocalized(city.name, lang)},{' '}
+                          {pickLocalized(country.name, lang)}
+                        </span>
+                      </span>
+                    );
+                  })()}
                   {category && (
                     <>
                       <span aria-hidden="true">·</span>

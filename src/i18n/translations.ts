@@ -51,6 +51,8 @@ export interface TranslationDict {
   filters: {
     sectionTitle: string;
     searchPlaceholder: string;
+    allCountries: string;
+    countryLabel: string;
     allCities: string;
     allCategories: string;
     cityLabel: string;
@@ -379,7 +381,7 @@ export const translations: Record<Language, TranslationDict> = {
       primaryCta: 'Смотреть вакансии',
       secondaryCta: 'Оставить анкету в базу',
       statActive: 'Актуальных вакансий',
-      statCities: 'Городов Польши',
+      statCities: 'Городов Европы',
       statOfficial: 'Оформление',
       statOfficialValue: '100% легально',
       statSupport: 'Ответ рекрутера',
@@ -387,7 +389,9 @@ export const translations: Record<Language, TranslationDict> = {
     },
     filters: {
       sectionTitle: 'Актуальные вакансии',
-      searchPlaceholder: 'Поиск по должности, описанию или условиям...',
+      searchPlaceholder: 'Поиск по должности, стране, городу или условиям...',
+      allCountries: 'Все страны',
+      countryLabel: 'Страна',
       allCities: 'Все города',
       allCategories: 'Все сферы',
       cityLabel: 'Город',
@@ -767,7 +771,7 @@ export const translations: Record<Language, TranslationDict> = {
         saveTelegram: 'Сохранить настройки Telegram',
         saved: 'Сохранено в облачной базе',
         categoriesTitle: 'Категории / сферы вакансий',
-        citiesTitle: 'Города Польши',
+        citiesTitle: 'Города (Польша и Европа)',
         addItem: 'Добавить',
         nameRu: 'Название (RU)',
         nameUa: 'Название (UA)',
@@ -803,7 +807,7 @@ export const translations: Record<Language, TranslationDict> = {
       primaryCta: 'Дивитись вакансії',
       secondaryCta: 'Залишити анкету в базу',
       statActive: 'Актуальних вакансій',
-      statCities: 'Міст Польщі',
+      statCities: 'Міст Європи',
       statOfficial: 'Оформлення',
       statOfficialValue: '100% легально',
       statSupport: 'Відповідь рекрутера',
@@ -811,7 +815,9 @@ export const translations: Record<Language, TranslationDict> = {
     },
     filters: {
       sectionTitle: 'Актуальні вакансії',
-      searchPlaceholder: 'Пошук за посадою, описом або умовами...',
+      searchPlaceholder: 'Пошук за посадою, країною, містом або умовами...',
+      allCountries: 'Усі країни',
+      countryLabel: 'Країна',
       allCities: 'Усі міста',
       allCategories: 'Усі сфери',
       cityLabel: 'Місто',
@@ -1191,7 +1197,7 @@ export const translations: Record<Language, TranslationDict> = {
         saveTelegram: 'Зберегти налаштування Telegram',
         saved: 'Збережено у хмарній базі',
         categoriesTitle: 'Категорії / сфери вакансій',
-        citiesTitle: 'Міста Польщі',
+        citiesTitle: 'Міста (Польща та Європа)',
         addItem: 'Додати',
         nameRu: 'Назва (RU)',
         nameUa: 'Назва (UA)',
@@ -1227,7 +1233,7 @@ export const translations: Record<Language, TranslationDict> = {
       primaryCta: 'Przeglądaj oferty',
       secondaryCta: 'Zostaw zgłoszenie w bazie',
       statActive: 'Aktywnych ofert',
-      statCities: 'Miast w Polsce',
+      statCities: 'Miast w Europie',
       statOfficial: 'Zatrudnienie',
       statOfficialValue: '100% legalne',
       statSupport: 'Kontakt rekrutera',
@@ -1235,7 +1241,9 @@ export const translations: Record<Language, TranslationDict> = {
     },
     filters: {
       sectionTitle: 'Aktualne oferty pracy',
-      searchPlaceholder: 'Szukaj stanowiska, opisu lub warunków...',
+      searchPlaceholder: 'Szukaj stanowiska, kraju, miasta lub warunków...',
+      allCountries: 'Wszystkie kraje',
+      countryLabel: 'Kraj',
       allCities: 'Wszystkie miasta',
       allCategories: 'Wszystkie branże',
       cityLabel: 'Miasto',
@@ -1615,7 +1623,7 @@ export const translations: Record<Language, TranslationDict> = {
         saveTelegram: 'Zapisz ustawienia Telegram',
         saved: 'Zapisano w chmurze Firebase',
         categoriesTitle: 'Kategorie / branże ofert',
-        citiesTitle: 'Miasta w Polsce',
+        citiesTitle: 'Miasta (Polska i Europa)',
         addItem: 'Dodaj',
         nameRu: 'Nazwa (RU)',
         nameUa: 'Nazwa (UA)',

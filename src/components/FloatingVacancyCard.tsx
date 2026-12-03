@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowUpRight, Calculator, Check, MapPin, MessageCircle, Share2 } from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
+import { getCityCountryCode, getCountryByCode } from '../services/storageService';
 import { Category, City, Language, Vacancy, VacancyTag } from '../types';
 import { buildShareableVacancyText } from '../utils/postGenerator';
 
@@ -46,6 +47,8 @@ export function FloatingVacancyCard({
 
   const title = pickLocalized(vacancy.title, lang);
   const cityName = city ? pickLocalized(city.name, lang) : '';
+  const country = getCountryByCode(getCityCountryCode(city));
+  const countryName = pickLocalized(country.name, lang);
   const categoryName = category ? pickLocalized(category.name, lang) : '';
   const salary = pickLocalized(vacancy.salary, lang);
   const shortDesc = pickLocalized(vacancy.shortDescription, lang);
@@ -134,7 +137,9 @@ export function FloatingVacancyCard({
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-bold text-[#4A2B73]">
               <span className="inline-flex items-center gap-1 text-[#7E22CE]">
                 <MapPin className="h-3.5 w-3.5 shrink-0" />
-                {cityName}
+                <span>
+                  {country.flag} {cityName ? `${cityName}, ${countryName}` : countryName}
+                </span>
               </span>
               {categoryName && (
                 <>

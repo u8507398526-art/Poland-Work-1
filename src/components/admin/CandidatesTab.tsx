@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
+  Building2,
   CalendarClock,
   Car,
   CheckCircle2,
@@ -53,7 +54,7 @@ import {
   buildWhatsAppLink,
   sanitizePhoneE164,
 } from '../../services/telegramService';
-import { formatShortDate, getExpiryInfo } from '../../utils/dateUtils';
+import { addDaysToIsoDate, formatShortDate, getExpiryInfo } from '../../utils/dateUtils';
 
 interface CandidatesTabProps {
   lang: Language;
@@ -169,8 +170,11 @@ export function CandidatesTab({
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   // Candidate payout draft state (synced with /candidate_payouts)
+  const [draftPayoutAgency, setDraftPayoutAgency] = useState('');
   const [draftPayoutAmount, setDraftPayoutAmount] = useState('');
   const [draftPayoutCurrency, setDraftPayoutCurrency] = useState<PayoutCurrency>('PLN');
+  const [draftPayoutTermDays, setDraftPayoutTermDays] = useState('');
+  const [draftPayoutDueDate, setDraftPayoutDueDate] = useState('');
   const [draftPayoutIsPaid, setDraftPayoutIsPaid] = useState(false);
   const [draftPayoutArrivalDate, setDraftPayoutArrivalDate] = useState('');
   const [draftPayoutEmploymentDate, setDraftPayoutEmploymentDate] = useState('');
@@ -391,6 +395,22 @@ export function CandidatesTab({
     [selectedCandidate, payoutsByCandidateId]
   );
 
+  const existingAgencies = useMemo(() => {
+    const set = new Set<string>();
+    payouts.forEach((p) => {
+      const name = (p.agencyName || '').trim();
+      if (name) set.add(name);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [payouts]);
+
+  const recalcCandidateDueDate = (empDate: string, arrDate: string, termStr: string): string => {
+    const base = empDate || arrDate;
+    const days = parseInt(termStr, 10);
+    if (!base || !Number.isFinite(days) || days <= 0) return '';
+    return addDaysToIsoDate(base, days);
+  };
+
   useEffect(() => {
     if (selectedCandidate) {
       setDraftStatus(selectedCandidate.status);
@@ -406,11 +426,21 @@ export function CandidatesTab({
       const defaultFactory =
         (selectedCandidate.vacancyId && vacancyNotes[selectedCandidate.vacancyId]?.factoryName) ||
         '';
+      const arr = linkedPayout?.arrivalDate || '';
+      const emp = linkedPayout?.employmentDate || '';
+      const termNum = linkedPayout?.paymentTermDays || 0;
+      const termStr = termNum > 0 ? String(termNum) : '';
+      const computedDue =
+        linkedPayout?.dueDate || (termNum > 0 ? addDaysToIsoDate(emp || arr, termNum) : '');
+
+      setDraftPayoutAgency(linkedPayout?.agencyName || '');
       setDraftPayoutAmount(linkedPayout && linkedPayout.amount > 0 ? String(linkedPayout.amount) : '');
       setDraftPayoutCurrency(linkedPayout?.currency || 'PLN');
+      setDraftPayoutTermDays(termStr);
+      setDraftPayoutDueDate(computedDue);
       setDraftPayoutIsPaid(Boolean(linkedPayout?.isPaid));
-      setDraftPayoutArrivalDate(linkedPayout?.arrivalDate || '');
-      setDraftPayoutEmploymentDate(linkedPayout?.employmentDate || '');
+      setDraftPayoutArrivalDate(arr);
+      setDraftPayoutEmploymentDate(emp);
       setDraftPayoutPaidDate(linkedPayout?.paidDate || '');
       setDraftPayoutFactory(linkedPayout?.factoryName || defaultFactory);
       setDraftPayoutNote(linkedPayout?.note || '');
@@ -553,12 +583,24 @@ export function CandidatesTab({
   const persistCandidatePayoutIfFilled = async (candidate: Candidate) => {
     const parsedAmount = parseFloat(draftPayoutAmount.replace(',', '.'));
     const hasAmount = Number.isFinite(parsedAmount) && parsedAmount > 0;
+    const parsedTerm = parseInt(draftPayoutTermDays, 10);
+    const paymentTermDays =
+      Number.isFinite(parsedTerm) && parsedTerm > 0 ? Math.min(365, parsedTerm) : 0;
+    const resolvedDueDate =
+      draftPayoutDueDate ||
+      (paymentTermDays > 0
+        ? addDaysToIsoDate(draftPayoutEmploymentDate || draftPayoutArrivalDate, paymentTermDays)
+        : '');
+
     const hasDatesOrNote = Boolean(
-      draftPayoutArrivalDate ||
+      draftPayoutAgency.trim() ||
+        draftPayoutArrivalDate ||
         draftPayoutEmploymentDate ||
+        draftPayoutDueDate ||
         draftPayoutPaidDate ||
         draftPayoutNote.trim() ||
-        draftPayoutIsPaid
+        draftPayoutIsPaid ||
+        paymentTermDays > 0
     );
 
     if (!selectedCandidatePayout && !hasAmount && !hasDatesOrNote) {
@@ -571,9 +613,12 @@ export function CandidatesTab({
       candidateId: candidate.id,
       candidateName: candidate.fullName,
       vacancyId: selectedCandidatePayout?.vacancyId ?? candidate.vacancyId ?? null,
+      agencyName: draftPayoutAgency.trim(),
       factoryName: draftPayoutFactory.trim(),
       amount: hasAmount ? Math.round(parsedAmount * 100) / 100 : 0,
       currency: draftPayoutCurrency,
+      paymentTermDays,
+      dueDate: resolvedDueDate,
       isPaid: draftPayoutIsPaid,
       arrivalDate: draftPayoutArrivalDate,
       employmentDate: draftPayoutEmploymentDate,
@@ -1316,41 +1361,250 @@ export function CandidatesTab({
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2.5">
-                    <div className="col-span-2">
+                  {/* Partner Recruiting Agency */}
+                  <div>
+                    <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-amber-950">
+                      <Building2 className="h-3.5 w-3.5 text-[#7E22CE]" />
+                      <span>
+                        {lang === 'ua'
+                          ? 'Рекрутингове агентство (партнер)'
+                          : lang === 'pl'
+                            ? 'Agencja rekrutacyjna (partner)'
+                            : 'Рекрутинговое агентство (партнёр)'}
+                      </span>
+                    </label>
+                    <input
+                      type="text"
+                      list="candidate-payout-agencies"
+                      maxLength={200}
+                      value={draftPayoutAgency}
+                      onChange={(e) => setDraftPayoutAgency(e.target.value)}
+                      placeholder={
+                        lang === 'pl'
+                          ? 'Np. WorkService, Randstad...'
+                          : 'Напр.: название партнёрского агентства...'
+                      }
+                      className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                    />
+                    <datalist id="candidate-payout-agencies">
+                      {existingAgencies.map((ag) => (
+                        <option key={ag} value={ag} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  {/* Amount + Currency + 400/500 presets */}
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-3 gap-2.5">
+                      <div className="col-span-2">
+                        <label className="mb-1 block text-[11px] font-bold text-amber-950">
+                          {lang === 'ua'
+                            ? 'Сума до виплати'
+                            : lang === 'pl'
+                              ? 'Kwota prowizji'
+                              : 'Сумма к выплате'}
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max="1000000"
+                          value={draftPayoutAmount}
+                          onChange={(e) => setDraftPayoutAmount(e.target.value)}
+                          placeholder="400 / 500"
+                          className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-bold text-amber-950">
+                          {lang === 'ua' ? 'Валюта' : lang === 'pl' ? 'Waluta' : 'Валюта'}
+                        </label>
+                        <select
+                          value={draftPayoutCurrency}
+                          onChange={(e) => setDraftPayoutCurrency(e.target.value as PayoutCurrency)}
+                          className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-2.5 py-2 font-mono text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                        >
+                          {PAYOUT_CURRENCIES.map((cur) => (
+                            <option key={cur} value={cur}>
+                              {cur}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {[300, 400, 500, 600].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setDraftPayoutAmount(String(preset))}
+                          className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] font-bold transition-colors ${
+                            draftPayoutAmount === String(preset)
+                              ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                              : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:border-[#9333EA]'
+                          }`}
+                        >
+                          {preset} {draftPayoutCurrency}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Arrival & Employment Dates */}
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                    <div>
                       <label className="mb-1 block text-[11px] font-bold text-amber-950">
                         {lang === 'ua'
-                          ? 'Сума до виплати'
+                          ? 'Дата передачі / приходу'
                           : lang === 'pl'
-                            ? 'Kwota prowizji'
-                            : 'Сумма к выплате'}
+                            ? 'Data przekazania / przyjazdu'
+                            : 'Дата передачи / прихода'}
                       </label>
                       <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        max="1000000"
-                        value={draftPayoutAmount}
-                        onChange={(e) => setDraftPayoutAmount(e.target.value)}
-                        placeholder="500"
-                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                        type="date"
+                        value={draftPayoutArrivalDate}
+                        onChange={(e) => {
+                          const nextArr = e.target.value;
+                          setDraftPayoutArrivalDate(nextArr);
+                          const computed = recalcCandidateDueDate(
+                            draftPayoutEmploymentDate,
+                            nextArr,
+                            draftPayoutTermDays
+                          );
+                          if (computed) setDraftPayoutDueDate(computed);
+                        }}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
                       />
                     </div>
                     <div>
                       <label className="mb-1 block text-[11px] font-bold text-amber-950">
-                        {lang === 'ua' ? 'Валюта' : lang === 'pl' ? 'Waluta' : 'Валюта'}
+                        {lang === 'ua'
+                          ? 'Дата виходу на роботу'
+                          : lang === 'pl'
+                            ? 'Data rozpoczęcia pracy'
+                            : 'Дата выхода на работу'}
                       </label>
-                      <select
-                        value={draftPayoutCurrency}
-                        onChange={(e) => setDraftPayoutCurrency(e.target.value as PayoutCurrency)}
-                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-2.5 py-2 font-mono text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
-                      >
-                        {PAYOUT_CURRENCIES.map((cur) => (
-                          <option key={cur} value={cur}>
-                            {cur}
-                          </option>
+                      <input
+                        type="date"
+                        value={draftPayoutEmploymentDate}
+                        onChange={(e) => {
+                          const nextEmp = e.target.value;
+                          setDraftPayoutEmploymentDate(nextEmp);
+                          const computed = recalcCandidateDueDate(
+                            nextEmp,
+                            draftPayoutArrivalDate,
+                            draftPayoutTermDays
+                          );
+                          if (computed) setDraftPayoutDueDate(computed);
+                        }}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Payment Term (14 / 30 days) & Auto-calculated Due Date */}
+                  <div className="space-y-2 rounded-xl border border-purple-200/80 bg-[#F3E8FF]/45 p-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <span className="text-[11px] font-extrabold text-[#2E1065]">
+                        {lang === 'ua'
+                          ? 'Термін оплати від агентства'
+                          : lang === 'pl'
+                            ? 'Termin płatności od agencji'
+                            : 'Срок оплаты от агентства'}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {[7, 14, 30, 45].map((days) => (
+                          <button
+                            key={days}
+                            type="button"
+                            onClick={() => {
+                              const nextTerm = String(days);
+                              setDraftPayoutTermDays(nextTerm);
+                              const computed = recalcCandidateDueDate(
+                                draftPayoutEmploymentDate,
+                                draftPayoutArrivalDate,
+                                nextTerm
+                              );
+                              if (computed) setDraftPayoutDueDate(computed);
+                            }}
+                            className={`rounded-lg border px-2 py-0.5 font-mono text-[11px] font-bold transition-colors ${
+                              draftPayoutTermDays === String(days)
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-purple-300/80 bg-[#FAF0D7] text-[#5B3E82] hover:border-[#9333EA]'
+                            }`}
+                          >
+                            {days} {lang === 'pl' ? 'dni' : 'дн.'}
+                          </button>
                         ))}
-                      </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-[10px] font-bold text-[#6B4C8A]">
+                          {lang === 'ua'
+                            ? 'Через скільки днів'
+                            : lang === 'pl'
+                              ? 'Liczba dni'
+                              : 'Через сколько дней'}
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="365"
+                          value={draftPayoutTermDays}
+                          onChange={(e) => {
+                            const nextTerm = e.target.value;
+                            setDraftPayoutTermDays(nextTerm);
+                            const computed = recalcCandidateDueDate(
+                              draftPayoutEmploymentDate,
+                              draftPayoutArrivalDate,
+                              nextTerm
+                            );
+                            if (computed) setDraftPayoutDueDate(computed);
+                          }}
+                          placeholder="14 / 30"
+                          className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 font-mono text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 flex items-center justify-between text-[10px] font-bold text-[#6B4C8A]">
+                          <span>
+                            {lang === 'ua'
+                              ? 'Очікувана дата оплати'
+                              : lang === 'pl'
+                                ? 'Termin płatności'
+                                : 'Ожидаемая дата оплаты'}
+                          </span>
+                          {!draftPayoutIsPaid && draftPayoutDueDate && (() => {
+                            const daysLeft = getExpiryInfo(draftPayoutDueDate).daysRemaining;
+                            if (daysLeft === null) return null;
+                            const badgeStyle =
+                              daysLeft < 0
+                                ? 'text-rose-700'
+                                : daysLeft === 0
+                                  ? 'text-amber-800'
+                                  : 'text-[#7E22CE]';
+                            const label =
+                              daysLeft < 0
+                                ? lang === 'pl'
+                                  ? `-${Math.abs(daysLeft)}d`
+                                  : `просроч. ${Math.abs(daysLeft)}д`
+                                : daysLeft === 0
+                                  ? lang === 'pl'
+                                    ? 'dziś!'
+                                    : 'сегодня!'
+                                  : `${daysLeft}д`;
+                            return <span className={`font-mono font-extrabold ${badgeStyle}`}>{label}</span>;
+                          })()}
+                        </label>
+                        <input
+                          type="date"
+                          value={draftPayoutDueDate}
+                          onChange={(e) => setDraftPayoutDueDate(e.target.value)}
+                          className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 font-mono text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -1397,48 +1651,14 @@ export function CandidatesTab({
                     </button>
                   </div>
 
-                  {/* Arrival & Employment Dates */}
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-amber-950">
-                        {lang === 'ua'
-                          ? 'Дата приходу'
-                          : lang === 'pl'
-                            ? 'Data przyjazdu'
-                            : 'Дата прихода'}
-                      </label>
-                      <input
-                        type="date"
-                        value={draftPayoutArrivalDate}
-                        onChange={(e) => setDraftPayoutArrivalDate(e.target.value)}
-                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-bold text-amber-950">
-                        {lang === 'ua'
-                          ? 'Дата працевлаштування'
-                          : lang === 'pl'
-                            ? 'Data zatrudnienia'
-                            : 'Дата трудоустройства'}
-                      </label>
-                      <input
-                        type="date"
-                        value={draftPayoutEmploymentDate}
-                        onChange={(e) => setDraftPayoutEmploymentDate(e.target.value)}
-                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
                   {draftPayoutIsPaid && (
                     <div>
                       <label className="mb-1 block text-[11px] font-bold text-emerald-900">
                         {lang === 'ua'
-                          ? 'Дата оплати'
+                          ? 'Дата фактичної оплати'
                           : lang === 'pl'
-                            ? 'Data wpłaty'
-                            : 'Дата оплаты'}
+                            ? 'Data faktycznej wpłaty'
+                            : 'Дата фактической оплаты'}
                       </label>
                       <input
                         type="date"
@@ -1453,10 +1673,10 @@ export function CandidatesTab({
                     <div>
                       <label className="mb-1 block text-[11px] font-bold text-amber-950">
                         {lang === 'ua'
-                          ? 'Завод / роботодавець'
+                          ? 'Завод / обʼєкт'
                           : lang === 'pl'
-                            ? 'Zakład / pracodawca'
-                            : 'Завод / работодатель'}
+                            ? 'Zakład / obiekt'
+                            : 'Завод / объект'}
                       </label>
                       <input
                         type="text"
@@ -1481,7 +1701,7 @@ export function CandidatesTab({
                         value={draftPayoutNote}
                         onChange={(e) => setDraftPayoutNote(e.target.value)}
                         placeholder={
-                          lang === 'pl' ? 'Np. po 30 dniach...' : 'Напр.: после 30 дней...'
+                          lang === 'pl' ? 'Np. po 14 dniach pracy...' : 'Напр.: после отработки 14 дней...'
                         }
                         className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 text-xs text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
                       />

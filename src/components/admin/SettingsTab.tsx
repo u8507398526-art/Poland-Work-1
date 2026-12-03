@@ -13,17 +13,23 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { translations } from '../../i18n/translations';
+import { pickLocalized, translations } from '../../i18n/translations';
 import {
   AgencyContacts,
   AppDatabase,
   Category,
   City,
+  CountryCode,
   Language,
   LocalizedText,
   TelegramSettings,
 } from '../../types';
-import { storageService } from '../../services/storageService';
+import {
+  EUROPEAN_COUNTRIES,
+  getCityCountryCode,
+  getCountryByCode,
+  storageService,
+} from '../../services/storageService';
 import { sendTestTelegramMessage } from '../../services/telegramService';
 import { CurrencyRates } from '../SalaryCalculatorAndFaq';
 
@@ -151,8 +157,11 @@ export function SettingsTab({
   };
 
   // Cities & Categories forms
+  const [cityListCountryFilter, setCityListCountryFilter] = useState<'' | CountryCode>('');
+  const [newCityCountry, setNewCityCountry] = useState<CountryCode>('PL');
   const [newCity, setNewCity] = useState<LocalizedText>({ ru: '', ua: '', pl: '' });
   const [editingCityId, setEditingCityId] = useState<string | null>(null);
+  const [editCityCountry, setEditCityCountry] = useState<CountryCode>('PL');
   const [editCityDraft, setEditCityDraft] = useState<LocalizedText>({ ru: '', ua: '', pl: '' });
 
   const [newCategory, setNewCategory] = useState<LocalizedText>({ ru: '', ua: '', pl: '' });
@@ -213,7 +222,8 @@ export function SettingsTab({
     const fallback = newCity.ru.trim() || newCity.ua.trim() || newCity.pl.trim();
     if (!fallback) return;
     const item: City = {
-      id: `city-${Date.now()}`,
+      id: `city-${newCityCountry.toLowerCase()}-${Date.now()}`,
+      countryCode: newCityCountry,
       name: {
         ru: newCity.ru.trim() || fallback,
         ua: newCity.ua.trim() || fallback,
@@ -233,6 +243,7 @@ export function SettingsTab({
         c.id === id
           ? {
               ...c,
+              countryCode: editCityCountry,
               name: {
                 ru: editCityDraft.ru.trim() || fallback,
                 ua: editCityDraft.ua.trim() || fallback,
@@ -735,115 +746,168 @@ export function SettingsTab({
         </section>
 
         <section className="glass-panel rounded-3xl p-6">
-          <h2 className="text-base font-extrabold text-[#2E1065]">{st.citiesTitle}</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-extrabold text-[#2E1065]">{st.citiesTitle}</h2>
+            <select
+              value={cityListCountryFilter}
+              onChange={(e) => {
+                const next = e.target.value as '' | CountryCode;
+                setCityListCountryFilter(next);
+                if (next) setNewCityCountry(next);
+              }}
+              className="rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+            >
+              <option value="">🌍 {dict.filters.allCountries}</option>
+              {EUROPEAN_COUNTRIES.map((country) => (
+                <option key={country.code} value={country.code}>
+                  {country.flag} {pickLocalized(country.name, lang)}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <form onSubmit={handleAddCity} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
-            <input
-              type="text"
-              value={newCity.ru}
-              onChange={(e) => setNewCity((p) => ({ ...p, ru: e.target.value }))}
-              placeholder={st.nameRu}
-              className={inputBase}
-            />
-            <input
-              type="text"
-              value={newCity.ua}
-              onChange={(e) => setNewCity((p) => ({ ...p, ua: e.target.value }))}
-              placeholder={st.nameUa}
-              className={inputBase}
-            />
-            <div className="flex gap-2">
+          <form onSubmit={handleAddCity} className="mt-4 space-y-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+              <select
+                value={newCityCountry}
+                onChange={(e) => setNewCityCountry(e.target.value as CountryCode)}
+                className={inputBase}
+              >
+                {EUROPEAN_COUNTRIES.map((country) => (
+                  <option key={country.code} value={country.code}>
+                    {country.flag} {pickLocalized(country.name, lang)}
+                  </option>
+                ))}
+              </select>
               <input
                 type="text"
-                value={newCity.pl}
-                onChange={(e) => setNewCity((p) => ({ ...p, pl: e.target.value }))}
-                placeholder={st.namePl}
+                value={newCity.ru}
+                onChange={(e) => setNewCity((p) => ({ ...p, ru: e.target.value }))}
+                placeholder={st.nameRu}
                 className={inputBase}
               />
-              <button
-                type="submit"
-                aria-label={st.addItem}
-                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#9333EA] text-white hover:bg-[#7E22CE]"
-              >
-                <Plus className="h-4 w-4" />
-              </button>
+              <input
+                type="text"
+                value={newCity.ua}
+                onChange={(e) => setNewCity((p) => ({ ...p, ua: e.target.value }))}
+                placeholder={st.nameUa}
+                className={inputBase}
+              />
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={newCity.pl}
+                  onChange={(e) => setNewCity((p) => ({ ...p, pl: e.target.value }))}
+                  placeholder={st.namePl}
+                  className={inputBase}
+                />
+                <button
+                  type="submit"
+                  aria-label={st.addItem}
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#9333EA] text-white hover:bg-[#7E22CE]"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+              </div>
             </div>
           </form>
 
-          <div className="mt-4 divide-y divide-purple-200/60">
-            {db.cities.map((city) => (
-              <div key={city.id} className="py-2.5">
-                {editingCityId === city.id ? (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
-                    <input
-                      type="text"
-                      value={editCityDraft.ru}
-                      onChange={(e) => setEditCityDraft((p) => ({ ...p, ru: e.target.value }))}
-                      className={inputBase}
-                    />
-                    <input
-                      type="text"
-                      value={editCityDraft.ua}
-                      onChange={(e) => setEditCityDraft((p) => ({ ...p, ua: e.target.value }))}
-                      className={inputBase}
-                    />
-                    <input
-                      type="text"
-                      value={editCityDraft.pl}
-                      onChange={(e) => setEditCityDraft((p) => ({ ...p, pl: e.target.value }))}
-                      className={inputBase}
-                    />
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => handleSaveCityEdit(city.id)}
-                        className="flex-1 rounded-xl bg-[#9333EA] px-3 py-2 text-xs font-bold text-white"
-                      >
-                        OK
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingCityId(null)}
-                        className="rounded-xl border border-purple-200 px-2.5 py-2 text-xs text-[#5B3E82]"
-                      >
-                        ✕
-                      </button>
-                    </div>
+          <div className="mt-4 max-h-[380px] divide-y divide-purple-200/60 overflow-y-auto pr-1">
+            {db.cities
+              .filter(
+                (city) => !cityListCountryFilter || getCityCountryCode(city) === cityListCountryFilter
+              )
+              .map((city) => {
+                const countryInfo = getCountryByCode(getCityCountryCode(city));
+                return (
+                  <div key={city.id} className="py-2.5">
+                    {editingCityId === city.id ? (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
+                        <select
+                          value={editCityCountry}
+                          onChange={(e) => setEditCityCountry(e.target.value as CountryCode)}
+                          className={inputBase}
+                        >
+                          {EUROPEAN_COUNTRIES.map((country) => (
+                            <option key={country.code} value={country.code}>
+                              {country.flag} {pickLocalized(country.name, lang)}
+                            </option>
+                          ))}
+                        </select>
+                        <input
+                          type="text"
+                          value={editCityDraft.ru}
+                          onChange={(e) => setEditCityDraft((p) => ({ ...p, ru: e.target.value }))}
+                          className={inputBase}
+                        />
+                        <input
+                          type="text"
+                          value={editCityDraft.ua}
+                          onChange={(e) => setEditCityDraft((p) => ({ ...p, ua: e.target.value }))}
+                          className={inputBase}
+                        />
+                        <input
+                          type="text"
+                          value={editCityDraft.pl}
+                          onChange={(e) => setEditCityDraft((p) => ({ ...p, pl: e.target.value }))}
+                          className={inputBase}
+                        />
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleSaveCityEdit(city.id)}
+                            className="flex-1 rounded-xl bg-[#9333EA] px-3 py-2 text-xs font-bold text-white"
+                          >
+                            OK
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditingCityId(null)}
+                            className="rounded-xl border border-purple-200 px-2.5 py-2 text-xs text-[#5B3E82]"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+                          <span className="inline-flex shrink-0 items-center rounded-md border border-purple-200/90 bg-[#F3E8FF] px-1.5 py-0.5 text-[11px] font-bold text-[#6B21A8]">
+                            {countryInfo.flag} {countryInfo.code}
+                          </span>
+                          <span className="font-bold text-[#2E1065]">{city.name.ru}</span>
+                          <span className="text-[#A855F7]">·</span>
+                          <span className="text-[#5B3E82]">{city.name.ua}</span>
+                          <span className="text-[#A855F7]">·</span>
+                          <span className="text-[#5B3E82]">{city.name.pl}</span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingCityId(city.id);
+                              setEditCityCountry(getCityCountryCode(city));
+                              setEditCityDraft({ ...city.name });
+                            }}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5B3E82] hover:bg-[#F3E8FF]"
+                          >
+                            <Edit3 className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSaveCities(db.cities.filter((item) => item.id !== city.id))
+                            }
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                ) : (
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0 text-xs">
-                      <span className="font-bold text-[#2E1065]">{city.name.ru}</span>
-                      <span className="mx-1.5 text-[#A855F7]">·</span>
-                      <span className="text-[#5B3E82]">{city.name.ua}</span>
-                      <span className="mx-1.5 text-[#A855F7]">·</span>
-                      <span className="text-[#5B3E82]">{city.name.pl}</span>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingCityId(city.id);
-                          setEditCityDraft({ ...city.name });
-                        }}
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-[#5B3E82] hover:bg-[#F3E8FF]"
-                      >
-                        <Edit3 className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onSaveCities(db.cities.filter((item) => item.id !== city.id))
-                        }
-                        className="flex h-8 w-8 items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ))}
+                );
+              })}
           </div>
         </section>
       </div>

@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   ArrowRight,
   Briefcase,
+  Building2,
   CalendarClock,
   CheckCircle2,
   Clock,
@@ -21,7 +22,12 @@ import {
   PayoutCurrency,
   Vacancy,
 } from '../../types';
-import { formatShortDate, getExpiryInfo, isIsoToday } from '../../utils/dateUtils';
+import {
+  addDaysToIsoDate,
+  formatShortDate,
+  getExpiryInfo,
+  isIsoToday,
+} from '../../utils/dateUtils';
 
 interface DashboardTabProps {
   lang: Language;
@@ -87,6 +93,21 @@ export function DashboardTab({
 
   const unpaidPayouts = payouts.filter((p) => !p.isPaid);
   const paidPayouts = payouts.filter((p) => p.isPaid);
+
+  const urgentPayouts = unpaidPayouts
+    .map((p) => {
+      const effectiveDue =
+        p.dueDate ||
+        (p.paymentTermDays > 0
+          ? addDaysToIsoDate(p.employmentDate || p.arrivalDate, p.paymentTermDays)
+          : '');
+      const daysLeft = effectiveDue ? getExpiryInfo(effectiveDue).daysRemaining : null;
+      return { payout: p, effectiveDue, daysLeft };
+    })
+    .filter((item) => item.daysLeft !== null && item.daysLeft <= 5)
+    .sort((a, b) => (a.daysLeft ?? 999) - (b.daysLeft ?? 999));
+
+  const dueNowPayoutsCount = urgentPayouts.filter((item) => (item.daysLeft ?? 1) <= 0).length;
 
   const expiringCandidates = candidates
     .map((c) => ({ candidate: c, expiry: getExpiryInfo(c.documentExpiryDate) }))
@@ -204,73 +225,162 @@ export function DashboardTab({
         </div>
       </div>
 
-      {/* Private Payouts & Commissions Snapshot */}
-      <section className="glass-panel flex flex-col justify-between gap-4 rounded-2xl border border-amber-400/70 p-5 sm:flex-row sm:items-center">
-        <div className="flex flex-wrap items-center gap-5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-900">
-              <Wallet className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="text-xs font-extrabold text-[#2E1065]">
-                {lang === 'ua'
-                  ? 'Облік виплат (тільки для вас)'
-                  : lang === 'pl'
-                    ? 'Rozliczenia (tylko dla Ciebie)'
-                    : 'Учёт выплат (только для вас)'}
+      {/* Private Payouts & Agency Commissions Snapshot */}
+      <section className="glass-panel rounded-2xl border border-amber-400/70 p-5">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
+          <div className="flex flex-wrap items-center gap-5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-900">
+                <Wallet className="h-5 w-5" />
               </div>
-              <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-                <span className="inline-flex items-center gap-1 font-bold text-amber-950">
-                  <Clock className="h-3.5 w-3.5 text-amber-700" />
-                  <span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs font-extrabold text-[#2E1065]">
                     {lang === 'ua'
-                      ? 'Винні:'
+                      ? 'Облік виплат від агентств (тільки для вас)'
                       : lang === 'pl'
-                        ? 'Do zapłaty:'
-                        : 'Должны:'}
+                        ? 'Rozliczenia z agencjami (tylko dla Ciebie)'
+                        : 'Учёт выплат от агентств (только для вас)'}
                   </span>
-                  <strong className="font-mono tabular-nums">
-                    {formatPayoutSums(unpaidPayouts)}
-                  </strong>
-                  <span className="font-mono text-[11px] text-amber-800">
-                    ({unpaidPayouts.length})
+                  {dueNowPayoutsCount > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-rose-100 px-2 py-0.5 font-mono text-[10px] font-extrabold text-rose-800">
+                      <AlertTriangle className="h-3 w-3" />
+                      {lang === 'ua'
+                        ? `Час оплатити: ${dueNowPayoutsCount}`
+                        : lang === 'pl'
+                          ? `Do zapłaty dziś/po terminie: ${dueNowPayoutsCount}`
+                          : `Пора оплатить: ${dueNowPayoutsCount}`}
+                    </span>
+                  )}
+                </div>
+                <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+                  <span className="inline-flex items-center gap-1 font-bold text-amber-950">
+                    <Clock className="h-3.5 w-3.5 text-amber-700" />
+                    <span>
+                      {lang === 'ua'
+                        ? 'Винні:'
+                        : lang === 'pl'
+                          ? 'Do zapłaty:'
+                          : 'Должны:'}
+                    </span>
+                    <strong className="font-mono tabular-nums">
+                      {formatPayoutSums(unpaidPayouts)}
+                    </strong>
+                    <span className="font-mono text-[11px] text-amber-800">
+                      ({unpaidPayouts.length})
+                    </span>
                   </span>
-                </span>
-                <span className="inline-flex items-center gap-1 font-bold text-emerald-900">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
-                  <span>
-                    {lang === 'ua'
-                      ? 'Оплачено:'
-                      : lang === 'pl'
-                        ? 'Opłacono:'
-                        : 'Оплачено:'}
+                  <span className="inline-flex items-center gap-1 font-bold text-emerald-900">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-700" />
+                    <span>
+                      {lang === 'ua'
+                        ? 'Оплачено:'
+                        : lang === 'pl'
+                          ? 'Opłacono:'
+                          : 'Оплачено:'}
+                    </span>
+                    <strong className="font-mono tabular-nums">
+                      {formatPayoutSums(paidPayouts)}
+                    </strong>
+                    <span className="font-mono text-[11px] text-emerald-700">
+                      ({paidPayouts.length})
+                    </span>
                   </span>
-                  <strong className="font-mono tabular-nums">
-                    {formatPayoutSums(paidPayouts)}
-                  </strong>
-                  <span className="font-mono text-[11px] text-emerald-700">
-                    ({paidPayouts.length})
-                  </span>
-                </span>
+                </div>
               </div>
             </div>
           </div>
+
+          <button
+            type="button"
+            onClick={onGoToPayouts}
+            className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-amber-400/80 bg-[#FAF0D7] px-3.5 py-2 text-xs font-bold text-[#2E1065] transition-colors hover:border-[#9333EA] hover:bg-[#F3E8FF] whitespace-nowrap"
+          >
+            <span>
+              {lang === 'ua'
+                ? 'Відкрити виплати'
+                : lang === 'pl'
+                  ? 'Otwórz rozliczenia'
+                  : 'Открыть выплаты'}
+            </span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onGoToPayouts}
-          className="inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-amber-400/80 bg-[#FAF0D7] px-3.5 py-2 text-xs font-bold text-[#2E1065] transition-colors hover:border-[#9333EA] hover:bg-[#F3E8FF] whitespace-nowrap"
-        >
-          <span>
-            {lang === 'ua'
-              ? 'Відкрити виплати'
-              : lang === 'pl'
-                ? 'Otwórz rozliczenia'
-                : 'Открыть выплаты'}
-          </span>
-          <ArrowRight className="h-3.5 w-3.5" />
-        </button>
+        {urgentPayouts.length > 0 && (
+          <div className="mt-4 space-y-2 border-t border-amber-400/40 pt-3.5">
+            <div className="text-[11px] font-extrabold text-amber-950">
+              {lang === 'ua'
+                ? 'Найближчі та прострочені виплати від агентств:'
+                : lang === 'pl'
+                  ? 'Najbliższe i zaległe wypłaty od agencji:'
+                  : 'Ближайшие и просроченные выплаты от агентств:'}
+            </div>
+            <div className="divide-y divide-amber-900/10">
+              {urgentPayouts.slice(0, 4).map(({ payout, effectiveDue, daysLeft }) => {
+                const days = daysLeft ?? 0;
+                const badgeClass =
+                  days < 0
+                    ? 'border-rose-300 bg-rose-100 text-rose-800'
+                    : days === 0
+                      ? 'border-amber-400 bg-amber-200/90 text-amber-950'
+                      : 'border-purple-200 bg-[#F3E8FF] text-[#7E22CE]';
+                const badgeText =
+                  days < 0
+                    ? lang === 'ua'
+                      ? `Прострочено на ${Math.abs(days)} дн.`
+                      : lang === 'pl'
+                        ? `Po terminie ${Math.abs(days)} dni`
+                        : `Просрочено на ${Math.abs(days)} дн.`
+                    : days === 0
+                      ? lang === 'ua'
+                        ? 'Оплата сьогодні'
+                        : lang === 'pl'
+                          ? 'Płatność dziś'
+                          : 'Оплата сегодня'
+                      : lang === 'ua'
+                        ? `Через ${days} дн.`
+                        : lang === 'pl'
+                          ? `Za ${days} dni`
+                          : `Через ${days} дн.`;
+
+                return (
+                  <div
+                    key={payout.id}
+                    className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs"
+                  >
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span className="font-bold text-[#2E1065]">{payout.candidateName}</span>
+                      {payout.agencyName && (
+                        <span className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-[#F3E8FF]/80 px-1.5 py-0.5 text-[11px] font-bold text-[#6B21A8]">
+                          <Building2 className="h-3 w-3" />
+                          {payout.agencyName}
+                        </span>
+                      )}
+                      <span className="font-mono text-[11px] text-[#6B4C8A] tabular-nums">
+                        {formatShortDate(effectiveDue, lang)}
+                        {payout.paymentTermDays > 0 ? ` (${payout.paymentTermDays} дн.)` : ''}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-extrabold text-[#2E1065] tabular-nums">
+                        {new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 2 }).format(
+                          payout.amount
+                        )}{' '}
+                        {payout.currency}
+                      </span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${badgeClass}`}
+                      >
+                        {badgeText}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Prominent Document Expiry Reminder Widget */}

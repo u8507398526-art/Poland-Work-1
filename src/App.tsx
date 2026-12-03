@@ -35,7 +35,14 @@ import {
   extractVacancyCalculatorPreset,
 } from './utils/vacancySalaryParser';
 import { pickLocalized, translations } from './i18n/translations';
-import { createSeedDatabase, DEFAULT_CONTACTS } from './services/storageService';
+import {
+  createSeedDatabase,
+  DEFAULT_CONTACTS,
+  ensureEuropeanCities,
+  EUROPEAN_COUNTRIES,
+  getCityCountryCode,
+  getCountryByCode,
+} from './services/storageService';
 import {
   checkIsAdminUser,
   createCandidateInCloud,
@@ -73,6 +80,7 @@ import {
   CandidatePayout,
   Category,
   City,
+  CountryCode,
   Language,
   TelegramSettings,
   Vacancy,
@@ -116,6 +124,7 @@ export default function App() {
 
   // Public filter state
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCountry, setSelectedCountry] = useState<'' | CountryCode>('');
   const [selectedCityId, setSelectedCityId] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [selectedAudience, setSelectedAudience] = useState<AudienceFilter>('');
@@ -173,7 +182,7 @@ export default function App() {
 
   useEffect(() => {
     setShowAllVacancies(false);
-  }, [searchQuery, selectedCityId, selectedCategoryId, selectedAudience, selectedTags]);
+  }, [searchQuery, selectedCountry, selectedCityId, selectedCategoryId, selectedAudience, selectedTags]);
 
   // 1. Firebase Auth listener
   useEffect(() => {
@@ -218,7 +227,7 @@ export default function App() {
       const resolvedContacts = isLegacyPlaceholder ? DEFAULT_CONTACTS : config.contacts || DEFAULT_CONTACTS;
       setDb((prev) => ({
         ...prev,
-        cities: config.cities.length > 0 ? config.cities : prev.cities,
+        cities: config.cities.length > 0 ? ensureEuropeanCities(config.cities) : prev.cities,
         categories: config.categories.length > 0 ? config.categories : prev.categories,
         contacts: resolvedContacts,
       }));
@@ -347,12 +356,105 @@ export default function App() {
     return map;
   }, [activeVacancies]);
 
+  // Dynamic Schema.org JobPosting JSON-LD for Google Search & Google Jobs indexing
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const scriptId = 'polandwork-jobs-jsonld';
+    let scriptEl = document.getElementById(scriptId) as HTMLScriptElement | null;
+    if (!scriptEl) {
+      scriptEl = document.createElement('script');
+      scriptEl.id = scriptId;
+      scriptEl.type = 'application/ld+json';
+      document.head.appendChild(scriptEl);
+    }
+
+    const origin =
+      typeof window !== 'undefined' && window.location.origin !== 'null'
+        ? window.location.origin
+        : '';
+
+    const itemList = {
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      name: 'Poland Work — Актуальные вакансии в Польше и Европе',
+      numberOfItems: activeVacancies.length,
+      itemListElement: activeVacancies.map((v, idx) => {
+        const city = db.cities.find((c) => c.id === v.cityId);
+        const countryCode = getCityCountryCode(city);
+        const locality = city ? pickLocalized(city.name, lang) : '';
+        const title = pickLocalized(v.title, lang);
+        const description =
+          pickLocalized(v.fullDescription, lang) || pickLocalized(v.shortDescription, lang);
+
+        return {
+          '@type': 'ListItem',
+          position: idx + 1,
+          item: {
+            '@type': 'JobPosting',
+            title,
+            description,
+            datePosted: (v.createdAt || new Date().toISOString()).slice(0, 10),
+            employmentType: 'FULL_TIME',
+            hiringOrganization: {
+              '@type': 'Organization',
+              name: 'Poland Work',
+            },
+            jobLocation: {
+              '@type': 'Place',
+              address: {
+                '@type': 'PostalAddress',
+                addressLocality: locality || undefined,
+                addressCountry: countryCode,
+              },
+            },
+            ...(origin ? { url: `${origin}/?vacancy=${encodeURIComponent(v.id)}` } : {}),
+          },
+        };
+      }),
+    };
+
+    scriptEl.textContent = JSON.stringify(itemList);
+
+    return () => {
+      const existing = document.getElementById(scriptId);
+      if (existing) existing.remove();
+    };
+  }, [activeVacancies, db.cities, lang]);
+
+  const countryActiveCounts = useMemo(() => {
+    const counts: Record<CountryCode, number> = { PL: 0, DE: 0, ES: 0, FR: 0, NO: 0 };
+    activeVacancies.forEach((v) => {
+      const city = db.cities.find((c) => c.id === v.cityId);
+      const code = getCityCountryCode(city);
+      counts[code] = (counts[code] || 0) + 1;
+    });
+    return counts;
+  }, [activeVacancies, db.cities]);
+
+  const citiesForSelect = useMemo(() => {
+    if (!selectedCountry) return db.cities;
+    return db.cities.filter((c) => getCityCountryCode(c) === selectedCountry);
+  }, [db.cities, selectedCountry]);
+
+  const handleSelectCountry = (code: '' | CountryCode) => {
+    setSelectedCountry(code);
+    if (code && selectedCityId) {
+      const currentCity = db.cities.find((c) => c.id === selectedCityId);
+      if (getCityCountryCode(currentCity) !== code) {
+        setSelectedCityId('');
+      }
+    }
+  };
+
   const filteredVacancies = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const numericQuery = q.replace(/^[#№\s]+/, '');
     const isPureNumber = /^\d+$/.test(numericQuery);
 
     return activeVacancies.filter((v) => {
+      const city = db.cities.find((c) => c.id === v.cityId);
+      const countryCode = getCityCountryCode(city);
+      if (selectedCountry && countryCode !== selectedCountry) return false;
       if (selectedCityId && v.cityId !== selectedCityId) return false;
       if (selectedCategoryId && v.categoryId !== selectedCategoryId) return false;
       if (selectedAudience === 'forMen') {
@@ -370,7 +472,7 @@ export default function App() {
         if (isPureNumber && num !== undefined && String(num) === numericQuery) {
           return true;
         }
-        const city = db.cities.find((c) => c.id === v.cityId);
+        const country = getCountryByCode(countryCode);
         const category = db.categories.find((c) => c.id === v.categoryId);
         const hay = [
           num !== undefined ? `№${num} #${num} № ${num}` : '',
@@ -382,6 +484,9 @@ export default function App() {
           v.shortDescription.pl,
           v.fullDescription.ru,
           v.salary.ru,
+          country.name.ru,
+          country.name.ua,
+          country.name.pl,
           city?.name.ru,
           city?.name.ua,
           city?.name.pl,
@@ -400,6 +505,7 @@ export default function App() {
     activeVacancies,
     activeVacancyNumberMap,
     searchQuery,
+    selectedCountry,
     selectedCityId,
     selectedCategoryId,
     selectedAudience,
@@ -416,6 +522,7 @@ export default function App() {
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
+    Boolean(selectedCountry) ||
     Boolean(selectedCityId) ||
     Boolean(selectedCategoryId) ||
     Boolean(selectedAudience) ||
@@ -429,6 +536,7 @@ export default function App() {
 
   const resetFilters = () => {
     setSearchQuery('');
+    setSelectedCountry('');
     setSelectedCityId('');
     setSelectedCategoryId('');
     setSelectedAudience('');
@@ -911,6 +1019,67 @@ export default function App() {
 
               {/* Warm Parchment Filter Panel */}
               <div className="filter-panel-surface mt-5 space-y-4 rounded-3xl p-4 sm:p-5">
+                {/* European Country Selector Strip */}
+                <div className="flex flex-wrap items-center gap-2 border-b border-amber-900/15 pb-3.5">
+                  <span className="text-xs font-extrabold text-[#4A2B73]">
+                    {dict.filters.countryLabel}:
+                  </span>
+                  <div
+                    role="group"
+                    aria-label={dict.filters.countryLabel}
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleSelectCountry('')}
+                      className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                        selectedCountry === ''
+                          ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                          : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
+                      }`}
+                    >
+                      <span>🌍 {dict.filters.allCountries}</span>
+                      <span
+                        className={`font-mono text-[11px] tabular-nums ${
+                          selectedCountry === '' ? 'text-purple-100' : 'text-[#6B4C8A]'
+                        }`}
+                      >
+                        ({activeVacancies.length})
+                      </span>
+                    </button>
+
+                    {EUROPEAN_COUNTRIES.map((country) => {
+                      const active = selectedCountry === country.code;
+                      const count = countryActiveCounts[country.code] || 0;
+                      return (
+                        <button
+                          key={country.code}
+                          type="button"
+                          onClick={() => handleSelectCountry(active ? '' : country.code)}
+                          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                            active
+                              ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                              : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
+                          }`}
+                        >
+                          <span>
+                            {country.flag} {pickLocalized(country.name, lang)}
+                          </span>
+                          {count > 0 && (
+                            <span
+                              className={`font-mono text-[11px] tabular-nums ${
+                                active ? 'text-purple-100' : 'text-[#7E22CE]'
+                              }`}
+                            >
+                              ({count})
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
                   {/* Keyword search */}
                   <div className="relative md:col-span-6">
@@ -933,11 +1102,16 @@ export default function App() {
                       className="min-h-[44px] w-full rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2.5 text-sm font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none focus:ring-2 focus:ring-[#E9D5FF]"
                     >
                       <option value="">{dict.filters.allCities}</option>
-                      {db.cities.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          {pickLocalized(c.name, lang)}
-                        </option>
-                      ))}
+                      {citiesForSelect.map((c) => {
+                        const cInfo = getCountryByCode(getCityCountryCode(c));
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {selectedCountry
+                              ? pickLocalized(c.name, lang)
+                              : `${cInfo.flag} ${pickLocalized(c.name, lang)}`}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
 

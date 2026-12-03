@@ -6,6 +6,8 @@ import {
   Candidate,
   Category,
   City,
+  CountryCode,
+  CountryInfo,
   Language,
   Vacancy,
 } from '../types';
@@ -13,16 +15,89 @@ import { addDaysToIso } from '../utils/dateUtils';
 
 const STORAGE_KEY = 'polandwork_crm_db_v2';
 
-export const DEFAULT_CITIES: City[] = [
-  { id: 'warszawa', name: { ru: 'Варшава', ua: 'Варшава', pl: 'Warszawa' } },
-  { id: 'krakow', name: { ru: 'Краков', ua: 'Краків', pl: 'Kraków' } },
-  { id: 'wroclaw', name: { ru: 'Вроцлав', ua: 'Вроцлав', pl: 'Wrocław' } },
-  { id: 'poznan', name: { ru: 'Познань', ua: 'Познань', pl: 'Poznań' } },
-  { id: 'gdansk', name: { ru: 'Гданьск', ua: 'Гданськ', pl: 'Gdańsk' } },
-  { id: 'katowice', name: { ru: 'Катовице', ua: 'Катовіце', pl: 'Katowice' } },
-  { id: 'bydgoszcz', name: { ru: 'Быдгощ', ua: 'Бидгощ', pl: 'Bydgoszcz' } },
-  { id: 'lodz', name: { ru: 'Лодзь', ua: 'Лодзь', pl: 'Łódź' } },
+export const EUROPEAN_COUNTRIES: CountryInfo[] = [
+  {
+    code: 'PL',
+    flag: '🇵🇱',
+    name: { ru: 'Польша', ua: 'Польща', pl: 'Polska' },
+  },
+  {
+    code: 'DE',
+    flag: '🇩🇪',
+    name: { ru: 'Германия', ua: 'Німеччина', pl: 'Niemcy' },
+  },
+  {
+    code: 'ES',
+    flag: '🇪🇸',
+    name: { ru: 'Испания', ua: 'Іспанія', pl: 'Hiszpania' },
+  },
+  {
+    code: 'FR',
+    flag: '🇫🇷',
+    name: { ru: 'Франция', ua: 'Франція', pl: 'Francja' },
+  },
+  {
+    code: 'NO',
+    flag: '🇳🇴',
+    name: { ru: 'Норвегия', ua: 'Норвегія', pl: 'Norwegia' },
+  },
 ];
+
+export function getCountryByCode(code: CountryCode | undefined): CountryInfo {
+  return EUROPEAN_COUNTRIES.find((c) => c.code === code) || EUROPEAN_COUNTRIES[0];
+}
+
+export function getCityCountryCode(city: City | undefined): CountryCode {
+  return city?.countryCode || 'PL';
+}
+
+export const DEFAULT_POLISH_CITIES: City[] = [
+  { id: 'warszawa', countryCode: 'PL', name: { ru: 'Варшава', ua: 'Варшава', pl: 'Warszawa' } },
+  { id: 'krakow', countryCode: 'PL', name: { ru: 'Краков', ua: 'Краків', pl: 'Kraków' } },
+  { id: 'wroclaw', countryCode: 'PL', name: { ru: 'Вроцлав', ua: 'Вроцлав', pl: 'Wrocław' } },
+  { id: 'poznan', countryCode: 'PL', name: { ru: 'Познань', ua: 'Познань', pl: 'Poznań' } },
+  { id: 'gdansk', countryCode: 'PL', name: { ru: 'Гданьск', ua: 'Гданськ', pl: 'Gdańsk' } },
+  { id: 'katowice', countryCode: 'PL', name: { ru: 'Катовице', ua: 'Катовіце', pl: 'Katowice' } },
+  { id: 'bydgoszcz', countryCode: 'PL', name: { ru: 'Быдгощ', ua: 'Бидгощ', pl: 'Bydgoszcz' } },
+  { id: 'lodz', countryCode: 'PL', name: { ru: 'Лодзь', ua: 'Лодзь', pl: 'Łódź' } },
+];
+
+export const DEFAULT_EUROPEAN_EXTRA_CITIES: City[] = [
+  // Germany
+  { id: 'de-berlin', countryCode: 'DE', name: { ru: 'Берлин', ua: 'Берлін', pl: 'Berlin' } },
+  { id: 'de-munich', countryCode: 'DE', name: { ru: 'Мюнхен', ua: 'Мюнхен', pl: 'Monachium' } },
+  { id: 'de-hamburg', countryCode: 'DE', name: { ru: 'Гамбург', ua: 'Гамбург', pl: 'Hamburg' } },
+  { id: 'de-frankfurt', countryCode: 'DE', name: { ru: 'Франкфурт', ua: 'Франкфурт', pl: 'Frankfurt' } },
+  // Spain
+  { id: 'es-madrid', countryCode: 'ES', name: { ru: 'Мадрид', ua: 'Мадрид', pl: 'Madryt' } },
+  { id: 'es-barcelona', countryCode: 'ES', name: { ru: 'Барселона', ua: 'Барселона', pl: 'Barcelona' } },
+  { id: 'es-valencia', countryCode: 'ES', name: { ru: 'Валенсия', ua: 'Валенсія', pl: 'Walencja' } },
+  // France
+  { id: 'fr-paris', countryCode: 'FR', name: { ru: 'Париж', ua: 'Париж', pl: 'Paryż' } },
+  { id: 'fr-lyon', countryCode: 'FR', name: { ru: 'Лион', ua: 'Ліон', pl: 'Lyon' } },
+  { id: 'fr-marseille', countryCode: 'FR', name: { ru: 'Марсель', ua: 'Марсель', pl: 'Marsylia' } },
+  // Norway
+  { id: 'no-oslo', countryCode: 'NO', name: { ru: 'Осло', ua: 'Осло', pl: 'Oslo' } },
+  { id: 'no-bergen', countryCode: 'NO', name: { ru: 'Берген', ua: 'Берген', pl: 'Bergen' } },
+  { id: 'no-stavanger', countryCode: 'NO', name: { ru: 'Ставангер', ua: 'Ставангер', pl: 'Stavanger' } },
+];
+
+export const DEFAULT_CITIES: City[] = [
+  ...DEFAULT_POLISH_CITIES,
+  ...DEFAULT_EUROPEAN_EXTRA_CITIES,
+];
+
+export function ensureEuropeanCities(cities: City[]): City[] {
+  const normalized = cities.map((c) => ({
+    ...c,
+    countryCode: c.countryCode || ('PL' as CountryCode),
+  }));
+  const hasNonPolish = normalized.some((c) => c.countryCode && c.countryCode !== 'PL');
+  if (hasNonPolish) return normalized;
+  const existingIds = new Set(normalized.map((c) => c.id));
+  const extras = DEFAULT_EUROPEAN_EXTRA_CITIES.filter((c) => !existingIds.has(c.id));
+  return [...normalized, ...extras];
+}
 
 export const DEFAULT_CATEGORIES: Category[] = [
   { id: 'warehouse', name: { ru: 'Склад и логистика', ua: 'Склад і логістика', pl: 'Magazyn i logistyka' } },

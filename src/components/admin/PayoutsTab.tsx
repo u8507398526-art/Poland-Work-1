@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertCircle,
   Briefcase,
+  Building2,
   Calendar,
   CalendarCheck2,
+  CalendarClock,
   CheckCircle2,
   Clock,
   Download,
@@ -28,7 +31,7 @@ import {
   Vacancy,
   VacancyPrivateNote,
 } from '../../types';
-import { formatShortDate } from '../../utils/dateUtils';
+import { addDaysToIsoDate, formatShortDate, getExpiryInfo } from '../../utils/dateUtils';
 
 interface PayoutsTabProps {
   lang: Language;
@@ -43,6 +46,8 @@ interface PayoutsTabProps {
 }
 
 const CURRENCIES: PayoutCurrency[] = ['PLN', 'EUR', 'USD', 'UAH'];
+const AMOUNT_PRESETS = [300, 400, 500, 600];
+const TERM_DAY_PRESETS = [7, 14, 30, 45];
 
 function getTodayIsoDate(): string {
   const d = new Date();
@@ -74,6 +79,15 @@ function sumByCurrency(items: CandidatePayout[]): { currency: PayoutCurrency; to
   }));
 }
 
+function getEffectiveDueDate(payout: CandidatePayout): string {
+  if (payout.dueDate) return payout.dueDate;
+  const baseDate = payout.employmentDate || payout.arrivalDate;
+  if (baseDate && payout.paymentTermDays > 0) {
+    return addDaysToIsoDate(baseDate, payout.paymentTermDays);
+  }
+  return '';
+}
+
 function getMonthKey(payout: CandidatePayout): string {
   const refDate = payout.employmentDate || payout.arrivalDate || payout.createdAt;
   return refDate && refDate.length >= 7 ? refDate.slice(0, 7) : '';
@@ -98,28 +112,38 @@ export function PayoutsTab({
   const t = useMemo(() => {
     if (lang === 'ua') {
       return {
-        title: 'Облік виплат і комісій',
+        title: 'Облік виплат від агентств',
         subtitle:
-          'Приватний облік тільки для вас: хто приїхав, коли працевлаштований, скільки вам винні та що вже оплачено.',
+          'Приватний облік тільки для вас: якому агентству передали людину, яка ставка (400/500 зл), через скільки днів оплата (14 або 30) і коли настає строк.',
         addPayout: 'Додати виплату',
         exportCsv: 'Експорт CSV',
         unpaidCardTitle: 'Мені винні (Не оплачено)',
         paidCardTitle: 'Вже оплачено',
         totalCardTitle: 'Всього нараховано',
         peopleCount: 'люд.',
-        searchPlaceholder: 'Пошук за ПІБ, заводом або коментарем...',
+        searchPlaceholder: 'Пошук за ПІБ, агентством, заводом або коментарем...',
         allStatuses: 'Усі',
         unpaidOnly: 'Не оплачено',
+        dueNowOnly: 'Пора оплатити',
         paidOnly: 'Оплачено',
+        allAgencies: 'Усі агентства',
         allFactories: 'Усі заводи',
         allMonths: 'Усі місяці',
         reset: 'Скинути',
+        agencyDebtsTitle: 'Борг за агентствами:',
         emptyTitle: 'Поки немає записів про виплати',
         emptyDesc:
-          'Додайте першу людину вручну або прямо з картки кандидата, щоб бачити дати приходу, працевлаштування та суму до виплати.',
-        arrivalDate: 'Дата приходу',
-        employmentDate: 'Працевлаштований',
-        paidDate: 'Дата оплати',
+          'Додайте першу передачу працівника вручну або прямо з картки кандидата: вкажіть агентство, суму (400/500 зл) і строк 14 або 30 днів — CRM сама порахує дату оплати.',
+        arrivalDate: 'Дата передачі / приходу',
+        employmentDate: 'Вихід на роботу',
+        paymentTermLabel: 'Строк оплати (днів)',
+        dueDateLabel: 'Очікувана дата оплати',
+        dueDateAutoHint: 'Рахується автоматично від дати виходу (або приходу) + днів',
+        paidDate: 'Фактична дата оплати',
+        daysShort: 'дн.',
+        overdueBadge: 'Прострочено на {n} дн.',
+        dueTodayBadge: 'Оплата сьогодні!',
+        dueSoonBadge: 'Через {n} дн.',
         markPaid: 'Оплачено',
         markUnpaid: 'Повернути в борг',
         statusPaid: 'Оплачено',
@@ -130,24 +154,26 @@ export function PayoutsTab({
         confirmDelete: 'Видалити?',
         cancel: 'Скасувати',
         save: 'Зберегти',
-        modalCreateTitle: 'Нова виплата за кандидата',
+        modalCreateTitle: 'Нова виплата за працівника',
         modalEditTitle: 'Редагувати виплату',
         selectCandidateLabel: 'Вибрати кандидата з CRM (необовʼязково)',
-        manualCandidateOption: '— Ввести імʼя вручну —',
-        fullNameLabel: 'ПІБ людини',
+        manualCandidateOption: '— Ввести ПІБ вручну —',
+        fullNameLabel: 'ПІБ працівника',
         fullNamePlaceholder: 'Напр.: Олександр Ковальчук',
+        agencyLabel: 'Рекрутингове агентство (партнер)',
+        agencyPlaceholder: 'Напр.: WorkService / EWL / Otto...',
         amountLabel: 'Сума до виплати',
         currencyLabel: 'Валюта',
         paymentStatusLabel: 'Статус оплати',
-        statusUnpaidOption: 'Не оплачено (винні заплатити)',
+        statusUnpaidOption: 'Не оплачено (чекаю виплату)',
         statusPaidOption: 'Оплачено',
         vacancyLabel: 'Вакансія (необовʼязково)',
         noVacancyOption: '— Без привʼязки до вакансії —',
-        factoryLabel: 'Завод / роботодавець (приватно)',
+        factoryLabel: 'Завод / обʼєкт (приватно)',
         factoryPlaceholder: 'Напр.: Завод LG / Склад Biedronka',
         noteLabel: 'Коментар',
-        notePlaceholder: 'Умови виплати, після скількох днів, реквізити тощо...',
-        nameRequired: 'Вкажіть ПІБ людини',
+        notePlaceholder: 'Умови оплати, контакт координатора агентства, реквізити тощо...',
+        nameRequired: 'Вкажіть ПІБ працівника',
         savedToast: 'Запис про виплату збережено',
         markedPaidToast: 'Позначено як оплачено',
         markedUnpaidToast: 'Повернуто в статус «Не оплачено»',
@@ -158,28 +184,38 @@ export function PayoutsTab({
     }
     if (lang === 'pl') {
       return {
-        title: 'Rozliczenia i prowizje',
+        title: 'Rozliczenia z agencjami',
         subtitle:
-          'Prywatna ewidencja tylko dla Ciebie: kto przyjechał, kiedy został zatrudniony, ile masz do otrzymania i co już opłacono.',
+          'Prywatna ewidencja tylko dla Ciebie: której agencji przekazano pracownika, jaka stawka (400/500 zł), termin płatności (14 lub 30 dni) i automatyczna data zapłaty.',
         addPayout: 'Dodaj rozliczenie',
         exportCsv: 'Eksport CSV',
         unpaidCardTitle: 'Do zapłaty (Nieopłacone)',
         paidCardTitle: 'Już opłacone',
         totalCardTitle: 'Łącznie naliczone',
         peopleCount: 'os.',
-        searchPlaceholder: 'Szukaj po imieniu, zakładzie lub komentarzu...',
+        searchPlaceholder: 'Szukaj po imieniu, agencji, zakładzie lub komentarzu...',
         allStatuses: 'Wszystkie',
         unpaidOnly: 'Nieopłacone',
+        dueNowOnly: 'Termin minął / dziś',
         paidOnly: 'Opłacone',
+        allAgencies: 'Wszystkie agencje',
         allFactories: 'Wszystkie zakłady',
         allMonths: 'Wszystkie miesiące',
         reset: 'Resetuj',
+        agencyDebtsTitle: 'Zaległości według agencji:',
         emptyTitle: 'Brak wpisów rozliczeniowych',
         emptyDesc:
-          'Dodaj pierwszą osobę ręcznie lub z karty kandydata, aby śledzić daty przyjazdu, zatrudnienia oraz kwoty do wypłaty.',
-        arrivalDate: 'Data przyjazdu',
-        employmentDate: 'Zatrudniony',
-        paidDate: 'Data wpłaty',
+          'Dodaj pierwszego pracownika ręcznie lub z karty kandydata: wpisz agencję, kwotę (400/500 zł) i termin 14 lub 30 dni — CRM sam wyliczy datę płatności.',
+        arrivalDate: 'Data przekazania / przyjazdu',
+        employmentDate: 'Start w pracy',
+        paymentTermLabel: 'Termin płatności (dni)',
+        dueDateLabel: 'Oczekiwana data płatności',
+        dueDateAutoHint: 'Liczy się automatycznie od daty startu (lub przyjazdu) + dni',
+        paidDate: 'Faktyczna data wpłaty',
+        daysShort: 'dni',
+        overdueBadge: 'Po terminie: {n} dni',
+        dueTodayBadge: 'Płatność dzisiaj!',
+        dueSoonBadge: 'Za {n} dni',
         markPaid: 'Oznacz opłacone',
         markUnpaid: 'Cofnij do nieopłac.',
         statusPaid: 'Opłacone',
@@ -190,12 +226,14 @@ export function PayoutsTab({
         confirmDelete: 'Usunąć?',
         cancel: 'Anuluj',
         save: 'Zapisz',
-        modalCreateTitle: 'Nowe rozliczenie za kandydata',
+        modalCreateTitle: 'Nowe rozliczenie za pracownika',
         modalEditTitle: 'Edytuj rozliczenie',
         selectCandidateLabel: 'Wybierz kandydata z CRM (opcjonalnie)',
         manualCandidateOption: '— Wpisz imię i nazwisko ręcznie —',
-        fullNameLabel: 'Imię i nazwisko',
+        fullNameLabel: 'Imię i nazwisko pracownika',
         fullNamePlaceholder: 'Np. Oleksandr Kovalchuk',
+        agencyLabel: 'Agencja rekrutacyjna (partner)',
+        agencyPlaceholder: 'Np. WorkService / EWL / Otto...',
         amountLabel: 'Kwota prowizji',
         currencyLabel: 'Waluta',
         paymentStatusLabel: 'Status płatności',
@@ -203,10 +241,10 @@ export function PayoutsTab({
         statusPaidOption: 'Opłacone',
         vacancyLabel: 'Oferta pracy (opcjonalnie)',
         noVacancyOption: '— Bez powiązania z ofertą —',
-        factoryLabel: 'Zakład / pracodawca (prywatnie)',
+        factoryLabel: 'Zakład / obiekt (prywatnie)',
         factoryPlaceholder: 'Np. Zakład LG / Magazyn Biedronka',
         noteLabel: 'Komentarz',
-        notePlaceholder: 'Warunki wypłaty, po ilu dniach pracy, uwagi...',
+        notePlaceholder: 'Warunki wypłaty, kontakt do koordynatora agencji, uwagi...',
         nameRequired: 'Podaj imię i nazwisko osoby',
         savedToast: 'Rozliczenie zostało zapisane',
         markedPaidToast: 'Oznaczono jako opłacone',
@@ -217,28 +255,38 @@ export function PayoutsTab({
       };
     }
     return {
-      title: 'Учёт выплат и комиссий',
+      title: 'Учёт выплат от агентств',
       subtitle:
-        'Личный финансовый учёт только для вас: кто встал на приход, когда устроен на работу, сколько вам должны заплатить и что уже оплачено.',
+        'Личный финансовый учёт только для вас: какому агентству передали сотрудника, сколько должны (400 / 500 зл), срок оплаты (14 или 30 дней) и автоматическая дата, когда пора получить деньги.',
       addPayout: 'Добавить выплату',
       exportCsv: 'Экспорт CSV',
       unpaidCardTitle: 'Мне должны (Не оплачено)',
       paidCardTitle: 'Уже оплачено',
       totalCardTitle: 'Всего начислено',
       peopleCount: 'чел.',
-      searchPlaceholder: 'Поиск по ФИО, заводу или комментарию...',
+      searchPlaceholder: 'Поиск по ФИО, агентству, заводу или комментарию...',
       allStatuses: 'Все',
       unpaidOnly: 'Не оплачено',
+      dueNowOnly: 'Пора оплатить',
       paidOnly: 'Оплачено',
+      allAgencies: 'Все агентства',
       allFactories: 'Все заводы',
       allMonths: 'Все месяцы',
       reset: 'Сбросить',
+      agencyDebtsTitle: 'Долги по агентствам:',
       emptyTitle: 'Пока нет записей по выплатам',
       emptyDesc:
-        'Нажмите «Добавить выплату» или заполните блок оплаты прямо в карточке кандидата, чтобы видеть даты прихода, трудоустройства и сумму к получению.',
-      arrivalDate: 'Дата прихода',
-      employmentDate: 'Устроен на работу',
-      paidDate: 'Дата оплаты',
+        'Нажмите «Добавить выплату» или заполните блок в карточке кандидата: укажите агентство, сумму (400 / 500 зл), дату передачи и срок 14 или 30 дней — CRM сама посчитает день оплаты.',
+      arrivalDate: 'Дата передачи / прихода',
+      employmentDate: 'Выход на работу',
+      paymentTermLabel: 'Срок оплаты от агентства (дней)',
+      dueDateLabel: 'Ожидаемая дата оплаты',
+      dueDateAutoHint: 'Считается автоматически от даты выхода (или передачи) + дней',
+      paidDate: 'Фактическая дата оплаты',
+      daysShort: 'дн.',
+      overdueBadge: 'Просрочено на {n} дн.',
+      dueTodayBadge: 'Оплата сегодня!',
+      dueSoonBadge: 'Через {n} дн.',
       markPaid: 'Отметить оплаченным',
       markUnpaid: 'Вернуть в неоплач.',
       statusPaid: 'Оплачено',
@@ -249,24 +297,26 @@ export function PayoutsTab({
       confirmDelete: 'Удалить?',
       cancel: 'Отмена',
       save: 'Сохранить',
-      modalCreateTitle: 'Новая выплата за кандидата',
+      modalCreateTitle: 'Новая выплата за сотрудника',
       modalEditTitle: 'Редактировать выплату',
       selectCandidateLabel: 'Выбрать человека из базы CRM (необязательно)',
       manualCandidateOption: '— Ввести ФИО вручную —',
-      fullNameLabel: 'ФИО человека',
+      fullNameLabel: 'ФИО сотрудника',
       fullNamePlaceholder: 'Напр.: Александр Ковальчук',
+      agencyLabel: 'Рекрутинговое агентство (партнёр)',
+      agencyPlaceholder: 'Напр.: EWL / Otto / WorkService...',
       amountLabel: 'Сумма к выплате',
       currencyLabel: 'Валюта',
       paymentStatusLabel: 'Статус оплаты',
-      statusUnpaidOption: 'Не оплачено (должны заплатить)',
+      statusUnpaidOption: 'Не оплачено (жду выплату)',
       statusPaidOption: 'Оплачено',
       vacancyLabel: 'Вакансия (необязательно)',
       noVacancyOption: '— Без привязки к вакансии —',
-      factoryLabel: 'Завод / работодатель (только для вас)',
+      factoryLabel: 'Завод / объект (только для вас)',
       factoryPlaceholder: 'Напр.: Завод LG / Склад Biedronka',
       noteLabel: 'Комментарий',
-      notePlaceholder: 'Условия выплаты, после отработки 30 дней, на какую карту и т.д.',
-      nameRequired: 'Укажите ФИО человека',
+      notePlaceholder: 'Условия выплаты, контакт координатора агентства, реквизиты и т.д.',
+      nameRequired: 'Укажите ФИО сотрудника',
       savedToast: 'Запись по выплате сохранена',
       markedPaidToast: 'Отмечено как оплачено',
       markedUnpaidToast: 'Возвращено в статус «Не оплачено»',
@@ -278,7 +328,8 @@ export function PayoutsTab({
 
   // Filters
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'paid'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'unpaid' | 'due' | 'paid'>('all');
+  const [agencyFilter, setAgencyFilter] = useState('');
   const [factoryFilter, setFactoryFilter] = useState('');
   const [monthFilter, setMonthFilter] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -290,16 +341,28 @@ export function PayoutsTab({
   const [draftCandidateId, setDraftCandidateId] = useState<string>('');
   const [draftCandidateName, setDraftCandidateName] = useState('');
   const [draftVacancyId, setDraftVacancyId] = useState<string>('');
+  const [draftAgencyName, setDraftAgencyName] = useState('');
   const [draftFactoryName, setDraftFactoryName] = useState('');
   const [draftAmount, setDraftAmount] = useState('');
   const [draftCurrency, setDraftCurrency] = useState<PayoutCurrency>('PLN');
   const [draftIsPaid, setDraftIsPaid] = useState(false);
   const [draftArrivalDate, setDraftArrivalDate] = useState('');
   const [draftEmploymentDate, setDraftEmploymentDate] = useState('');
+  const [draftPaymentTermDays, setDraftPaymentTermDays] = useState<string>('14');
+  const [draftDueDate, setDraftDueDate] = useState('');
   const [draftPaidDate, setDraftPaidDate] = useState('');
   const [draftNote, setDraftNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Distinct partner agencies from payouts
+  const agencyOptions = useMemo(() => {
+    const set = new Set<string>();
+    payouts.forEach((p) => {
+      if (p.agencyName.trim()) set.add(p.agencyName.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [payouts]);
 
   // Distinct factories from both payouts & vacancyNotes
   const factoryOptions = useMemo(() => {
@@ -323,10 +386,33 @@ export function PayoutsTab({
     return Array.from(set).sort((a, b) => b.localeCompare(a));
   }, [payouts]);
 
-  // Base filtered list (excluding statusFilter for KPI cards when month/factory/search applied)
+  // Unpaid totals grouped by partner agency
+  const unpaidByAgency = useMemo(() => {
+    const map = new Map<string, CandidatePayout[]>();
+    payouts
+      .filter((p) => !p.isPaid && p.agencyName.trim())
+      .forEach((p) => {
+        const key = p.agencyName.trim();
+        const arr = map.get(key) || [];
+        arr.push(p);
+        map.set(key, arr);
+      });
+    return Array.from(map.entries())
+      .map(([name, list]) => ({
+        name,
+        count: list.length,
+        totals: sumByCurrency(list),
+      }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [payouts]);
+
+  // Base filtered list (excluding statusFilter for KPI cards when month/agency/factory/search applied)
   const baseScoped = useMemo(() => {
     const q = search.trim().toLowerCase();
     return payouts.filter((p) => {
+      if (agencyFilter && p.agencyName.trim().toLowerCase() !== agencyFilter.toLowerCase()) {
+        return false;
+      }
       if (factoryFilter && p.factoryName.trim().toLowerCase() !== factoryFilter.toLowerCase()) {
         return false;
       }
@@ -337,6 +423,7 @@ export function PayoutsTab({
         const vac = p.vacancyId ? vacancies.find((v) => v.id === p.vacancyId) : null;
         const hay = [
           p.candidateName,
+          p.agencyName,
           p.factoryName,
           p.note,
           vac?.title.ru,
@@ -350,19 +437,44 @@ export function PayoutsTab({
       }
       return true;
     });
-  }, [payouts, factoryFilter, monthFilter, search, vacancies]);
+  }, [payouts, agencyFilter, factoryFilter, monthFilter, search, vacancies]);
+
+  const dueNowItems = useMemo(() => {
+    return baseScoped.filter((p) => {
+      if (p.isPaid) return false;
+      const due = getEffectiveDueDate(p);
+      if (!due) return false;
+      const info = getExpiryInfo(due);
+      return info.hasDate && info.daysRemaining !== null && info.daysRemaining <= 0;
+    });
+  }, [baseScoped]);
 
   const filtered = useMemo(() => {
     return baseScoped
       .filter((p) => {
         if (statusFilter === 'unpaid') return !p.isPaid;
         if (statusFilter === 'paid') return p.isPaid;
+        if (statusFilter === 'due') {
+          if (p.isPaid) return false;
+          const due = getEffectiveDueDate(p);
+          if (!due) return false;
+          const info = getExpiryInfo(due);
+          return info.hasDate && info.daysRemaining !== null && info.daysRemaining <= 0;
+        }
         return true;
       })
       .sort((a, b) => {
-        // Show unpaid first when viewing "all", then newest employment/arrival/created date
+        // Unpaid first when viewing "all"
         if (statusFilter === 'all' && a.isPaid !== b.isPaid) {
           return a.isPaid ? 1 : -1;
+        }
+        // For unpaid payouts, surface earliest due date (overdue/upcoming) first
+        if (!a.isPaid && !b.isPaid) {
+          const dueA = getEffectiveDueDate(a);
+          const dueB = getEffectiveDueDate(b);
+          if (dueA && dueB && dueA !== dueB) return dueA.localeCompare(dueB);
+          if (dueA && !dueB) return -1;
+          if (!dueA && dueB) return 1;
         }
         const dateA = a.employmentDate || a.arrivalDate || a.createdAt;
         const dateB = b.employmentDate || b.arrivalDate || b.createdAt;
@@ -380,28 +492,44 @@ export function PayoutsTab({
   const hasFilters =
     Boolean(search.trim()) ||
     statusFilter !== 'all' ||
+    Boolean(agencyFilter) ||
     Boolean(factoryFilter) ||
     Boolean(monthFilter);
 
   const resetFilters = () => {
     setSearch('');
     setStatusFilter('all');
+    setAgencyFilter('');
     setFactoryFilter('');
     setMonthFilter('');
   };
 
+  const recalcDueDate = (empDate: string, arrDate: string, termStr: string) => {
+    const days = parseInt(termStr, 10);
+    const base = empDate || arrDate;
+    if (base && Number.isFinite(days) && days > 0) {
+      setDraftDueDate(addDaysToIsoDate(base, days));
+    } else if (!days || days <= 0) {
+      setDraftDueDate('');
+    }
+  };
+
   const openCreateModal = () => {
+    const today = getTodayIsoDate();
     setEditingId(null);
     setEditingCreatedAt('');
     setDraftCandidateId('');
     setDraftCandidateName('');
     setDraftVacancyId('');
+    setDraftAgencyName(agencyFilter || '');
     setDraftFactoryName('');
     setDraftAmount('');
     setDraftCurrency('PLN');
     setDraftIsPaid(false);
-    setDraftArrivalDate('');
+    setDraftArrivalDate(today);
     setDraftEmploymentDate('');
+    setDraftPaymentTermDays('14');
+    setDraftDueDate(addDaysToIsoDate(today, 14));
     setDraftPaidDate('');
     setDraftNote('');
     setFormError(null);
@@ -414,12 +542,15 @@ export function PayoutsTab({
     setDraftCandidateId(payout.candidateId || '');
     setDraftCandidateName(payout.candidateName);
     setDraftVacancyId(payout.vacancyId || '');
+    setDraftAgencyName(payout.agencyName || '');
     setDraftFactoryName(payout.factoryName);
     setDraftAmount(payout.amount > 0 ? String(payout.amount) : '');
     setDraftCurrency(payout.currency);
     setDraftIsPaid(payout.isPaid);
     setDraftArrivalDate(payout.arrivalDate);
     setDraftEmploymentDate(payout.employmentDate);
+    setDraftPaymentTermDays(payout.paymentTermDays > 0 ? String(payout.paymentTermDays) : '');
+    setDraftDueDate(getEffectiveDueDate(payout));
     setDraftPaidDate(payout.paidDate);
     setDraftNote(payout.note);
     setFormError(null);
@@ -459,6 +590,14 @@ export function PayoutsTab({
     }
     const parsed = parseFloat(draftAmount.replace(',', '.'));
     const safeAmount = Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed * 100) / 100 : 0;
+    const parsedTerm = parseInt(draftPaymentTermDays, 10);
+    const safeTermDays =
+      Number.isFinite(parsedTerm) && parsedTerm > 0 ? Math.min(365, parsedTerm) : 0;
+    const computedDue =
+      draftDueDate ||
+      (safeTermDays > 0
+        ? addDaysToIsoDate(draftEmploymentDate || draftArrivalDate, safeTermDays)
+        : '');
     const nowIso = new Date().toISOString();
 
     const payload: CandidatePayout = {
@@ -466,12 +605,15 @@ export function PayoutsTab({
       candidateId: draftCandidateId || null,
       candidateName: cleanName,
       vacancyId: draftVacancyId || null,
+      agencyName: draftAgencyName.trim(),
       factoryName: draftFactoryName.trim(),
       amount: safeAmount,
       currency: draftCurrency,
       isPaid: draftIsPaid,
       arrivalDate: draftArrivalDate,
       employmentDate: draftEmploymentDate,
+      paymentTermDays: safeTermDays,
+      dueDate: computedDue,
       paidDate: draftIsPaid ? draftPaidDate || getTodayIsoDate() : '',
       note: draftNote.trim(),
       createdAt: editingCreatedAt || nowIso,
@@ -502,23 +644,29 @@ export function PayoutsTab({
   const handleExportCsv = () => {
     const headers = [
       t.fullNameLabel,
+      t.agencyLabel,
       t.factoryLabel,
       t.amountLabel,
       t.currencyLabel,
       t.paymentStatusLabel,
       t.arrivalDate,
       t.employmentDate,
+      t.paymentTermLabel,
+      t.dueDateLabel,
       t.paidDate,
       t.noteLabel,
     ];
     const rows = filtered.map((p) => [
       p.candidateName,
+      p.agencyName,
       p.factoryName,
       p.amount,
       p.currency,
       p.isPaid ? t.statusPaid : t.statusUnpaid,
       p.arrivalDate,
       p.employmentDate,
+      p.paymentTermDays || '',
+      getEffectiveDueDate(p),
       p.paidDate,
       p.note,
     ]);
@@ -599,8 +747,16 @@ export function PayoutsTab({
               </div>
             ))}
           </div>
-          <div className="mt-2 font-mono text-xs font-bold text-amber-800 tabular-nums">
-            {unpaidItems.length} {t.peopleCount}
+          <div className="mt-2 flex flex-wrap items-center gap-2 font-mono text-xs font-bold text-amber-800 tabular-nums">
+            <span>
+              {unpaidItems.length} {t.peopleCount}
+            </span>
+            {dueNowItems.length > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-md border border-rose-300 bg-rose-100 px-2 py-0.5 text-[11px] font-extrabold text-rose-800">
+                <AlertCircle className="h-3 w-3" />
+                {t.dueNowOnly}: {dueNowItems.length}
+              </span>
+            )}
           </div>
         </button>
 
@@ -663,8 +819,49 @@ export function PayoutsTab({
         </button>
       </div>
 
+      {/* Unpaid Breakdown by Partner Agency (1-click filter) */}
+      {unpaidByAgency.length > 0 && (
+        <div className="glass-panel flex flex-wrap items-center gap-2 rounded-2xl px-4 py-3">
+          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#2E1065]">
+            <Building2 className="h-3.5 w-3.5 text-[#9333EA]" />
+            <span>{t.agencyDebtsTitle}</span>
+          </span>
+          {unpaidByAgency.map((ag) => {
+            const active = agencyFilter.toLowerCase() === ag.name.toLowerCase();
+            return (
+              <button
+                key={ag.name}
+                type="button"
+                onClick={() => setAgencyFilter(active ? '' : ag.name)}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                  active
+                    ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                    : 'border-purple-300/75 bg-[#F3E8FF]/90 text-[#2E1065] hover:border-[#9333EA] hover:bg-[#E9D5FF]'
+                }`}
+              >
+                <span>{ag.name}</span>
+                <span
+                  className={`font-mono tabular-nums ${
+                    active ? 'text-purple-100' : 'text-[#7E22CE]'
+                  }`}
+                >
+                  {ag.totals.map((r) => formatMoney(r.total, r.currency)).join(' + ')}
+                </span>
+                <span
+                  className={`font-mono text-[11px] tabular-nums ${
+                    active ? 'text-purple-200' : 'text-[#6B4C8A]'
+                  }`}
+                >
+                  ({ag.count})
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Filter Toolbar */}
-      <div className="glass-panel flex flex-col gap-3 rounded-2xl p-4 lg:flex-row lg:items-center">
+      <div className="glass-panel flex flex-col gap-3 rounded-2xl p-4 xl:flex-row xl:items-center">
         <div className="relative flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-[#6B4C8A]" />
           <input
@@ -678,11 +875,18 @@ export function PayoutsTab({
 
         <div className="flex flex-wrap items-center gap-2">
           {/* Status segmented toggle */}
-          <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 p-0.5">
+          <div className="inline-flex flex-wrap rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 p-0.5">
             {(
               [
                 { id: 'all', label: t.allStatuses },
                 { id: 'unpaid', label: t.unpaidOnly },
+                {
+                  id: 'due',
+                  label:
+                    dueNowItems.length > 0
+                      ? `${t.dueNowOnly} (${dueNowItems.length})`
+                      : t.dueNowOnly,
+                },
                 { id: 'paid', label: t.paidOnly },
               ] as const
             ).map((opt) => (
@@ -692,14 +896,33 @@ export function PayoutsTab({
                 onClick={() => setStatusFilter(opt.id)}
                 className={`min-h-[34px] rounded-lg px-3 py-1 text-xs font-bold transition-colors whitespace-nowrap ${
                   statusFilter === opt.id
-                    ? 'bg-[#9333EA] text-white'
-                    : 'text-[#5B3E82] hover:text-[#2E1065]'
+                    ? opt.id === 'due'
+                      ? 'bg-rose-600 text-white'
+                      : 'bg-[#9333EA] text-white'
+                    : opt.id === 'due' && dueNowItems.length > 0
+                      ? 'text-rose-700 hover:bg-rose-50'
+                      : 'text-[#5B3E82] hover:text-[#2E1065]'
                 }`}
               >
                 {opt.label}
               </button>
             ))}
           </div>
+
+          {agencyOptions.length > 0 && (
+            <select
+              value={agencyFilter}
+              onChange={(e) => setAgencyFilter(e.target.value)}
+              className="min-h-[38px] rounded-xl border border-purple-300/80 bg-[#F3E8FF]/95 px-3 py-1.5 text-xs font-bold text-[#6B21A8] focus:border-[#9333EA] focus:outline-none"
+            >
+              <option value="">🏢 {t.allAgencies}</option>
+              {agencyOptions.map((ag) => (
+                <option key={ag} value={ag}>
+                  {ag}
+                </option>
+              ))}
+            </select>
+          )}
 
           {factoryOptions.length > 0 && (
             <select
@@ -768,6 +991,18 @@ export function PayoutsTab({
             const linkedCandidateExists = Boolean(
               item.candidateId && candidates.some((c) => c.id === item.candidateId)
             );
+            const effectiveDueDate = getEffectiveDueDate(item);
+            const dueInfo = !item.isPaid && effectiveDueDate ? getExpiryInfo(effectiveDueDate) : null;
+            const isOverdue = Boolean(
+              dueInfo?.hasDate && dueInfo.daysRemaining !== null && dueInfo.daysRemaining < 0
+            );
+            const isDueToday = Boolean(dueInfo?.hasDate && dueInfo.daysRemaining === 0);
+            const isDueSoon = Boolean(
+              dueInfo?.hasDate &&
+                dueInfo.daysRemaining !== null &&
+                dueInfo.daysRemaining > 0 &&
+                dueInfo.daysRemaining <= 5
+            );
 
             return (
               <div
@@ -775,7 +1010,11 @@ export function PayoutsTab({
                 className={`glass-panel rounded-2xl p-4 transition-all sm:p-5 ${
                   item.isPaid
                     ? 'border-emerald-300/70'
-                    : 'border-amber-400/75 shadow-sm'
+                    : isOverdue
+                      ? 'border-rose-400/90 shadow-sm'
+                      : isDueToday
+                        ? 'border-amber-500 shadow-sm'
+                        : 'border-amber-400/75 shadow-sm'
                 }`}
               >
                 <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
@@ -802,6 +1041,46 @@ export function PayoutsTab({
                         {item.isPaid ? t.statusPaid : t.statusUnpaid}
                       </span>
 
+                      {/* Payment Due Countdown Badge (Unpaid only) */}
+                      {!item.isPaid && dueInfo?.hasDate && dueInfo.daysRemaining !== null && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-md border px-2.5 py-0.5 font-mono text-[11px] font-extrabold tabular-nums ${
+                            isOverdue
+                              ? 'border-rose-300 bg-rose-100 text-rose-800'
+                              : isDueToday
+                                ? 'border-amber-500 bg-amber-200 text-amber-950'
+                                : isDueSoon
+                                  ? 'border-amber-300 bg-amber-100 text-amber-900'
+                                  : 'border-purple-200 bg-[#F3E8FF] text-[#6B21A8]'
+                          }`}
+                        >
+                          <CalendarClock className="h-3 w-3 shrink-0" />
+                          <span>
+                            {dueInfo.daysRemaining < 0
+                              ? t.overdueBadge.replace('{n}', String(Math.abs(dueInfo.daysRemaining)))
+                              : dueInfo.daysRemaining === 0
+                                ? t.dueTodayBadge
+                                : t.dueSoonBadge.replace('{n}', String(dueInfo.daysRemaining))}
+                          </span>
+                        </span>
+                      )}
+
+                      {/* Partner Agency Badge */}
+                      {item.agencyName && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setAgencyFilter((prev) =>
+                              prev === item.agencyName ? '' : item.agencyName
+                            )
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-purple-300/90 bg-[#F3E8FF] px-2.5 py-0.5 text-[11px] font-extrabold text-[#6B21A8] transition-colors hover:bg-[#E9D5FF]"
+                        >
+                          <Building2 className="h-3 w-3" />
+                          <span>{item.agencyName}</span>
+                        </button>
+                      )}
+
                       {/* Confidential Factory Badge */}
                       {item.factoryName && (
                         <button
@@ -822,7 +1101,7 @@ export function PayoutsTab({
                         <button
                           type="button"
                           onClick={() => onOpenCandidate(item.candidateId!)}
-                          className="inline-flex items-center gap-1 rounded-md border border-purple-200 bg-[#F3E8FF] px-2 py-0.5 text-[11px] font-bold text-[#6B21A8] hover:bg-[#E9D5FF]"
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[11px] font-bold text-[#4A2B73] hover:bg-[#F3E8FF]"
                         >
                           <ExternalLink className="h-3 w-3" />
                           <span>{t.openCandidate}</span>
@@ -849,6 +1128,29 @@ export function PayoutsTab({
                             : t.notSet}
                         </strong>
                       </span>
+
+                      {(item.paymentTermDays > 0 || effectiveDueDate) && (
+                        <span
+                          className={`inline-flex items-center gap-1.5 ${
+                            isOverdue && !item.isPaid
+                              ? 'text-rose-700'
+                              : isDueToday && !item.isPaid
+                                ? 'text-amber-900'
+                                : 'text-[#5B3E82]'
+                          }`}
+                        >
+                          <CalendarClock className="h-3.5 w-3.5 text-[#7E22CE]" />
+                          <span>{t.dueDateLabel}:</span>
+                          <strong className="font-mono font-bold tabular-nums">
+                            {effectiveDueDate ? formatShortDate(effectiveDueDate, lang) : t.notSet}
+                          </strong>
+                          {item.paymentTermDays > 0 && (
+                            <span className="rounded border border-purple-200 bg-[#F3E8FF]/90 px-1.5 py-0.2 font-mono text-[10px] font-bold text-[#6B21A8]">
+                              +{item.paymentTermDays} {t.daysShort}
+                            </span>
+                          )}
+                        </span>
+                      )}
 
                       {item.isPaid && item.paidDate && (
                         <span className="inline-flex items-center gap-1.5 text-emerald-800">
@@ -973,7 +1275,7 @@ export function PayoutsTab({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.96, y: 14 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="glass-panel-strong relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl"
+              className="glass-panel-strong relative z-10 flex max-h-[92vh] w-full max-w-xl flex-col overflow-hidden rounded-3xl"
             >
               <div className="flex items-center justify-between border-b border-amber-900/15 px-6 py-4">
                 <div className="flex items-center gap-2">
@@ -1018,56 +1320,193 @@ export function PayoutsTab({
                     </select>
                   </div>
 
-                  {/* Person Full Name */}
-                  <div>
-                    <label className="mb-1 block text-xs font-bold text-[#2E1065]">
-                      {t.fullNameLabel} *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={150}
-                      value={draftCandidateName}
-                      onChange={(e) => setDraftCandidateName(e.target.value)}
-                      placeholder={t.fullNamePlaceholder}
-                      className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
-                    />
-                  </div>
-
-                  {/* Amount & Currency */}
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="col-span-2">
+                  {/* Person Full Name + Partner Agency */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
                       <label className="mb-1 block text-xs font-bold text-[#2E1065]">
-                        {t.amountLabel} *
+                        {t.fullNameLabel} *
                       </label>
                       <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        max="1000000"
+                        type="text"
                         required
-                        value={draftAmount}
-                        onChange={(e) => setDraftAmount(e.target.value)}
-                        placeholder="500"
-                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 font-mono text-sm font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                        maxLength={150}
+                        value={draftCandidateName}
+                        onChange={(e) => setDraftCandidateName(e.target.value)}
+                        placeholder={t.fullNamePlaceholder}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
                       />
                     </div>
                     <div>
                       <label className="mb-1 block text-xs font-bold text-[#2E1065]">
-                        {t.currencyLabel}
+                        🏢 {t.agencyLabel}
                       </label>
-                      <select
-                        value={draftCurrency}
-                        onChange={(e) => setDraftCurrency(e.target.value as PayoutCurrency)}
-                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2.5 font-mono text-sm font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
-                      >
-                        {CURRENCIES.map((cur) => (
-                          <option key={cur} value={cur}>
-                            {cur}
-                          </option>
+                      <input
+                        type="text"
+                        list="payout-agency-suggestions"
+                        maxLength={200}
+                        value={draftAgencyName}
+                        onChange={(e) => setDraftAgencyName(e.target.value)}
+                        placeholder={t.agencyPlaceholder}
+                        className="w-full rounded-xl border border-purple-300/80 bg-[#FAF0D7] px-3.5 py-2.5 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                      <datalist id="payout-agency-suggestions">
+                        {agencyOptions.map((ag) => (
+                          <option key={ag} value={ag} />
                         ))}
-                      </select>
+                      </datalist>
                     </div>
+                  </div>
+
+                  {/* Amount & Currency + Quick 400 / 500 PLN Presets */}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-3 gap-3">
+                      <div className="col-span-2">
+                        <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                          {t.amountLabel} *
+                        </label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          max="1000000"
+                          required
+                          value={draftAmount}
+                          onChange={(e) => setDraftAmount(e.target.value)}
+                          placeholder="400 / 500"
+                          className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 font-mono text-sm font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                          {t.currencyLabel}
+                        </label>
+                        <select
+                          value={draftCurrency}
+                          onChange={(e) => setDraftCurrency(e.target.value as PayoutCurrency)}
+                          className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2.5 font-mono text-sm font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                        >
+                          {CURRENCIES.map((cur) => (
+                            <option key={cur} value={cur}>
+                              {cur}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {AMOUNT_PRESETS.map((preset) => {
+                        const active = Number(draftAmount) === preset;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => setDraftAmount(String(preset))}
+                            className={`rounded-lg border px-2.5 py-1 font-mono text-xs font-bold transition-colors ${
+                              active
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#4A2B73] hover:border-[#9333EA] hover:bg-[#F3E8FF]'
+                            }`}
+                          >
+                            {preset} {draftCurrency}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Arrival Date & Employment Date */}
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {t.arrivalDate}
+                      </label>
+                      <input
+                        type="date"
+                        value={draftArrivalDate}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setDraftArrivalDate(next);
+                          recalcDueDate(draftEmploymentDate, next, draftPaymentTermDays);
+                        }}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                        {t.employmentDate}
+                      </label>
+                      <input
+                        type="date"
+                        value={draftEmploymentDate}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setDraftEmploymentDate(next);
+                          recalcDueDate(next, draftArrivalDate, draftPaymentTermDays);
+                        }}
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Payment Term (14 / 30 days) + Auto-Calculated Expected Due Date */}
+                  <div className="space-y-2.5 rounded-2xl border border-purple-300/70 bg-[#F3E8FF]/65 p-3.5">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                          {t.paymentTermLabel}
+                        </label>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {TERM_DAY_PRESETS.map((days) => {
+                            const active = Number(draftPaymentTermDays) === days;
+                            return (
+                              <button
+                                key={days}
+                                type="button"
+                                onClick={() => {
+                                  const str = String(days);
+                                  setDraftPaymentTermDays(str);
+                                  recalcDueDate(draftEmploymentDate, draftArrivalDate, str);
+                                }}
+                                className={`min-h-[34px] rounded-lg border px-2.5 py-1 font-mono text-xs font-extrabold transition-colors ${
+                                  active
+                                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                    : 'border-purple-300/80 bg-[#FAF0D7] text-[#4A2B73] hover:border-[#9333EA] hover:bg-white'
+                                }`}
+                              >
+                                {days} {t.daysShort}
+                              </button>
+                            );
+                          })}
+                          <input
+                            type="number"
+                            min="0"
+                            max="365"
+                            value={draftPaymentTermDays}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              setDraftPaymentTermDays(next);
+                              recalcDueDate(draftEmploymentDate, draftArrivalDate, next);
+                            }}
+                            placeholder="14"
+                            className="w-16 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-1.5 font-mono text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                          {t.dueDateLabel}
+                        </label>
+                        <input
+                          type="date"
+                          value={draftDueDate}
+                          onChange={(e) => setDraftDueDate(e.target.value)}
+                          className="w-full rounded-xl border border-purple-300 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-bold text-[#6B21A8] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <p className="text-[11px] font-medium text-[#5B3E82]">{t.dueDateAutoHint}</p>
                   </div>
 
                   {/* Payment Status Toggle */}
@@ -1103,32 +1542,6 @@ export function PayoutsTab({
                         <CheckCircle2 className="h-3.5 w-3.5" />
                         <span>{t.statusPaidOption}</span>
                       </button>
-                    </div>
-                  </div>
-
-                  {/* Arrival Date & Employment Date */}
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
-                        {t.arrivalDate}
-                      </label>
-                      <input
-                        type="date"
-                        value={draftArrivalDate}
-                        onChange={(e) => setDraftArrivalDate(e.target.value)}
-                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-xs font-bold text-[#2E1065]">
-                        {t.employmentDate}
-                      </label>
-                      <input
-                        type="date"
-                        value={draftEmploymentDate}
-                        onChange={(e) => setDraftEmploymentDate(e.target.value)}
-                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
-                      />
                     </div>
                   </div>
 

@@ -196,26 +196,29 @@ service cloud.firestore {
 
     function isValidCandidatePayout(data, payoutId) {
       return data.keys().hasAll([
-          'id', 'candidateId', 'candidateName', 'vacancyId', 'factoryName',
+          'id', 'candidateId', 'candidateName', 'vacancyId', 'agencyName', 'factoryName',
           'amount', 'currency', 'isPaid', 'arrivalDate', 'employmentDate',
-          'paidDate', 'note', 'createdAt', 'updatedAt'
+          'paymentTermDays', 'dueDate', 'paidDate', 'note', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'candidateId', 'candidateName', 'vacancyId', 'factoryName',
+          'id', 'candidateId', 'candidateName', 'vacancyId', 'agencyName', 'factoryName',
           'amount', 'currency', 'isPaid', 'arrivalDate', 'employmentDate',
-          'paidDate', 'note', 'createdAt', 'updatedAt'
+          'paymentTermDays', 'dueDate', 'paidDate', 'note', 'createdAt', 'updatedAt'
         ]) &&
         data.id == payoutId &&
         isValidId(data.id) &&
         (data.candidateId == null || (data.candidateId is string && data.candidateId.size() <= 128)) &&
         data.candidateName is string && data.candidateName.size() >= 1 && data.candidateName.size() <= 150 &&
         (data.vacancyId == null || (data.vacancyId is string && data.vacancyId.size() <= 128)) &&
+        data.agencyName is string && data.agencyName.size() <= 200 &&
         data.factoryName is string && data.factoryName.size() <= 200 &&
         data.amount is number && data.amount >= 0 && data.amount <= 1000000 &&
         data.currency in ['PLN', 'EUR', 'USD', 'UAH'] &&
         data.isPaid is bool &&
         data.arrivalDate is string && data.arrivalDate.size() <= 20 &&
         data.employmentDate is string && data.employmentDate.size() <= 20 &&
+        data.paymentTermDays is number && data.paymentTermDays >= 0 && data.paymentTermDays <= 365 &&
+        data.dueDate is string && data.dueDate.size() <= 20 &&
         data.paidDate is string && data.paidDate.size() <= 20 &&
         data.note is string && data.note.size() <= 1000 &&
         data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64 &&
@@ -320,9 +323,9 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         isAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'candidateId', 'candidateName', 'vacancyId', 'factoryName',
+          'candidateId', 'candidateName', 'vacancyId', 'agencyName', 'factoryName',
           'amount', 'currency', 'isPaid', 'arrivalDate', 'employmentDate',
-          'paidDate', 'note', 'updatedAt'
+          'paymentTermDays', 'dueDate', 'paidDate', 'note', 'updatedAt'
         ]);
       allow delete: if isValidId(payoutId) && isAdmin();
     }

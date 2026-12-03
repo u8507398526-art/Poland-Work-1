@@ -22,6 +22,7 @@ import { pickLocalized, translations } from '../../i18n/translations';
 import {
   Category,
   City,
+  CountryCode,
   Language,
   LocalizedText,
   Vacancy,
@@ -29,6 +30,11 @@ import {
   VacancyStatus,
   VacancyTag,
 } from '../../types';
+import {
+  EUROPEAN_COUNTRIES,
+  getCityCountryCode,
+  getCountryByCode,
+} from '../../services/storageService';
 import { translateVacancyFields } from '../../services/translationService';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
 import { SocialPostModal } from './SocialPostModal';
@@ -105,6 +111,7 @@ export function VacanciesTab({
   const vt = dict.admin.vacanciesTab;
 
   const [search, setSearch] = useState('');
+  const [countryFilter, setCountryFilter] = useState<'' | CountryCode>('');
   const [statusFilter, setStatusFilter] = useState<'all' | VacancyStatus>('all');
   const [factoryFilter, setFactoryFilter] = useState('');
   const [postVacancy, setPostVacancy] = useState<Vacancy | null>(null);
@@ -129,6 +136,7 @@ export function VacanciesTab({
   const [salary, setSalary] = useState<LocalizedText>(emptyLocalized());
   const [shortDesc, setShortDesc] = useState<LocalizedText>(emptyLocalized());
   const [fullDesc, setFullDesc] = useState<LocalizedText>(emptyLocalized());
+  const [editorCountryCode, setEditorCountryCode] = useState<CountryCode>('PL');
   const [cityId, setCityId] = useState(cities[0]?.id || '');
   const [categoryId, setCategoryId] = useState(categories[0]?.id || '');
   const [tags, setTags] = useState<VacancyTag[]>(['housing']);
@@ -165,6 +173,9 @@ export function VacanciesTab({
 
     return vacancies.filter((v) => {
       if (statusFilter !== 'all' && v.status !== statusFilter) return false;
+      const city = cities.find((c) => c.id === v.cityId);
+      const cCode = getCityCountryCode(city);
+      if (countryFilter && cCode !== countryFilter) return false;
       const pNote = vacancyNotes[v.id];
       if (factoryFilter && (pNote?.factoryName?.trim() || '') !== factoryFilter) return false;
       if (!q) return true;
@@ -172,6 +183,7 @@ export function VacanciesTab({
       if (isPureNumber && num !== undefined && String(num) === numericQuery) {
         return true;
       }
+      const country = getCountryByCode(cCode);
       const haystack = [
         num !== undefined ? `№${num} #${num} № ${num}` : '',
         v.title.ru,
@@ -179,6 +191,12 @@ export function VacanciesTab({
         v.title.pl,
         v.salary.ru,
         v.shortDescription.ru,
+        country.name.ru,
+        country.name.ua,
+        country.name.pl,
+        city?.name.ru || '',
+        city?.name.ua || '',
+        city?.name.pl || '',
         pNote?.factoryName || '',
         pNote?.note || '',
       ]
@@ -186,7 +204,29 @@ export function VacanciesTab({
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [vacancies, vacancyNotes, activeVacancyNumberMap, search, statusFilter, factoryFilter]);
+  }, [
+    vacancies,
+    cities,
+    vacancyNotes,
+    activeVacancyNumberMap,
+    search,
+    countryFilter,
+    statusFilter,
+    factoryFilter,
+  ]);
+
+  const editorCitiesForCountry = useMemo(() => {
+    const list = cities.filter((c) => getCityCountryCode(c) === editorCountryCode);
+    return list.length > 0 ? list : cities;
+  }, [cities, editorCountryCode]);
+
+  const handleEditorCountryChange = (nextCountry: CountryCode) => {
+    setEditorCountryCode(nextCountry);
+    const matchingCities = cities.filter((c) => getCityCountryCode(c) === nextCountry);
+    if (matchingCities.length > 0) {
+      setCityId(matchingCities[0].id);
+    }
+  };
 
   const openInlineNote = (vId: string) => {
     const existing = vacancyNotes[vId];
@@ -227,7 +267,10 @@ export function VacanciesTab({
     setSalary(emptyLocalized());
     setShortDesc(emptyLocalized());
     setFullDesc(emptyLocalized());
-    setCityId(cities[0]?.id || '');
+    const defaultCountry: CountryCode = countryFilter || getCityCountryCode(cities[0]);
+    const matchingCities = cities.filter((c) => getCityCountryCode(c) === defaultCountry);
+    setEditorCountryCode(defaultCountry);
+    setCityId(matchingCities[0]?.id || cities[0]?.id || '');
     setCategoryId(categories[0]?.id || '');
     setTags(['housing']);
     setStatus('active');
@@ -256,6 +299,8 @@ export function VacanciesTab({
     setSalary({ ...v.salary });
     setShortDesc({ ...v.shortDescription });
     setFullDesc({ ...v.fullDescription });
+    const matchedCity = cities.find((c) => c.id === v.cityId);
+    setEditorCountryCode(getCityCountryCode(matchedCity));
     setCityId(v.cityId);
     setCategoryId(v.categoryId);
     setTags([...v.tags]);
@@ -461,6 +506,19 @@ export function VacanciesTab({
           )}
 
           <select
+            value={countryFilter}
+            onChange={(e) => setCountryFilter(e.target.value as '' | CountryCode)}
+            className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-2 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+          >
+            <option value="">🌍 {dict.filters.allCountries}</option>
+            {EUROPEAN_COUNTRIES.map((country) => (
+              <option key={country.code} value={country.code}>
+                {country.flag} {pickLocalized(country.name, lang)}
+              </option>
+            ))}
+          </select>
+
+          <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | VacancyStatus)}
             className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2 text-sm font-semibold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
@@ -566,7 +624,10 @@ export function VacanciesTab({
                     </button>
 
                     <span className="font-semibold text-[#7E22CE]">
-                      {city ? pickLocalized(city.name, lang) : '—'}
+                      {(() => {
+                        const cInfo = getCountryByCode(getCityCountryCode(city));
+                        return `${cInfo.flag} ${city ? pickLocalized(city.name, lang) : pickLocalized(cInfo.name, lang)}`;
+                      })()}
                     </span>
                     <span aria-hidden="true">·</span>
                     <span>{category ? pickLocalized(category.name, lang) : '—'}</span>
@@ -912,7 +973,24 @@ export function VacanciesTab({
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <div>
+                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                        {dict.filters.countryLabel}
+                      </label>
+                      <select
+                        value={editorCountryCode}
+                        onChange={(e) => handleEditorCountryChange(e.target.value as CountryCode)}
+                        className={inputBase}
+                      >
+                        {EUROPEAN_COUNTRIES.map((country) => (
+                          <option key={country.code} value={country.code}>
+                            {country.flag} {pickLocalized(country.name, lang)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
                     <div>
                       <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
                         {vt.cityLabel}
@@ -922,7 +1000,7 @@ export function VacanciesTab({
                         onChange={(e) => setCityId(e.target.value)}
                         className={inputBase}
                       >
-                        {cities.map((c) => (
+                        {editorCitiesForCountry.map((c) => (
                           <option key={c.id} value={c.id}>
                             {pickLocalized(c.name, lang)}
                           </option>

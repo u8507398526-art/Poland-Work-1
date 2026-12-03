@@ -341,18 +341,26 @@ export function sanitizeCandidatePayoutPayload(p: CandidatePayout): CandidatePay
   const safeCurrency: PayoutCurrency = ALLOWED_PAYOUT_CURRENCIES.includes(p.currency)
     ? p.currency
     : 'PLN';
+  const parsedTerm = Number(p.paymentTermDays);
+  const safeTermDays =
+    Number.isFinite(parsedTerm) && parsedTerm >= 0
+      ? Math.min(365, Math.round(parsedTerm))
+      : 0;
 
   return {
     id,
     candidateId: p.candidateId ? clamp(p.candidateId, 128) : null,
     candidateName: clamp(p.candidateName, 150) || '—',
     vacancyId: p.vacancyId ? clamp(p.vacancyId, 128) : null,
+    agencyName: clamp(p.agencyName, 200),
     factoryName: clamp(p.factoryName, 200),
     amount: safeAmount,
     currency: safeCurrency,
     isPaid: Boolean(p.isPaid),
     arrivalDate: clamp(p.arrivalDate, 20),
     employmentDate: clamp(p.employmentDate, 20),
+    paymentTermDays: safeTermDays,
+    dueDate: clamp(p.dueDate, 20),
     paidDate: clamp(p.paidDate, 20),
     note: clamp(p.note, 1000),
     createdAt: clamp(p.createdAt || nowIso, 64),
@@ -376,6 +384,7 @@ export function subscribeCandidatePayouts(
             candidateId: raw.candidateId ?? null,
             candidateName: raw.candidateName || '',
             vacancyId: raw.vacancyId ?? null,
+            agencyName: raw.agencyName || '',
             factoryName: raw.factoryName || '',
             amount: typeof raw.amount === 'number' && Number.isFinite(raw.amount) ? raw.amount : 0,
             currency: ALLOWED_PAYOUT_CURRENCIES.includes(raw.currency as PayoutCurrency)
@@ -384,6 +393,11 @@ export function subscribeCandidatePayouts(
             isPaid: Boolean(raw.isPaid),
             arrivalDate: raw.arrivalDate || '',
             employmentDate: raw.employmentDate || '',
+            paymentTermDays:
+              typeof raw.paymentTermDays === 'number' && Number.isFinite(raw.paymentTermDays)
+                ? raw.paymentTermDays
+                : 0,
+            dueDate: raw.dueDate || '',
             paidDate: raw.paidDate || '',
             note: raw.note || '',
             createdAt: raw.createdAt || '',
@@ -414,12 +428,15 @@ export async function saveCandidatePayoutToCloud(payout: CandidatePayout): Promi
         candidateId: clean.candidateId,
         candidateName: clean.candidateName,
         vacancyId: clean.vacancyId,
+        agencyName: clean.agencyName,
         factoryName: clean.factoryName,
         amount: clean.amount,
         currency: clean.currency,
         isPaid: clean.isPaid,
         arrivalDate: clean.arrivalDate,
         employmentDate: clean.employmentDate,
+        paymentTermDays: clean.paymentTermDays,
+        dueDate: clean.dueDate,
         paidDate: clean.paidDate,
         note: clean.note,
         updatedAt: clean.updatedAt,
@@ -533,6 +550,10 @@ export async function savePublicConfigToCloud(config: {
     cities: config.cities.slice(0, 60).map((c) => ({
       id: sanitizeId(c.id, 'city').slice(0, 64),
       name: sanitizeLocalized(c.name, 80),
+      countryCode:
+        c.countryCode && ['PL', 'DE', 'ES', 'FR', 'NO'].includes(c.countryCode)
+          ? c.countryCode
+          : 'PL',
     })),
     categories: config.categories.slice(0, 40).map((c) => ({
       id: sanitizeId(c.id, 'cat').slice(0, 64),
