@@ -30,6 +30,7 @@ import {
   Candidate,
   CandidateLocation,
   Category,
+  CitizenshipCode,
   City,
   Language,
   PolishLevel,
@@ -40,6 +41,12 @@ import {
   VacancyPolishRequirement,
   VacancyPrivateNote,
 } from '../../types';
+import {
+  CITIZENSHIP_OPTIONS,
+  checkCitizenshipCompatibility,
+  formatAcceptedCitizenships,
+  formatCandidateCitizenship,
+} from '../../utils/citizenship';
 import { formatDayMonth, formatSpotsLeft } from '../../utils/dateUtils';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
 
@@ -83,6 +90,7 @@ export function VacancyMatchModal({
   const dict = translations[lang];
 
   const [selectedCategory, setSelectedCategory] = useState<string>('');
+  const [selectedCitizenship, setSelectedCitizenship] = useState<'' | CitizenshipCode>('');
   const [sanepidMode, setSanepidMode] = useState<SanepidPriorityMode>('sanepid_first');
   const [cityMode, setCityMode] = useState<CityMode>('__candidate_first__');
   const [hideIncompatible, setHideIncompatible] = useState(false);
@@ -127,6 +135,7 @@ export function VacancyMatchModal({
     } else {
       setSelectedCategory('');
     }
+    setSelectedCitizenship('');
     setSanepidMode(candidate.sanepid === 'no' ? 'no_sanepid_first' : 'sanepid_first');
     setCityMode('__candidate_first__');
     setHideIncompatible(false);
@@ -478,6 +487,46 @@ export function VacancyMatchModal({
       }
     }
 
+    // 1b. Citizenship compatibility
+    const effectiveCitizenship = selectedCitizenship || cand.citizenship || '';
+    const citCompat = checkCitizenshipCompatibility(effectiveCitizenship, v.acceptedCitizenships);
+    if (citCompat === 'exact') {
+      score += 28;
+      const matchedLabel = formatCandidateCitizenship(
+        effectiveCitizenship,
+        cand.citizenshipOther,
+        lang
+      );
+      badges.push({
+        label: `✓ ${matchedLabel}`,
+        tone: 'positive',
+      });
+    } else if (citCompat === 'mismatch') {
+      score -= 45;
+      hasHardConflict = true;
+      const acceptedText = formatAcceptedCitizenships(
+        v.acceptedCitizenships,
+        v.acceptedCitizenshipOther,
+        lang
+      );
+      const onlyPrefix =
+        lang === 'pl' ? 'Tylko' : lang === 'ua' ? 'Тільки' : 'Только';
+      badges.push({
+        label: `⚠️ ${onlyPrefix}: ${acceptedText}`,
+        tone: 'warning',
+      });
+    } else if (v.acceptedCitizenships && v.acceptedCitizenships.length > 0) {
+      const acceptedText = formatAcceptedCitizenships(
+        v.acceptedCitizenships,
+        v.acceptedCitizenshipOther,
+        lang
+      );
+      badges.push({
+        label: acceptedText,
+        tone: 'neutral',
+      });
+    }
+
     // 3. Location requirement vs candidate current location
     if (v.locationRequirement === 'in_poland_only') {
       if (cand.currentLocation && cand.currentLocation !== 'in_poland') {
@@ -595,6 +644,10 @@ export function VacancyMatchModal({
     const filtered = activeVacancies
       .filter((v) => {
         if (selectedCategory && v.categoryId !== selectedCategory) return false;
+        if (selectedCitizenship) {
+          const acc = v.acceptedCitizenships || [];
+          if (acc.length > 0 && !acc.includes(selectedCitizenship)) return false;
+        }
         if (
           cityMode !== '__candidate_first__' &&
           cityMode !== '__sort_city_asc__' &&
@@ -653,6 +706,7 @@ export function VacancyMatchModal({
     candidate,
     activeVacancies,
     selectedCategory,
+    selectedCitizenship,
     cityMode,
     sanepidMode,
     hideIncompatible,
@@ -920,6 +974,15 @@ export function VacancyMatchModal({
                         👤 {ui.applicantTypes[candidate.applicantType]}
                       </span>
                     )}
+                    {candidate.citizenship && (
+                      <span className="rounded-lg border border-purple-400/70 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
+                        {formatCandidateCitizenship(
+                          candidate.citizenship,
+                          candidate.citizenshipOther,
+                          lang
+                        )}
+                      </span>
+                    )}
                     {candidate.currentLocation && (
                       <span className="rounded-lg border border-amber-500/45 bg-amber-100/80 px-2 py-0.5 text-amber-950">
                         📍 {ui.locations[candidate.currentLocation]}
@@ -1056,6 +1119,49 @@ export function VacancyMatchModal({
                 })}
               </div>
 
+              {/* 1b. Citizenship filter buttons */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[11px] font-extrabold text-[#5B3E82]">
+                  {lang === 'pl'
+                    ? 'Obywatelstwo:'
+                    : lang === 'ua'
+                      ? 'Громадянство:'
+                      : 'Гражданство:'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedCitizenship('')}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                    selectedCitizenship === ''
+                      ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                      : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+                  }`}
+                >
+                  {lang === 'pl' ? 'Wszystkie' : lang === 'ua' ? 'Усі країни' : 'Все страны'}
+                </button>
+                {CITIZENSHIP_OPTIONS.map((opt) => {
+                  const active = selectedCitizenship === opt.code;
+                  const isCandCit = candidate.citizenship === opt.code;
+                  return (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      onClick={() => setSelectedCitizenship(active ? '' : opt.code)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                        active
+                          ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                          : isCandCit
+                            ? 'border-[#9333EA]/70 bg-[#F3E8FF] text-[#6B21A8]'
+                            : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      {isCandCit ? '★ ' : ''}
+                      {opt.flag} {opt.label[lang]}
+                    </button>
+                  );
+                })}
+              </div>
+
               {/* 2. Sanepid priority + 3. City filter/sort + hide incompatible toggle */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-2">
@@ -1135,11 +1241,12 @@ export function VacancyMatchModal({
                 <div className="rounded-2xl border border-amber-900/15 bg-[#FAF0D7]/95 px-6 py-10 text-center">
                   <Briefcase className="mx-auto h-9 w-9 text-[#9333EA]/50" />
                   <p className="mt-3 text-sm font-extrabold text-[#2E1065]">{ui.empty}</p>
-                  {(selectedCategory || hideIncompatible) && (
+                  {(selectedCategory || selectedCitizenship || hideIncompatible) && (
                     <button
                       type="button"
                       onClick={() => {
                         setSelectedCategory('');
+                        setSelectedCitizenship('');
                         setHideIncompatible(false);
                       }}
                       className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#9333EA] px-4 py-2 text-xs font-bold text-white hover:bg-[#7E22CE]"

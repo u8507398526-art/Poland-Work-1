@@ -113,7 +113,6 @@ export function AdminLoginModal({
                     <span>{dict.admin.accessDeniedTitle}</span>
                   </div>
                   <p className="mt-1.5 leading-relaxed">{dict.admin.accessDeniedDesc}</p>
-                  <p className="mt-1 font-mono text-[11px]">{currentUser?.email}</p>
                 </div>
 
                 <button

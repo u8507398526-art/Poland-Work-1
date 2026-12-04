@@ -26,6 +26,7 @@ import { pickLocalized, translations } from '../../i18n/translations';
 import {
   Candidate,
   Category,
+  CitizenshipCode,
   City,
   CountryCode,
   DriverCategory,
@@ -47,6 +48,10 @@ import {
   getCountryByCode,
 } from '../../services/storageService';
 import { translateVacancyFields } from '../../services/translationService';
+import {
+  CITIZENSHIP_OPTIONS,
+  formatAcceptedCitizenships,
+} from '../../utils/citizenship';
 import { formatDayMonth, formatSpotsLeft } from '../../utils/dateUtils';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
 import { matchCandidatesForVacancy, ReserveMatchModal } from './ReserveMatchModal';
@@ -138,6 +143,7 @@ export function VacanciesTab({
   const [countryFilter, setCountryFilter] = useState<'' | CountryCode>('');
   const [cityFilter, setCityFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [citizenshipFilter, setCitizenshipFilter] = useState<'' | CitizenshipCode>('');
   const [statusFilter, setStatusFilter] = useState<'all' | VacancyStatus>('all');
   const [factoryFilter, setFactoryFilter] = useState('');
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'no_sanepid_first' | 'city_asc'>('newest');
@@ -181,6 +187,8 @@ export function VacanciesTab({
   const [polishRequirement, setPolishRequirement] = useState<VacancyPolishRequirement>('none');
   const [requiredDriverCategories, setRequiredDriverCategories] = useState<DriverCategory[]>([]);
   const [hasPit0Bonus, setHasPit0Bonus] = useState(false);
+  const [acceptedCitizenships, setAcceptedCitizenships] = useState<CitizenshipCode[]>([]);
+  const [acceptedCitizenshipOther, setAcceptedCitizenshipOther] = useState('');
   const [privateFactoryName, setPrivateFactoryName] = useState('');
   const [privateNote, setPrivateNote] = useState('');
   const [privateMaxAgeLimit, setPrivateMaxAgeLimit] = useState('');
@@ -251,6 +259,10 @@ export function VacanciesTab({
     const matched = vacancies.filter((v) => {
       if (statusFilter !== 'all' && v.status !== statusFilter) return false;
       if (categoryFilter && v.categoryId !== categoryFilter) return false;
+      if (citizenshipFilter) {
+        const acc = v.acceptedCitizenships || [];
+        if (acc.length > 0 && !acc.includes(citizenshipFilter)) return false;
+      }
       if (cityFilter && v.cityId !== cityFilter) return false;
       const city = cities.find((c) => c.id === v.cityId);
       const cCode = getCityCountryCode(city);
@@ -319,6 +331,7 @@ export function VacanciesTab({
     countryFilter,
     cityFilter,
     categoryFilter,
+    citizenshipFilter,
     statusFilter,
     factoryFilter,
     sortMode,
@@ -412,6 +425,8 @@ export function VacanciesTab({
     setPolishRequirement('none');
     setRequiredDriverCategories([]);
     setHasPit0Bonus(false);
+    setAcceptedCitizenships([]);
+    setAcceptedCitizenshipOther('');
     setPrivateFactoryName('');
     setPrivateNote('');
     setPrivateMaxAgeLimit('');
@@ -456,6 +471,8 @@ export function VacanciesTab({
     setPolishRequirement(v.polishRequirement || 'none');
     setRequiredDriverCategories([...(v.requiredDriverCategories || [])]);
     setHasPit0Bonus(Boolean(v.hasPit0Bonus));
+    setAcceptedCitizenships([...(v.acceptedCitizenships || [])]);
+    setAcceptedCitizenshipOther(v.acceptedCitizenshipOther || '');
     setPrivateFactoryName(vacancyNotes[v.id]?.factoryName || '');
     setPrivateNote(vacancyNotes[v.id]?.note || '');
     const savedLimit = vacancyNotes[v.id]?.maxAgeLimit;
@@ -487,6 +504,12 @@ export function VacanciesTab({
   const toggleRequiredDriver = (cat: DriverCategory) => {
     setRequiredDriverCategories((prev) =>
       prev.includes(cat) ? prev.filter((item) => item !== cat) : [...prev, cat]
+    );
+  };
+
+  const toggleAcceptedCitizenship = (code: CitizenshipCode) => {
+    setAcceptedCitizenships((prev) =>
+      prev.includes(code) ? prev.filter((item) => item !== code) : [...prev, code]
     );
   };
 
@@ -624,6 +647,10 @@ export function VacanciesTab({
         polishRequirement,
         requiredDriverCategories,
         hasPit0Bonus,
+        acceptedCitizenships,
+        acceptedCitizenshipOther: acceptedCitizenships.includes('OTHER')
+          ? acceptedCitizenshipOther.trim().slice(0, 120)
+          : '',
         createdAt: existing?.createdAt || new Date().toISOString(),
       },
       {
@@ -818,12 +845,13 @@ export function VacanciesTab({
             </span>
           </button>
 
-          {(categoryFilter || cityFilter || countryFilter || factoryFilter || search || sortMode !== 'newest') && (
+          {(categoryFilter || citizenshipFilter || cityFilter || countryFilter || factoryFilter || search || sortMode !== 'newest') && (
             <button
               type="button"
               onClick={() => {
                 setSearch('');
                 setCategoryFilter('');
+                setCitizenshipFilter('');
                 setCityFilter('');
                 setCountryFilter('');
                 setFactoryFilter('');
@@ -835,6 +863,45 @@ export function VacanciesTab({
               <span>{lang === 'pl' ? 'Reset' : lang === 'ua' ? 'Скинути' : 'Сброс'}</span>
             </button>
           )}
+        </div>
+
+        {/* Fast Citizenship / Passport Country filter bar */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-amber-900/10 pt-2.5">
+          <span className="mr-1 text-[11px] font-extrabold text-[#5B3E82]">
+            {lang === 'pl'
+              ? 'Obywatelstwo:'
+              : lang === 'ua'
+                ? 'Громадянство:'
+                : 'Гражданство:'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCitizenshipFilter('')}
+            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+              citizenshipFilter === ''
+                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+            }`}
+          >
+            {lang === 'pl' ? 'Wszystkie' : lang === 'ua' ? 'Усі країни' : 'Все страны'}
+          </button>
+          {CITIZENSHIP_OPTIONS.map((opt) => {
+            const active = citizenshipFilter === opt.code;
+            return (
+              <button
+                key={opt.code}
+                type="button"
+                onClick={() => setCitizenshipFilter(active ? '' : opt.code)}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                  active
+                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                }`}
+              >
+                {opt.flag} {opt.label[lang]}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -999,6 +1066,15 @@ export function VacanciesTab({
                     {v.hasPit0Bonus && (
                       <span className="rounded-md border border-emerald-400/70 bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-900">
                         ✨ PIT-0 (&lt;26)
+                      </span>
+                    )}
+                    {v.acceptedCitizenships && v.acceptedCitizenships.length > 0 && (
+                      <span className="rounded-md border border-purple-300/80 bg-[#F3E8FF] px-2 py-0.5 text-[11px] font-extrabold text-[#6B21A8]">
+                        {formatAcceptedCitizenships(
+                          v.acceptedCitizenships,
+                          v.acceptedCitizenshipOther,
+                          lang
+                        )}
                       </span>
                     )}
                     {typeof pNote?.maxAgeLimit === 'number' && pNote.maxAgeLimit > 0 && (
@@ -1896,6 +1972,82 @@ export function VacanciesTab({
                           );
                         })}
                       </div>
+                    </div>
+
+                    {/* Accepted Citizenships / Countries */}
+                    <div className="border-t border-amber-900/15 pt-3">
+                      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
+                        <span className="text-xs font-bold text-[#2E1065]">
+                          {lang === 'pl'
+                            ? 'Przyjmowane obywatelstwo (kraje)'
+                            : lang === 'ua'
+                              ? 'Кого приймають (громадянство / країни)'
+                              : 'Кого принимают (гражданство / страны)'}
+                        </span>
+                        <span className="text-[11px] font-medium text-[#6B4C8A]">
+                          {lang === 'pl'
+                            ? 'Puste = wszystkie kraje · można wybrać 1 lub kilka'
+                            : lang === 'ua'
+                              ? 'Не обрано = усі країни · можна обрати 1 або кілька'
+                              : 'Не выбрано = все страны · можно выбрать 1 или несколько'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAcceptedCitizenships([]);
+                            setAcceptedCitizenshipOther('');
+                          }}
+                          className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                            acceptedCitizenships.length === 0
+                              ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                              : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                          }`}
+                        >
+                          🌍{' '}
+                          {lang === 'pl'
+                            ? 'Wszystkie kraje'
+                            : lang === 'ua'
+                              ? 'Усі країни'
+                              : 'Все страны'}
+                        </button>
+                        {CITIZENSHIP_OPTIONS.map((opt) => {
+                          const active = acceptedCitizenships.includes(opt.code);
+                          return (
+                            <button
+                              key={opt.code}
+                              type="button"
+                              onClick={() => toggleAcceptedCitizenship(opt.code)}
+                              className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                active
+                                  ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                  : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7]'
+                              }`}
+                            >
+                              {opt.flag} {opt.label[lang]}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {acceptedCitizenships.includes('OTHER') && (
+                        <div className="mt-2">
+                          <input
+                            type="text"
+                            maxLength={120}
+                            value={acceptedCitizenshipOther}
+                            onChange={(e) => setAcceptedCitizenshipOther(e.target.value)}
+                            placeholder={
+                              lang === 'pl'
+                                ? 'Jakie inne kraje są akceptowane? Np.: Armenia, Uzbekistan...'
+                                : lang === 'ua'
+                                  ? 'Які ще країни приймають? Напр.: Вірменія, Узбекистан...'
+                                  : 'Какие ещё страны принимают? Напр.: Армения, Узбекистан, Колумбия...'
+                            }
+                            className={inputBase}
+                          />
+                        </div>
+                      )}
                     </div>
                   </div>
 

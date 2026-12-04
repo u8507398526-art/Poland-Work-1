@@ -171,6 +171,7 @@ function formatServerCandidateTelegramHtml(
   const vacancyLabel = clampString(body.vacancyLabel, 240) || 'Анкета в базу (общая)';
   const sphereLabel = clampString(body.sphereLabel, 240) || '—';
   const applicantTypeLabel = clampString(body.applicantTypeLabel, 80);
+  const citizenshipLabel = clampString(body.citizenshipLabel, 100);
   const locationLabel = clampString(body.locationLabel, 80);
   const urgencyLabel = clampString(body.urgencyLabel, 80);
   const relocationLabel = clampString(body.relocationLabel, 180);
@@ -200,6 +201,7 @@ function formatServerCandidateTelegramHtml(
     ``,
     `👤 <b>Кандидат:</b> ${escapeTelegramHtml(fullName)}`,
     applicantTypeLabel ? `👥 <b>Кто ищет:</b> ${escapeTelegramHtml(applicantTypeLabel)}` : '',
+    citizenshipLabel ? `🏳️ <b>Гражданство:</b> ${escapeTelegramHtml(citizenshipLabel)}` : '',
     ageNum ? `🎂 <b>Возраст:</b> ${ageNum}` : '',
     locationLabel ? `🌍 <b>Где сейчас:</b> ${escapeTelegramHtml(locationLabel)}` : '',
     urgencyLabel ? `⏱ <b>Выход:</b> ${escapeTelegramHtml(urgencyLabel)}` : '',

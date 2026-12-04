@@ -19,6 +19,7 @@ import {
   Candidate,
   CandidateLocation,
   Category,
+  CitizenshipCode,
   City,
   CountryCode,
   DocumentStatus,
@@ -38,6 +39,10 @@ import {
   getCountryByCode,
 } from '../services/storageService';
 import { sanitizePhoneDigits } from '../services/telegramService';
+import {
+  CITIZENSHIP_OPTIONS,
+  checkCitizenshipCompatibility,
+} from '../utils/citizenship';
 import { formatDayMonth, formatSpotsLeft } from '../utils/dateUtils';
 
 const DRAFT_STORAGE_KEY = 'helpwork_application_draft_v1';
@@ -55,6 +60,8 @@ interface SavedApplicationDraft {
   messengers?: { telegram: boolean; whatsapp: boolean; viber: boolean };
   telegramUsername?: string;
   applicantType?: ApplicantType;
+  citizenship?: CitizenshipCode | '';
+  citizenshipOther?: string;
   age?: string;
   currentCity?: string;
   currentLocation?: CandidateLocation;
@@ -82,6 +89,7 @@ interface SubmittedMatchProfile {
   categoryIds: string[];
   currentCity: string;
   applicantType: ApplicantType;
+  citizenship: CitizenshipCode | '';
   relocationReadiness: RelocationReadiness;
   preferredCountries: CountryCode[];
   currentLocation: CandidateLocation;
@@ -322,6 +330,8 @@ export function ApplicationModal({
   });
   const [telegramUsername, setTelegramUsername] = useState('');
   const [applicantType, setApplicantType] = useState<ApplicantType>('');
+  const [citizenship, setCitizenship] = useState<CitizenshipCode | ''>('');
+  const [citizenshipOther, setCitizenshipOther] = useState('');
   const [age, setAge] = useState('');
   const [currentCity, setCurrentCity] = useState('');
   const [currentLocation, setCurrentLocation] = useState<CandidateLocation>('in_poland');
@@ -387,7 +397,8 @@ export function ApplicationModal({
             parsed.experience?.trim() ||
             parsed.comment?.trim() ||
             parsed.telegramUsername?.trim() ||
-            parsed.applicantType
+            parsed.applicantType ||
+            parsed.citizenship
         );
         if (hasMeaningfulContent) {
           loadedDraft = parsed;
@@ -403,6 +414,8 @@ export function ApplicationModal({
       if (loadedDraft.messengers) setMessengers(loadedDraft.messengers);
       setTelegramUsername(loadedDraft.telegramUsername || '');
       setApplicantType(loadedDraft.applicantType || '');
+      setCitizenship(loadedDraft.citizenship || '');
+      setCitizenshipOther(loadedDraft.citizenshipOther || '');
       setAge(loadedDraft.age || '');
       setCurrentCity(loadedDraft.currentCity || '');
       if (loadedDraft.currentLocation) setCurrentLocation(loadedDraft.currentLocation);
@@ -476,7 +489,8 @@ export function ApplicationModal({
         experience.trim() ||
         comment.trim() ||
         telegramUsername.trim() ||
-        applicantType
+        applicantType ||
+        citizenship
     );
     if (!hasMeaningfulContent) return;
 
@@ -488,6 +502,8 @@ export function ApplicationModal({
           messengers,
           telegramUsername,
           applicantType,
+          citizenship,
+          citizenshipOther,
           age,
           currentCity,
           currentLocation,
@@ -525,6 +541,8 @@ export function ApplicationModal({
     messengers,
     telegramUsername,
     applicantType,
+    citizenship,
+    citizenshipOther,
     age,
     currentCity,
     currentLocation,
@@ -554,6 +572,8 @@ export function ApplicationModal({
     setMessengers({ telegram: true, whatsapp: true, viber: false });
     setTelegramUsername('');
     setApplicantType('');
+    setCitizenship('');
+    setCitizenshipOther('');
     setAge('');
     setCurrentCity('');
     setCurrentLocation('in_poland');
@@ -624,6 +644,13 @@ export function ApplicationModal({
           if (v.tags.includes('forWomen') || v.tags.includes('forCouples')) score += 15;
           else if (v.tags.includes('forMen')) score -= 50;
         }
+
+        const citCompat = checkCitizenshipCompatibility(
+          submittedProfile.citizenship,
+          v.acceptedCitizenships
+        );
+        if (citCompat === 'exact') score += 25;
+        else if (citCompat === 'mismatch') score -= 60;
 
         if (
           v.locationRequirement === 'in_poland_only' &&
@@ -759,6 +786,7 @@ export function ApplicationModal({
         categoryIds: finalCategoryIds,
         currentCity: currentCity.trim(),
         applicantType,
+        citizenship,
         relocationReadiness,
         preferredCountries: finalCountries,
         currentLocation,
@@ -786,6 +814,8 @@ export function ApplicationModal({
         categoryIds: finalCategoryIds,
         customSphere: customSphereEnabled ? customSphere.trim() : '',
         applicantType,
+        citizenship,
+        citizenshipOther: citizenship === 'OTHER' ? citizenshipOther.trim().slice(0, 80) : '',
         relocationReadiness,
         preferredCountries: finalCountries,
         currentLocation,
@@ -1210,6 +1240,49 @@ export function ApplicationModal({
                         </button>
                       ))}
                     </div>
+                  </div>
+
+                  {/* Citizenship / Country of passport */}
+                  <div>
+                    <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                      {lang === 'pl'
+                        ? 'Obywatelstwo (kraj)'
+                        : lang === 'ua'
+                          ? 'Громадянство (країна)'
+                          : 'Гражданство (страна)'}
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {CITIZENSHIP_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() =>
+                            setCitizenship((prev) => (prev === opt.code ? '' : opt.code))
+                          }
+                          className={quickBtnClass(citizenship === opt.code)}
+                        >
+                          {opt.flag} {opt.label[lang]}
+                        </button>
+                      ))}
+                    </div>
+                    {citizenship === 'OTHER' && (
+                      <div className="mt-2.5">
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={citizenshipOther}
+                          onChange={(e) => setCitizenshipOther(e.target.value)}
+                          placeholder={
+                            lang === 'pl'
+                              ? 'Wpisz swój kraj / obywatelstwo...'
+                              : lang === 'ua'
+                                ? 'Вкажіть вашу країну / громадянство...'
+                                : 'Укажите вашу страну / гражданство...'
+                          }
+                          className={inputBase}
+                        />
+                      </div>
+                    )}
                   </div>
 
                   {/* Age & Current City */}

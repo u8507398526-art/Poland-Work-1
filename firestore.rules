@@ -60,7 +60,8 @@ service cloud.firestore {
           'shortDescription', 'fullDescription', 'status', 'createdAt',
           'nextArrivalDate', 'spotsLeft', 'requiresSanepid',
           'locationRequirement', 'shiftType', 'workHours', 'temperatureType',
-          'polishRequirement', 'requiredDriverCategories', 'hasPit0Bonus'
+          'polishRequirement', 'requiredDriverCategories', 'hasPit0Bonus',
+          'acceptedCitizenships', 'acceptedCitizenshipOther'
         ]) &&
         data.id == vacancyId &&
         isValidId(data.id) &&
@@ -88,7 +89,13 @@ service cloud.firestore {
           data.requiredDriverCategories.size() <= 5 &&
           (data.requiredDriverCategories.size() == 0 || data.requiredDriverCategories.hasOnly(['B', 'C', 'C+E', 'D', 'UDT']))
         )) &&
-        (!('hasPit0Bonus' in data) || data.hasPit0Bonus is bool);
+        (!('hasPit0Bonus' in data) || data.hasPit0Bonus is bool) &&
+        (!('acceptedCitizenships' in data) || (
+          data.acceptedCitizenships is list &&
+          data.acceptedCitizenships.size() <= 6 &&
+          (data.acceptedCitizenships.size() == 0 || data.acceptedCitizenships.hasOnly(['PL', 'UA', 'BY', 'MD', 'GE', 'OTHER']))
+        )) &&
+        (!('acceptedCitizenshipOther' in data) || (data.acceptedCitizenshipOther is string && data.acceptedCitizenshipOther.size() <= 120));
     }
 
     function isValidMessengers(m) {
@@ -112,7 +119,8 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'createdAt', 'vacancyId', 'vacancyTitleSnapshot', 'interestedVacancyIds',
           'fullName', 'phone', 'messengers', 'telegramUsername', 'age', 'currentCity',
-          'categoryId', 'categoryIds', 'customSphere', 'applicantType', 'relocationReadiness',
+          'categoryId', 'categoryIds', 'customSphere', 'applicantType',
+          'citizenship', 'citizenshipOther', 'relocationReadiness',
           'preferredCountries', 'currentLocation', 'startUrgency', 'nightShiftsOk',
           'preferredHours', 'coldEnvironmentOk',
           'experience', 'documentStatus', 'polishLevel', 'sanepid',
@@ -144,6 +152,8 @@ service cloud.firestore {
         )) &&
         data.customSphere is string && data.customSphere.size() <= 120 &&
         (!('applicantType' in data) || data.applicantType in ['', 'man', 'woman', 'couple', 'two_people']) &&
+        (!('citizenship' in data) || data.citizenship in ['', 'PL', 'UA', 'BY', 'MD', 'GE', 'OTHER']) &&
+        (!('citizenshipOther' in data) || (data.citizenshipOther is string && data.citizenshipOther.size() <= 80)) &&
         (!('relocationReadiness' in data) || data.relocationReadiness in ['local_only', 'poland_wide', 'eu_wide']) &&
         (!('preferredCountries' in data) || (
           data.preferredCountries is list &&
@@ -315,7 +325,8 @@ service cloud.firestore {
           'shortDescription', 'fullDescription', 'status',
           'nextArrivalDate', 'spotsLeft', 'requiresSanepid',
           'locationRequirement', 'shiftType', 'workHours', 'temperatureType',
-          'polishRequirement', 'requiredDriverCategories', 'hasPit0Bonus'
+          'polishRequirement', 'requiredDriverCategories', 'hasPit0Bonus',
+          'acceptedCitizenships', 'acceptedCitizenshipOther'
         ]);
       allow delete: if isValidId(vacancyId) && isAdmin();
     }
@@ -334,7 +345,8 @@ service cloud.firestore {
         isAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'recruiterNotes', 'reputationTags', 'documentExpiryDate',
-          'documentExpiryType', 'nextCallDate', 'contactLogs'
+          'documentExpiryType', 'nextCallDate', 'contactLogs',
+          'citizenship', 'citizenshipOther'
         ]);
       allow delete: if isValidId(candidateId) && isAdmin();
     }

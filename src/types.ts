@@ -8,6 +8,8 @@ export interface LocalizedText {
 
 export type CountryCode = 'PL' | 'DE' | 'ES' | 'FR' | 'NO';
 
+export type CitizenshipCode = 'PL' | 'UA' | 'BY' | 'MD' | 'GE' | 'OTHER';
+
 export interface CountryInfo {
   code: CountryCode;
   flag: string;
@@ -70,6 +72,8 @@ export interface Vacancy {
   polishRequirement?: VacancyPolishRequirement;
   requiredDriverCategories?: DriverCategory[];
   hasPit0Bonus?: boolean;
+  acceptedCitizenships?: CitizenshipCode[];
+  acceptedCitizenshipOther?: string;
 }
 
 export interface VacancyPrivateNote {
@@ -191,6 +195,8 @@ export interface Candidate {
   categoryIds?: string[];
   customSphere: string;
   applicantType?: ApplicantType;
+  citizenship?: CitizenshipCode | '';
+  citizenshipOther?: string;
   relocationReadiness?: RelocationReadiness;
   preferredCountries?: CountryCode[];
   currentLocation?: CandidateLocation;

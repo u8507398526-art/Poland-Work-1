@@ -42,6 +42,7 @@ import {
   CandidateReputationTag,
   CandidateStatus,
   Category,
+  CitizenshipCode,
   City,
   ContactLogChannel,
   ContactLogEntry,
@@ -58,6 +59,10 @@ import {
   VacancyPrivateNote,
 } from '../../types';
 import { storageService } from '../../services/storageService';
+import {
+  CITIZENSHIP_OPTIONS,
+  formatCandidateCitizenship,
+} from '../../utils/citizenship';
 import {
   buildTelegramLink,
   buildViberLink,
@@ -202,6 +207,7 @@ function buildAgencyCandidateSummary(
   const t = translations[targetLang];
   const spheres = formatCandidateSpheres(c, categories, targetLang);
   const applicant = formatApplicantTypeLabel(c.applicantType, targetLang);
+  const citizenshipText = formatCandidateCitizenship(c.citizenship, c.citizenshipOther, targetLang, false);
   const location = formatCurrentLocationLabel(c.currentLocation, targetLang);
   const urgency = formatStartUrgencyLabel(c.startUrgency, targetLang);
   const relocation = formatRelocationLabel(c.relocationReadiness, c.preferredCountries, targetLang);
@@ -232,6 +238,7 @@ function buildAgencyCandidateSummary(
           phone: 'Telefon',
           age: 'Wiek',
           applicant: 'Kto szuka',
+          citizenship: 'Obywatelstwo',
           location: 'Lokalizacja / start',
           city: 'Miasto obecnie',
           relocation: 'Relokacja',
@@ -253,6 +260,7 @@ function buildAgencyCandidateSummary(
             phone: 'Телефон',
             age: 'Вік',
             applicant: 'Хто шукає',
+            citizenship: 'Громадянство',
             location: 'Де зараз / вихід',
             city: 'Місто зараз',
             relocation: 'Переїзд',
@@ -273,6 +281,7 @@ function buildAgencyCandidateSummary(
             phone: 'Телефон',
             age: 'Возраст',
             applicant: 'Кто ищет',
+            citizenship: 'Гражданство',
             location: 'Где сейчас / выход',
             city: 'Город сейчас',
             relocation: 'Переезд',
@@ -295,6 +304,7 @@ function buildAgencyCandidateSummary(
     includePhone ? `• ${labels.phone}: ${c.phone}` : '',
     ageValue ? `• ${labels.age}: ${ageValue}` : '',
     applicant ? `• ${labels.applicant}: ${applicant}` : '',
+    citizenshipText ? `• ${labels.citizenship}: ${citizenshipText}` : '',
     location || urgency
       ? `• ${labels.location}: ${[location, urgency].filter(Boolean).join(' · ')}`
       : '',
@@ -459,6 +469,7 @@ export function CandidatesTab({
   const [vacancyFilter, setVacancyFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [applicantTypeFilter, setApplicantTypeFilter] = useState('');
+  const [citizenshipFilter, setCitizenshipFilter] = useState<'' | CitizenshipCode>('');
   const [locationFilter, setLocationFilter] = useState('');
   const [expiringOnly, setExpiringOnly] = useState(false);
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'city_asc'>('newest');
@@ -469,6 +480,8 @@ export function CandidatesTab({
   const [draftStatus, setDraftStatus] = useState<CandidateStatus>('new');
   const [draftNotes, setDraftNotes] = useState('');
   const [draftReputationTags, setDraftReputationTags] = useState<CandidateReputationTag[]>([]);
+  const [draftCitizenship, setDraftCitizenship] = useState<CitizenshipCode | ''>('');
+  const [draftCitizenshipOther, setDraftCitizenshipOther] = useState('');
   const [draftExpiryDate, setDraftExpiryDate] = useState('');
   const [draftExpiryType, setDraftExpiryType] = useState<DocumentExpiryType>('work_visa');
   const [draftNextCallDate, setDraftNextCallDate] = useState('');
@@ -508,6 +521,8 @@ export function CandidatesTab({
   const [manualDocStatus, setManualDocStatus] = useState<DocumentStatus>('pesel_ukr');
   const [manualPolish, setManualPolish] = useState<PolishLevel>('basic');
   const [manualNeedsHousing, setManualNeedsHousing] = useState(true);
+  const [manualCitizenship, setManualCitizenship] = useState<CitizenshipCode | ''>('');
+  const [manualCitizenshipOther, setManualCitizenshipOther] = useState('');
   const [manualNotes, setManualNotes] = useState('');
   const [creatingManual, setCreatingManual] = useState(false);
   const [manualError, setManualError] = useState<string | null>(null);
@@ -542,6 +557,9 @@ export function CandidatesTab({
         categoryId: manualCategoryId || categories[0]?.id || 'other',
         categoryIds: [manualCategoryId || categories[0]?.id || 'other'],
         customSphere: '',
+        citizenship: manualCitizenship,
+        citizenshipOther:
+          manualCitizenship === 'OTHER' ? manualCitizenshipOther.trim().slice(0, 80) : '',
         experience: '',
         documentStatus: manualDocStatus,
         polishLevel: manualPolish,
@@ -574,6 +592,8 @@ export function CandidatesTab({
       setManualTelegram('');
       setManualCity('');
       setManualVacancyId('');
+      setManualCitizenship('');
+      setManualCitizenshipOther('');
       setManualNotes('');
       setSelectedId(newCandidate.id);
     } finally {
@@ -671,6 +691,9 @@ export function CandidatesTab({
         status: draftStatus,
         recruiterNotes: draftNotes.trim(),
         reputationTags: draftReputationTags,
+        citizenship: draftCitizenship,
+        citizenshipOther:
+          draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim().slice(0, 80) : '',
         documentExpiryDate: draftExpiryDate,
         documentExpiryType: draftExpiryType,
         nextCallDate: draftNextCallDate,
@@ -785,6 +808,8 @@ export function CandidatesTab({
       setDraftStatus(selectedCandidate.status);
       setDraftNotes(selectedCandidate.recruiterNotes);
       setDraftReputationTags(selectedCandidate.reputationTags || []);
+      setDraftCitizenship(selectedCandidate.citizenship || '');
+      setDraftCitizenshipOther(selectedCandidate.citizenshipOther || '');
       setDraftExpiryDate(selectedCandidate.documentExpiryDate);
       setDraftExpiryType(selectedCandidate.documentExpiryType || 'work_visa');
       setDraftNextCallDate(selectedCandidate.nextCallDate || '');
@@ -861,6 +886,7 @@ export function CandidatesTab({
           if (!ids.includes(sphereFilter)) return false;
         }
         if (applicantTypeFilter && (c.applicantType || '') !== applicantTypeFilter) return false;
+        if (citizenshipFilter && (c.citizenship || '') !== citizenshipFilter) return false;
         if (locationFilter && (c.currentLocation || '') !== locationFilter) return false;
         if (cityFilter) {
           const matchCity =
@@ -903,6 +929,8 @@ export function CandidatesTab({
             c.comment,
             c.recruiterNotes,
             c.customSphere,
+            c.citizenshipOther || '',
+            formatCandidateCitizenship(c.citizenship, c.citizenshipOther, lang, false),
           ]
             .join(' ')
             .toLowerCase();
@@ -926,6 +954,7 @@ export function CandidatesTab({
     search,
     sphereFilter,
     applicantTypeFilter,
+    citizenshipFilter,
     locationFilter,
     cityFilter,
     docFilter,
@@ -945,6 +974,7 @@ export function CandidatesTab({
     setSearch('');
     setSphereFilter('');
     setApplicantTypeFilter('');
+    setCitizenshipFilter('');
     setLocationFilter('');
     setCityFilter('');
     setDocFilter('');
@@ -989,6 +1019,9 @@ export function CandidatesTab({
         status: draftStatus,
         recruiterNotes: draftNotes,
         reputationTags: draftReputationTags,
+        citizenship: draftCitizenship,
+        citizenshipOther:
+          draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim().slice(0, 80) : '',
         documentExpiryDate: draftExpiryDate,
         documentExpiryType: draftExpiryType,
         nextCallDate: draftNextCallDate,
@@ -1009,6 +1042,9 @@ export function CandidatesTab({
       status: draftStatus,
       recruiterNotes: draftNotes,
       reputationTags: nextTags,
+      citizenship: draftCitizenship,
+      citizenshipOther:
+        draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim().slice(0, 80) : '',
       documentExpiryDate: draftExpiryDate,
       documentExpiryType: draftExpiryType,
       nextCallDate: draftNextCallDate,
@@ -1016,10 +1052,37 @@ export function CandidatesTab({
     });
   };
 
+  const handleSelectDraftCitizenship = (code: CitizenshipCode) => {
+    const nextCode: CitizenshipCode | '' = draftCitizenship === code ? '' : code;
+    setDraftCitizenship(nextCode);
+    const nextOther = nextCode === 'OTHER' ? draftCitizenshipOther : '';
+    if (nextCode !== 'OTHER') {
+      setDraftCitizenshipOther('');
+    }
+    if (selectedCandidate) {
+      onUpdateCandidate({
+        ...selectedCandidate,
+        status: draftStatus,
+        recruiterNotes: draftNotes,
+        reputationTags: draftReputationTags,
+        citizenship: nextCode,
+        citizenshipOther: nextOther.trim().slice(0, 80),
+        documentExpiryDate: draftExpiryDate,
+        documentExpiryType: draftExpiryType,
+        nextCallDate: draftNextCallDate,
+        contactLogs: draftContactLogs,
+      });
+    }
+  };
+
   const handleCopyAgencyCard = async () => {
     if (!selectedCandidate) return;
     const text = buildAgencyCandidateSummary(
-      selectedCandidate,
+      {
+        ...selectedCandidate,
+        citizenship: draftCitizenship,
+        citizenshipOther: draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim() : '',
+      },
       categories,
       agencyCardLang,
       agencyCardIncludePhone
@@ -1105,6 +1168,9 @@ export function CandidatesTab({
       status: draftStatus,
       recruiterNotes: draftNotes,
       reputationTags: draftReputationTags,
+      citizenship: draftCitizenship,
+      citizenshipOther:
+        draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim().slice(0, 80) : '',
       documentExpiryDate: draftExpiryDate,
       documentExpiryType: draftExpiryType,
       nextCallDate: draftNextCallDate,
@@ -1330,6 +1396,57 @@ export function CandidatesTab({
               </span>
             </button>
           </div>
+        </div>
+
+        {/* Fast 1-click Citizenship Filter Row */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-amber-900/10 pt-2.5">
+          <span className="mr-1 text-[11px] font-extrabold text-[#5B3E82]">
+            {lang === 'pl'
+              ? 'Obywatelstwo:'
+              : lang === 'ua'
+                ? 'Громадянство:'
+                : 'Гражданство:'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCitizenshipFilter('')}
+            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+              citizenshipFilter === ''
+                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+            }`}
+          >
+            {lang === 'pl' ? 'Wszystkie' : lang === 'ua' ? 'Усі країни' : 'Все страны'}
+          </button>
+          {CITIZENSHIP_OPTIONS.map((opt) => {
+            const active = citizenshipFilter === opt.code;
+            const count = candidates.filter((cand) => cand.citizenship === opt.code).length;
+            return (
+              <button
+                key={opt.code}
+                type="button"
+                onClick={() => setCitizenshipFilter(active ? '' : opt.code)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                  active
+                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                }`}
+              >
+                <span>
+                  {opt.flag} {opt.label[lang]}
+                </span>
+                {count > 0 && (
+                  <span
+                    className={`rounded px-1 font-mono text-[10px] tabular-nums ${
+                      active ? 'bg-white/20 text-white' : 'bg-purple-100 text-[#6B21A8]'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
         {/* Select Grid */}
@@ -1558,6 +1675,11 @@ export function CandidatesTab({
                               {applicantLabel}
                             </span>
                           )}
+                          {c.citizenship && (
+                            <span className="inline-flex items-center rounded-md border border-purple-300/80 bg-[#F3E8FF] px-1.5 py-0.5 text-[10px] font-bold text-[#6B21A8]">
+                              {formatCandidateCitizenship(c.citizenship, c.citizenshipOther, lang)}
+                            </span>
+                          )}
                           {locationLabel && (
                             <span
                               className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
@@ -1712,6 +1834,11 @@ export function CandidatesTab({
                           {getReputationLabel(tag, lang)}
                         </span>
                       ))}
+                      {c.citizenship && (
+                        <span className="inline-flex items-center rounded-md border border-purple-300/80 bg-[#F3E8FF] px-2 py-0.5 text-[11px] font-bold text-[#6B21A8]">
+                          {formatCandidateCitizenship(c.citizenship, c.citizenshipOther, lang)}
+                        </span>
+                      )}
                       {locationLabel && (
                         <span
                           className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
@@ -2175,7 +2302,12 @@ export function CandidatesTab({
                   {showAgencyCardPreview && (
                     <pre className="max-h-44 overflow-y-auto whitespace-pre-wrap rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-3 font-mono text-[11px] leading-relaxed text-[#2E1065]">
                       {buildAgencyCandidateSummary(
-                        selectedCandidate,
+                        {
+                          ...selectedCandidate,
+                          citizenship: draftCitizenship,
+                          citizenshipOther:
+                            draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim() : '',
+                        },
                         categories,
                         agencyCardLang,
                         agencyCardIncludePhone
@@ -2257,6 +2389,52 @@ export function CandidatesTab({
                       </button>
                     ))}
                   </div>
+                </div>
+
+                {/* Candidate Citizenship Selector (Editable right inside CRM card) */}
+                <div className="space-y-2 rounded-2xl border border-purple-200/90 bg-[#F3E8FF]/65 p-3.5">
+                  <span className="block text-xs font-extrabold text-[#2E1065]">
+                    {lang === 'pl'
+                      ? 'Obywatelstwo (kraj)'
+                      : lang === 'ua'
+                        ? 'Громадянство (країна)'
+                        : 'Гражданство (страна)'}
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CITIZENSHIP_OPTIONS.map((opt) => {
+                      const active = draftCitizenship === opt.code;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => handleSelectDraftCitizenship(opt.code)}
+                          className={`rounded-xl border px-2.5 py-1 text-xs font-bold transition-all ${
+                            active
+                              ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                              : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#9333EA]'
+                          }`}
+                        >
+                          {opt.flag} {opt.label[lang]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {draftCitizenship === 'OTHER' && (
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={draftCitizenshipOther}
+                      onChange={(e) => setDraftCitizenshipOther(e.target.value)}
+                      placeholder={
+                        lang === 'pl'
+                          ? 'Wpisz kraj kandydata...'
+                          : lang === 'ua'
+                            ? 'Вкажіть країну кандидата...'
+                            : 'Укажите страну кандидата...'
+                      }
+                      className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-medium text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                    />
+                  )}
                 </div>
 
                 {/* Private Admin-Only Reputation / Reliability Tags */}
@@ -3326,6 +3504,53 @@ export function CandidatesTab({
                         ))}
                       </select>
                     </div>
+                  </div>
+
+                  <div>
+                    <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                      {lang === 'pl'
+                        ? 'Obywatelstwo (kraj)'
+                        : lang === 'ua'
+                          ? 'Громадянство (країна)'
+                          : 'Гражданство (страна)'}
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {CITIZENSHIP_OPTIONS.map((opt) => {
+                        const active = manualCitizenship === opt.code;
+                        return (
+                          <button
+                            key={opt.code}
+                            type="button"
+                            onClick={() =>
+                              setManualCitizenship((prev) => (prev === opt.code ? '' : opt.code))
+                            }
+                            className={`rounded-xl border px-2.5 py-1 text-xs font-bold transition-colors ${
+                              active
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#9333EA]'
+                            }`}
+                          >
+                            {opt.flag} {opt.label[lang]}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {manualCitizenship === 'OTHER' && (
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={manualCitizenshipOther}
+                        onChange={(e) => setManualCitizenshipOther(e.target.value)}
+                        placeholder={
+                          lang === 'pl'
+                            ? 'Wpisz kraj...'
+                            : lang === 'ua'
+                              ? 'Вкажіть країну...'
+                              : 'Укажите страну...'
+                        }
+                        className="mt-2 w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-sm text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                      />
+                    )}
                   </div>
 
                   <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-[#2E1065]">

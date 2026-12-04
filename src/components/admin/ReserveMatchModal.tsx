@@ -26,6 +26,10 @@ import {
   VacancyPolishRequirement,
   VacancyPrivateNote,
 } from '../../types';
+import {
+  checkCitizenshipCompatibility,
+  formatCandidateCitizenship,
+} from '../../utils/citizenship';
 import { formatDayMonth, formatSpotsLeft, getExpiryInfo } from '../../utils/dateUtils';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
 
@@ -294,6 +298,37 @@ export function matchCandidatesForVacancy(
       score += 15;
       const docLabel = dict.documentStatuses[candidate.documentStatus] || candidate.documentStatus;
       reasons.push({ label: `📄 ${docLabel}`, tone: 'positive' });
+    }
+
+    // Citizenship compatibility
+    const citCompat = checkCitizenshipCompatibility(
+      candidate.citizenship,
+      vacancy.acceptedCitizenships
+    );
+    if (citCompat === 'exact') {
+      score += 28;
+      const citText = formatCandidateCitizenship(
+        candidate.citizenship,
+        candidate.citizenshipOther,
+        lang
+      );
+      reasons.push({ label: citText, tone: 'positive' });
+    } else if (citCompat === 'mismatch') {
+      score -= 40;
+      const citText = formatCandidateCitizenship(
+        candidate.citizenship,
+        candidate.citizenshipOther,
+        lang
+      );
+      reasons.push({
+        label:
+          lang === 'pl'
+            ? `Inne obywatelstwo: ${citText}`
+            : lang === 'ua'
+              ? `Інше громадянство: ${citText}`
+              : `Другое гражданство: ${citText}`,
+        tone: 'warning',
+      });
     }
 
     // Explicit applicantType (or legacy comment regex fallback) vs gender/couple tags

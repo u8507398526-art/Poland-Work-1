@@ -24,7 +24,9 @@
         "temperatureType": { "type": "string", "enum": ["warm", "cool"] },
         "polishRequirement": { "type": "string", "enum": ["none", "basic", "conversational"] },
         "requiredDriverCategories": { "type": "array", "description": "Up to 5 required categories: B, C, C+E, D, UDT" },
-        "hasPit0Bonus": { "type": "boolean" }
+        "hasPit0Bonus": { "type": "boolean" },
+        "acceptedCitizenships": { "type": "array", "description": "Up to 6 accepted citizenship codes: PL, UA, BY, MD, GE, OTHER (empty = all accepted)" },
+        "acceptedCitizenshipOther": { "type": "string", "maxLength": 120 }
       },
       "required": ["id", "title", "cityId", "categoryId", "salary", "tags", "shortDescription", "fullDescription", "status", "createdAt"]
     },
@@ -48,6 +50,8 @@
         "categoryIds": { "type": "array", "description": "Multi-select spheres (up to 10 category IDs)" },
         "customSphere": { "type": "string", "maxLength": 120 },
         "applicantType": { "type": "string", "enum": ["", "man", "woman", "couple", "two_people"] },
+        "citizenship": { "type": "string", "enum": ["", "PL", "UA", "BY", "MD", "GE", "OTHER"] },
+        "citizenshipOther": { "type": "string", "maxLength": 80 },
         "relocationReadiness": { "type": "string", "enum": ["local_only", "poland_wide", "eu_wide"] },
         "preferredCountries": { "type": "array", "description": "Up to 5 European country codes: PL, DE, ES, FR, NO" },
         "currentLocation": { "type": "string", "enum": ["in_poland", "in_eu", "in_ukraine"] },

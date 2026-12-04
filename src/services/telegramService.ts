@@ -1,5 +1,6 @@
 import { pickLocalized, translations } from '../i18n/translations';
 import { Candidate, Category, Language, TelegramSettings } from '../types';
+import { formatCandidateCitizenship } from '../utils/citizenship';
 
 export function sanitizePhoneDigits(phone: string): string {
   return phone.replace(/[^\d]/g, '');
@@ -128,9 +129,16 @@ function buildCandidateTelegramLabels(
   else if (candidate.coldEnvironmentOk === false) condParts.push('Только тёплое помещение');
   const workConditionsLabel = condParts.join(' · ');
 
+  const citizenshipLabel = formatCandidateCitizenship(
+    candidate.citizenship,
+    candidate.citizenshipOther,
+    lang
+  );
+
   return {
     sphereLabel,
     applicantTypeLabel,
+    citizenshipLabel,
     locationLabel,
     urgencyLabel,
     relocationLabel,
@@ -149,6 +157,7 @@ export function formatCandidateTelegramMessage(
   const {
     sphereLabel,
     applicantTypeLabel,
+    citizenshipLabel,
     locationLabel,
     urgencyLabel,
     relocationLabel,
@@ -185,6 +194,7 @@ export function formatCandidateTelegramMessage(
     ``,
     `👤 <b>Кандидат:</b> ${escapeHtml(candidate.fullName)}`,
     applicantTypeLabel ? `👥 <b>Кто ищет:</b> ${escapeHtml(applicantTypeLabel)}` : '',
+    citizenshipLabel ? `🏳️ <b>Гражданство:</b> ${escapeHtml(citizenshipLabel)}` : '',
     candidate.age ? `🎂 <b>Возраст:</b> ${candidate.age}` : '',
     locationLabel ? `🌍 <b>Где сейчас:</b> ${escapeHtml(locationLabel)}` : '',
     urgencyLabel ? `⏱ <b>Выход:</b> ${escapeHtml(urgencyLabel)}` : '',
@@ -252,6 +262,7 @@ export async function sendTelegramNotification(
   const {
     sphereLabel,
     applicantTypeLabel,
+    citizenshipLabel,
     locationLabel,
     urgencyLabel,
     relocationLabel,
@@ -282,6 +293,7 @@ export async function sendTelegramNotification(
         vacancyLabel,
         sphereLabel,
         applicantTypeLabel,
+        citizenshipLabel,
         locationLabel,
         urgencyLabel,
         relocationLabel,

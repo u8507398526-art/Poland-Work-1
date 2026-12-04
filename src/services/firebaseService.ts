@@ -13,7 +13,6 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import {
-  BOOTSTRAPPED_ADMIN_EMAIL,
   firestoreDb,
   handleFirestoreError,
   OperationType,
@@ -27,6 +26,7 @@ import {
   CandidatePayout,
   CandidateReputationTag,
   Category,
+  CitizenshipCode,
   City,
   ContactLogEntry,
   CountryCode,
@@ -87,6 +87,7 @@ const ALLOWED_REPUTATION_TAGS: CandidateReputationTag[] = [
   'no_answer',
   'vip',
 ];
+const ALLOWED_CITIZENSHIPS: CitizenshipCode[] = ['PL', 'UA', 'BY', 'MD', 'GE', 'OTHER'];
 
 export function sanitizeVacancyPayload(v: Vacancy): Vacancy {
   const id = sanitizeId(v.id, 'vac');
@@ -129,6 +130,14 @@ export function sanitizeVacancyPayload(v: Vacancy): Vacancy {
       : 'none',
     requiredDriverCategories,
     hasPit0Bonus: Boolean(v.hasPit0Bonus),
+    acceptedCitizenships: Array.from(
+      new Set(
+        (Array.isArray(v.acceptedCitizenships) ? v.acceptedCitizenships : []).filter((c) =>
+          ALLOWED_CITIZENSHIPS.includes(c)
+        )
+      )
+    ).slice(0, 6),
+    acceptedCitizenshipOther: clamp(v.acceptedCitizenshipOther, 120),
   };
 }
 
@@ -223,6 +232,10 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
     categoryIds: cleanedCategoryIds,
     customSphere: clamp(c.customSphere, 120),
     applicantType: cleanedApplicantType,
+    citizenship: ALLOWED_CITIZENSHIPS.includes(c.citizenship as CitizenshipCode)
+      ? (c.citizenship as CitizenshipCode)
+      : '',
+    citizenshipOther: clamp(c.citizenshipOther, 80),
     relocationReadiness: cleanedRelocation,
     preferredCountries: cleanedCountries.length > 0 ? cleanedCountries : ['PL'],
     currentLocation: cleanedLocation,
@@ -252,16 +265,13 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
 
 export async function checkIsAdminUser(
   uid: string | undefined,
-  email: string | null | undefined,
+  _email: string | null | undefined,
   emailVerified: boolean | undefined
 ): Promise<boolean> {
   if (!uid || !emailVerified) return false;
-  if (email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()) {
-    return true;
-  }
   try {
-    const snap = await getDoc(doc(firestoreDb, 'admins', uid));
-    return snap.exists();
+    await getDoc(doc(firestoreDb, 'private_config', 'telegram'));
+    return true;
   } catch {
     return false;
   }
@@ -346,6 +356,10 @@ export function subscribeVacancies(
               ? raw.requiredDriverCategories.filter((c) => ALLOWED_DRIVER_CATEGORIES.includes(c))
               : [],
             hasPit0Bonus: Boolean(raw.hasPit0Bonus),
+            acceptedCitizenships: Array.isArray(raw.acceptedCitizenships)
+              ? raw.acceptedCitizenships.filter((c) => ALLOWED_CITIZENSHIPS.includes(c))
+              : [],
+            acceptedCitizenshipOther: raw.acceptedCitizenshipOther ?? '',
           } as Vacancy;
         })
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -378,6 +392,10 @@ export function subscribeCandidates(
             ...raw,
             categoryIds: hydratedCategoryIds,
             applicantType: raw.applicantType ?? '',
+            citizenship: ALLOWED_CITIZENSHIPS.includes(raw.citizenship as CitizenshipCode)
+              ? (raw.citizenship as CitizenshipCode)
+              : '',
+            citizenshipOther: raw.citizenshipOther ?? '',
             relocationReadiness: raw.relocationReadiness,
             preferredCountries: Array.isArray(raw.preferredCountries)
               ? raw.preferredCountries
@@ -833,6 +851,8 @@ export async function saveVacancyToCloud(vacancy: Vacancy): Promise<void> {
         polishRequirement: clean.polishRequirement || 'none',
         requiredDriverCategories: clean.requiredDriverCategories || [],
         hasPit0Bonus: Boolean(clean.hasPit0Bonus),
+        acceptedCitizenships: clean.acceptedCitizenships || [],
+        acceptedCitizenshipOther: clean.acceptedCitizenshipOther || '',
       });
     } else {
       await setDoc(ref, clean);
@@ -881,6 +901,8 @@ export async function updateCandidateInCloud(candidate: Candidate): Promise<void
       documentExpiryType: clean.documentExpiryType,
       nextCallDate: clean.nextCallDate,
       contactLogs: clean.contactLogs,
+      citizenship: clean.citizenship || '',
+      citizenshipOther: clean.citizenshipOther || '',
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);

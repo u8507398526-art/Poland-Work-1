@@ -17,6 +17,7 @@ import {
 import { pickLocalized, translations } from '../i18n/translations';
 import { getCityCountryCode, getCountryByCode } from '../services/storageService';
 import { AgencyContacts, Category, City, Language, Vacancy, VacancyTag } from '../types';
+import { formatAcceptedCitizenships } from '../utils/citizenship';
 import { formatDayMonth, formatSpotsLeft } from '../utils/dateUtils';
 import { buildShareableVacancyText } from '../utils/postGenerator';
 import {
@@ -248,6 +249,25 @@ export function VacancyDetailModal({
                       </span>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {vacancy.acceptedCitizenships && vacancy.acceptedCitizenships.length > 0 && (
+                <div className="rounded-xl border border-purple-200/90 bg-[#F3E8FF]/65 px-3.5 py-2.5 text-xs font-bold text-[#2E1065]">
+                  <span className="text-[#6B21A8]">
+                    {lang === 'pl'
+                      ? 'Przyjmowane obywatelstwo: '
+                      : lang === 'ua'
+                        ? 'Приймають громадян: '
+                        : 'Принимают граждан: '}
+                  </span>
+                  <span>
+                    {formatAcceptedCitizenships(
+                      vacancy.acceptedCitizenships,
+                      vacancy.acceptedCitizenshipOther,
+                      lang
+                    )}
+                  </span>
                 </div>
               )}
 
