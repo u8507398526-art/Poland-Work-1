@@ -508,6 +508,17 @@ export function ApplicationModal({
           : quizPrefill.categoryIds;
         setSelectedCategoryIds(merged.slice(0, 10));
       }
+      if (!vacancy && quizPrefill.cityNames && quizPrefill.cityNames.length > 0) {
+        const cityPrefix =
+          lang === 'pl'
+            ? 'Preferowane miasto:'
+            : lang === 'ua'
+              ? 'Бажане місто:'
+              : 'Желаемый город:';
+        setComment((prev) =>
+          prev.trim() ? prev : `${cityPrefix} ${quizPrefill.cityNames.join(', ')}`
+        );
+      }
     }
 
     draftHydratedRef.current = true;

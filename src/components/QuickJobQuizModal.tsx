@@ -34,6 +34,8 @@ export interface QuizPrefill {
   currentLocation: CandidateLocation;
   startUrgency: StartUrgency;
   categoryIds: string[];
+  cityIds: string[];
+  cityNames: string[];
   nightShiftsOk: boolean;
   coldEnvironmentOk: boolean;
   needsHousing: boolean;
@@ -73,6 +75,10 @@ const COPY: Record<
     polishQ: string;
     polishOpts: Record<'none' | 'basic' | 'conversational', string>;
     step3Title: string;
+    cityQ: string;
+    cityHint: string;
+    anyCity: string;
+    showAllCitiesBtn: string;
     urgencyQ: string;
     step4Title: string;
     step4Hint: string;
@@ -113,7 +119,11 @@ const COPY: Record<
       basic: 'Базовый / понимаю',
       conversational: 'Разговорный',
     },
-    step3Title: '3. Где вы сейчас и когда готовы выйти?',
+    step3Title: '3. Где вы сейчас, город работы и дата старта',
+    cityQ: 'Желаемый город работы (можно несколько)',
+    cityHint: 'Оставьте «Любой город», чтобы увидеть все подходящие варианты',
+    anyCity: 'Любой город',
+    showAllCitiesBtn: 'Показать по всем городам',
     urgencyQ: 'Когда готовы приступить к работе?',
     step4Title: '4. Какие сферы и условия подходят?',
     step4Hint: 'Можно выбрать несколько или пропустить, чтобы показать все сферы',
@@ -167,7 +177,11 @@ const COPY: Record<
       basic: 'Базовий / розумію',
       conversational: 'Розмовний',
     },
-    step3Title: '3. Де ви зараз і коли готові вийти?',
+    step3Title: '3. Де ви зараз, місто роботи та дата старту',
+    cityQ: 'Бажане місто роботи (можна кілька)',
+    cityHint: 'Залиште «Будь-яке місто», щоб побачити всі підходящі варіанти',
+    anyCity: 'Будь-яке місто',
+    showAllCitiesBtn: 'Показати по всіх містах',
     urgencyQ: 'Коли готові стати до роботи?',
     step4Title: '4. Які сфери та умови підходять?',
     step4Hint: 'Можна обрати кілька або пропустити, щоб показати всі сфери',
@@ -221,7 +235,11 @@ const COPY: Record<
       basic: 'Podstawowy / rozumiem',
       conversational: 'Komunikatywny',
     },
-    step3Title: '3. Gdzie jesteś teraz i kiedy możesz zacząć?',
+    step3Title: '3. Gdzie jesteś teraz, miasto pracy i termin',
+    cityQ: 'Preferowane miasto pracy (można kilka)',
+    cityHint: 'Zostaw „Dowolne miasto”, aby zobaczyć wszystkie dopasowane oferty',
+    anyCity: 'Dowolne miasto',
+    showAllCitiesBtn: 'Pokaż wszystkie miasta',
     urgencyQ: 'Kiedy możesz zacząć pracę?',
     step4Title: '4. Jakie branże i warunki Ci pasują?',
     step4Hint: 'Możesz wybrać kilka lub pominąć, aby zobaczyć wszystkie branże',
@@ -280,10 +298,34 @@ export function QuickJobQuizModal({
   const [citizenship, setCitizenship] = useState<CitizenshipCode | ''>('UA');
   const [polishLevel, setPolishLevel] = useState<PolishLevel>('none');
   const [currentLocation, setCurrentLocation] = useState<CandidateLocation>('in_poland');
+  const [selectedCityIds, setSelectedCityIds] = useState<string[]>([]);
   const [startUrgency, setStartUrgency] = useState<StartUrgency>('asap');
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [nightShiftsOk, setNightShiftsOk] = useState(true);
   const [coldEnvironmentOk, setColdEnvironmentOk] = useState(true);
+
+  const availableCities = useMemo(() => {
+    const counts = new Map<string, number>();
+    activeVacancies.forEach((v) => {
+      counts.set(v.cityId, (counts.get(v.cityId) || 0) + 1);
+    });
+    return cities
+      .filter((c) => (counts.get(c.id) || 0) > 0)
+      .map((c) => ({
+        city: c,
+        count: counts.get(c.id) || 0,
+      }))
+      .sort((a, b) => b.count - a.count || pickLocalized(a.city.name, lang).localeCompare(pickLocalized(b.city.name, lang)));
+  }, [activeVacancies, cities, lang]);
+
+  const selectedCityNames = useMemo(
+    () =>
+      selectedCityIds
+        .map((id) => cities.find((c) => c.id === id))
+        .filter((c): c is City => Boolean(c))
+        .map((c) => pickLocalized(c.name, lang)),
+    [selectedCityIds, cities, lang]
+  );
 
   const prefill: QuizPrefill = {
     applicantType,
@@ -291,6 +333,8 @@ export function QuickJobQuizModal({
     currentLocation,
     startUrgency,
     categoryIds: selectedCategories,
+    cityIds: selectedCityIds,
+    cityNames: selectedCityNames,
     nightShiftsOk,
     coldEnvironmentOk,
     needsHousing,
@@ -303,9 +347,16 @@ export function QuickJobQuizModal({
     );
   };
 
+  const toggleCity = (id: string) => {
+    setSelectedCityIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
   const handleRestart = () => {
     setStep(1);
     setSelectedCategories([]);
+    setSelectedCityIds([]);
   };
 
   const matchedVacancies = useMemo(() => {
@@ -351,6 +402,15 @@ export function QuickJobQuizModal({
           else score -= 24;
         }
 
+        // City filter check
+        if (selectedCityIds.length > 0) {
+          if (selectedCityIds.includes(v.cityId)) {
+            score += 10;
+          } else {
+            hardBlock = true;
+          }
+        }
+
         // Category check
         if (selectedCategories.length > 0) {
           if (selectedCategories.includes(v.categoryId)) score += 15;
@@ -385,7 +445,7 @@ export function QuickJobQuizModal({
       })
       .filter((item) => !item.hardBlock && item.percent >= 55)
       .sort((a, b) => b.percent - a.percent)
-      .slice(0, 3);
+      .slice(0, 5);
 
     return scored.map(({ vacancy, percent }) => ({ vacancy, percent }));
   }, [
@@ -394,6 +454,7 @@ export function QuickJobQuizModal({
     applicantType,
     citizenship,
     currentLocation,
+    selectedCityIds,
     needsHousing,
     selectedCategories,
     nightShiftsOk,
@@ -563,6 +624,57 @@ export function QuickJobQuizModal({
                     </div>
                   </div>
 
+                  {availableCities.length > 0 && (
+                    <div>
+                      <h4 className="flex items-center gap-1.5 text-xs font-extrabold text-[#4A2B73]">
+                        <MapPin className="h-3.5 w-3.5 text-[#9333EA]" />
+                        <span>{t.cityQ}</span>
+                      </h4>
+                      <p className="mt-0.5 text-[11px] font-medium text-[#6B4C8A]">{t.cityHint}</p>
+                      <div className="mt-2 flex max-h-40 flex-wrap gap-1.5 overflow-y-auto pr-1">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCityIds([])}
+                          className={`inline-flex min-h-[34px] items-center gap-1 rounded-xl border px-3 py-1 text-xs font-extrabold transition-all ${
+                            selectedCityIds.length === 0
+                              ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                              : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#2E1065] hover:border-[#A855F7]'
+                          }`}
+                        >
+                          {t.anyCity}
+                        </button>
+                        {availableCities.map(({ city, count }) => {
+                          const active = selectedCityIds.includes(city.id);
+                          const country = getCountryByCode(getCityCountryCode(city));
+                          return (
+                            <button
+                              key={city.id}
+                              type="button"
+                              onClick={() => toggleCity(city.id)}
+                              className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold transition-all ${
+                                active
+                                  ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                                  : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#2E1065] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
+                              }`}
+                            >
+                              {active && <Check className="h-3 w-3 shrink-0" />}
+                              <span>
+                                {country.flag} {pickLocalized(city.name, lang)}
+                              </span>
+                              <span
+                                className={`rounded px-1 font-mono text-[10px] tabular-nums ${
+                                  active ? 'bg-white/20 text-white' : 'bg-purple-100 text-[#6B21A8]'
+                                }`}
+                              >
+                                {count}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <h4 className="text-xs font-extrabold text-[#4A2B73]">{t.urgencyQ}</h4>
                     <div className="mt-2 grid grid-cols-2 gap-2">
@@ -646,12 +758,62 @@ export function QuickJobQuizModal({
 
               {step === 5 && (
                 <div className="space-y-3">
+                  {/* Live City Filter Strip right on the results screen */}
+                  {availableCities.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/65 p-2.5">
+                      <span className="inline-flex items-center gap-1 px-1 text-[11px] font-extrabold text-[#5B3E82]">
+                        <MapPin className="h-3.5 w-3.5 text-[#9333EA]" />
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCityIds([])}
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition-colors ${
+                          selectedCityIds.length === 0
+                            ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                            : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:bg-[#F3E8FF]'
+                        }`}
+                      >
+                        {t.anyCity}
+                      </button>
+                      {availableCities.map(({ city, count }) => {
+                        const active = selectedCityIds.includes(city.id);
+                        return (
+                          <button
+                            key={city.id}
+                            type="button"
+                            onClick={() => toggleCity(city.id)}
+                            className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition-colors ${
+                              active
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:bg-[#F3E8FF]'
+                            }`}
+                          >
+                            {pickLocalized(city.name, lang)}{' '}
+                            <span className={active ? 'text-white/80' : 'text-[#7E22CE]'}>
+                              ({count})
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   {matchedVacancies.length === 0 ? (
                     <div className="rounded-2xl border border-purple-300/80 bg-[#F3E8FF]/70 p-5 text-center">
                       <h3 className="text-base font-extrabold text-[#2E1065]">{t.emptyTitle}</h3>
                       <p className="mt-2 text-xs leading-relaxed font-medium text-[#4A2B73]">
                         {t.emptyDesc}
                       </p>
+                      {selectedCityIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCityIds([])}
+                          className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#9333EA] bg-white px-4 py-1.5 text-xs font-extrabold text-[#7E22CE] hover:bg-[#F3E8FF]"
+                        >
+                          <MapPin className="h-3.5 w-3.5" />
+                          <span>{t.showAllCitiesBtn}</span>
+                        </button>
+                      )}
                     </div>
                   ) : (
                     matchedVacancies.map(({ vacancy, percent }) => {
