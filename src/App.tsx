@@ -4,6 +4,7 @@ import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   ArrowDown,
   ArrowUpRight,
+  ArrowUpDown,
   Building2,
   Camera,
   Check,
@@ -14,11 +15,13 @@ import {
   FileCheck2,
   Heart,
   Lock,
+  Luggage,
   MessageCircle,
   Phone,
   RotateCcw,
   Search,
   Send,
+  Sparkles,
   UserPlus,
   X,
 } from 'lucide-react';
@@ -27,6 +30,8 @@ import { AuroraBackground } from './components/AuroraBackground';
 import { FloatingVacancyCard } from './components/FloatingVacancyCard';
 import { VacancyDetailModal } from './components/VacancyDetailModal';
 import { ApplicationModal } from './components/ApplicationModal';
+import { QuickJobQuizModal, type QuizPrefill } from './components/QuickJobQuizModal';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { AdminPanel } from './components/admin/AdminPanel';
 import { CurrencyRates, SalaryCalculatorAndFaq } from './components/SalaryCalculatorAndFaq';
@@ -36,6 +41,10 @@ import {
   CalculatorVacancyPreset,
   extractVacancyCalculatorPreset,
 } from './utils/vacancySalaryParser';
+import { CITIZENSHIP_OPTIONS, checkCitizenshipCompatibility } from './utils/citizenship';
+import { buildArrivalMemoText, getArrivalMemoSections } from './utils/arrivalMemo';
+import { captureLeadTrackingFromUrl } from './utils/leadSource';
+import { getDefaultMessageTemplates } from './utils/messageTemplates';
 import { pickLocalized, translations } from './i18n/translations';
 import {
   createSeedDatabase,
@@ -56,6 +65,7 @@ import {
   replaceCloudDatabase,
   saveCandidatePayoutToCloud,
   savePartnerAgencyToCloud,
+  savePrivateMessageTemplatesToCloud,
   savePrivateTelegramToCloud,
   savePublicConfigToCloud,
   saveVacancyNoteToCloud,
@@ -64,6 +74,7 @@ import {
   subscribeCandidatePayouts,
   subscribeCandidates,
   subscribePartnerAgencies,
+  subscribePrivateMessageTemplates,
   subscribePrivateTelegram,
   subscribePublicConfig,
   subscribeVacancies,
@@ -84,10 +95,12 @@ import {
   Candidate,
   CandidatePayout,
   Category,
+  CitizenshipCode,
   City,
   CountryCode,
   Language,
   PartnerAgency,
+  RecruiterMessageTemplate,
   TelegramSettings,
   Vacancy,
   VacancyPrivateNote,
@@ -97,6 +110,7 @@ import heroWarsawImg from './assets/images/hero_warsaw_lilac_twilight_1796128695
 
 const CONDITION_TAGS: VacancyTag[] = ['housing', 'noExperience', 'urgent'];
 type AudienceFilter = '' | 'forMen' | 'forWomen' | 'forCouples';
+type VacancySortMode = 'newest' | 'highest_rate' | 'nearest_arrival';
 
 function syncVacancyUrlParam(vacancyId: string | null) {
   try {
@@ -126,6 +140,12 @@ export default function App() {
   const [vacancyNotes, setVacancyNotes] = useState<Record<string, VacancyPrivateNote>>({});
   const [agencies, setAgencies] = useState<PartnerAgency[]>([]);
   const [payouts, setPayouts] = useState<CandidatePayout[]>([]);
+  const [messageTemplates, setMessageTemplates] = useState<RecruiterMessageTemplate[]>(() =>
+    getDefaultMessageTemplates(lang)
+  );
+  const [leadTracking] = useState<{ leadSource: string; referredBy: string }>(() =>
+    captureLeadTrackingFromUrl()
+  );
   const hasCloudConfigRef = useRef(false);
   const seedAttemptedRef = useRef(false);
 
@@ -135,14 +155,22 @@ export default function App() {
   const [selectedCityId, setSelectedCityId] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [selectedAudience, setSelectedAudience] = useState<AudienceFilter>('');
+  const [selectedCitizenship, setSelectedCitizenship] = useState<'' | CitizenshipCode>('');
+  const [onlyDayShifts, setOnlyDayShifts] = useState(false);
+  const [onlyWarm, setOnlyWarm] = useState(false);
+  const [noPolishRequired, setNoPolishRequired] = useState(false);
+  const [sortBy, setSortBy] = useState<VacancySortMode>('newest');
   const [selectedTags, setSelectedTags] = useState<VacancyTag[]>([]);
   const [showAllVacancies, setShowAllVacancies] = useState(false);
+  const [checklistTab, setChecklistTab] = useState<'docs' | 'arrival_memo'>('docs');
   const [isMobileViewport, setIsMobileViewport] = useState(() =>
     typeof window !== 'undefined' ? window.innerWidth < 768 : false
   );
 
   // Public modals state
   const [detailVacancy, setDetailVacancy] = useState<Vacancy | null>(null);
+  const [quizModalOpen, setQuizModalOpen] = useState(false);
+  const [applyQuizPrefill, setApplyQuizPrefill] = useState<QuizPrefill | null>(null);
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [applyVacancy, setApplyVacancy] = useState<Vacancy | null>(null);
   const [applyFavoritesMode, setApplyFavoritesMode] = useState(false);
@@ -206,7 +234,19 @@ export default function App() {
 
   useEffect(() => {
     setShowAllVacancies(false);
-  }, [searchQuery, selectedCountry, selectedCityId, selectedCategoryId, selectedAudience, selectedTags]);
+  }, [
+    searchQuery,
+    selectedCountry,
+    selectedCityId,
+    selectedCategoryId,
+    selectedAudience,
+    selectedCitizenship,
+    onlyDayShifts,
+    onlyWarm,
+    noPolishRequired,
+    sortBy,
+    selectedTags,
+  ]);
 
   // 1. Firebase Auth listener
   useEffect(() => {
@@ -331,12 +371,21 @@ export default function App() {
       setPayouts(list);
     });
 
+    const unsubTemplates = subscribePrivateMessageTemplates((list) => {
+      if (list && list.length > 0) {
+        setMessageTemplates(list);
+      } else {
+        setMessageTemplates(getDefaultMessageTemplates(lang));
+      }
+    });
+
     return () => {
       unsubCandidates();
       unsubTelegram();
       unsubVacancyNotes();
       unsubAgencies();
       unsubPayouts();
+      unsubTemplates();
     };
   }, [authReady, isAdmin, currentUser]);
 
@@ -505,7 +554,7 @@ export default function App() {
     const numericQuery = q.replace(/^[#№\s]+/, '');
     const isPureNumber = /^\d+$/.test(numericQuery);
 
-    return activeVacancies.filter((v) => {
+    const matched = activeVacancies.filter((v) => {
       const city = db.cities.find((c) => c.id === v.cityId);
       const countryCode = getCityCountryCode(city);
       if (selectedCountry && countryCode !== selectedCountry) return false;
@@ -518,6 +567,13 @@ export default function App() {
       } else if (selectedAudience === 'forCouples') {
         if (!v.tags.includes('forCouples')) return false;
       }
+      if (selectedCitizenship) {
+        const compat = checkCitizenshipCompatibility(selectedCitizenship, v.acceptedCitizenships);
+        if (compat === 'mismatch') return false;
+      }
+      if (onlyDayShifts && v.shiftType !== 'day_only') return false;
+      if (onlyWarm && v.temperatureType === 'cool') return false;
+      if (noPolishRequired && v.polishRequirement && v.polishRequirement !== 'none') return false;
       if (selectedTags.length > 0 && !selectedTags.every((t) => v.tags.includes(t))) {
         return false;
       }
@@ -555,6 +611,26 @@ export default function App() {
       }
       return true;
     });
+
+    if (sortBy === 'highest_rate') {
+      return [...matched].sort((a, b) => {
+        const rateA = extractVacancyCalculatorPreset(a, lang).hourlyRate || 0;
+        const rateB = extractVacancyCalculatorPreset(b, lang).hourlyRate || 0;
+        return rateB - rateA;
+      });
+    }
+
+    if (sortBy === 'nearest_arrival') {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      return [...matched].sort((a, b) => {
+        const dateA = a.nextArrivalDate && a.nextArrivalDate >= todayIso ? a.nextArrivalDate : '9999-12-31';
+        const dateB = b.nextArrivalDate && b.nextArrivalDate >= todayIso ? b.nextArrivalDate : '9999-12-31';
+        if (dateA !== dateB) return dateA.localeCompare(dateB);
+        return (b.createdAt || '').localeCompare(a.createdAt || '');
+      });
+    }
+
+    return matched;
   }, [
     activeVacancies,
     activeVacancyNumberMap,
@@ -563,9 +639,15 @@ export default function App() {
     selectedCityId,
     selectedCategoryId,
     selectedAudience,
+    selectedCitizenship,
+    onlyDayShifts,
+    onlyWarm,
+    noPolishRequired,
+    sortBy,
     selectedTags,
     db.cities,
     db.categories,
+    lang,
   ]);
 
   const initialVisibleVacancies = isMobileViewport ? 4 : 6;
@@ -580,6 +662,11 @@ export default function App() {
     Boolean(selectedCityId) ||
     Boolean(selectedCategoryId) ||
     Boolean(selectedAudience) ||
+    Boolean(selectedCitizenship) ||
+    onlyDayShifts ||
+    onlyWarm ||
+    noPolishRequired ||
+    sortBy !== 'newest' ||
     selectedTags.length > 0;
 
   const toggleQuickTag = (tag: VacancyTag) => {
@@ -594,6 +681,11 @@ export default function App() {
     setSelectedCityId('');
     setSelectedCategoryId('');
     setSelectedAudience('');
+    setSelectedCitizenship('');
+    setOnlyDayShifts(false);
+    setOnlyWarm(false);
+    setNoPolishRequired(false);
+    setSortBy('newest');
     setSelectedTags([]);
   };
 
@@ -655,13 +747,15 @@ export default function App() {
     persistFavorites([]);
   };
 
-  const openApplication = (vacancy: Vacancy | null) => {
+  const openApplication = (vacancy: Vacancy | null, prefill: QuizPrefill | null = null) => {
     setApplyFavoritesMode(false);
+    setApplyQuizPrefill(prefill);
     setApplyVacancy(vacancy);
     setApplyModalOpen(true);
   };
 
   const openFavoritesApplication = () => {
+    setApplyQuizPrefill(null);
     setApplyVacancy(null);
     setApplyFavoritesMode(true);
     setApplyModalOpen(true);
@@ -739,7 +833,8 @@ export default function App() {
   // Cloud Admin mutation handlers
   const handleSaveVacancy = async (
     vacancy: Vacancy,
-    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null }
+    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null },
+    options?: { silent?: boolean }
   ) => {
     await saveVacancyToCloud(vacancy);
     if (privateNote) {
@@ -750,7 +845,9 @@ export default function App() {
         privateNote.maxAgeLimit
       );
     }
-    showToast(dict.admin.settingsTab.saved);
+    if (!options?.silent) {
+      showToast(dict.admin.settingsTab.saved);
+    }
   };
 
   const handleSaveVacancyNote = async (
@@ -797,7 +894,37 @@ export default function App() {
     await saveVacancyToCloud({
       ...target,
       status: target.status === 'active' ? 'archived' : 'active',
+      updatedAt: new Date().toISOString(),
     });
+  };
+
+  const handleRefreshVacancy = async (vacancyId: string, nextArrivalDate?: string) => {
+    const target = db.vacancies.find((v) => v.id === vacancyId);
+    if (!target) return;
+    await saveVacancyToCloud({
+      ...target,
+      ...(nextArrivalDate !== undefined ? { nextArrivalDate } : {}),
+      updatedAt: new Date().toISOString(),
+    });
+    showToast('Актуальность вакансии обновлена');
+  };
+
+  const handleDecrementVacancySpots = async (vacancyId: string) => {
+    const target = db.vacancies.find((v) => v.id === vacancyId);
+    if (!target || typeof target.spotsLeft !== 'number' || target.spotsLeft <= 0) return;
+    const nextSpots = Math.max(0, target.spotsLeft - 1);
+    await saveVacancyToCloud({
+      ...target,
+      spotsLeft: nextSpots,
+      updatedAt: new Date().toISOString(),
+    });
+    showToast(`Остаток мест обновлён: ${nextSpots}`);
+  };
+
+  const handleSaveMessageTemplates = async (templates: RecruiterMessageTemplate[]) => {
+    await savePrivateMessageTemplatesToCloud(templates);
+    setMessageTemplates(templates);
+    showToast(dict.admin.settingsTab.saved);
   };
 
   const handleDeleteVacancy = async (vacancyId: string) => {
@@ -911,9 +1038,25 @@ export default function App() {
     showToast(dict.documentsChecklist.copied);
   };
 
+  const handleCopyArrivalMemo = async () => {
+    const memoText = buildArrivalMemoText(lang);
+    try {
+      await navigator.clipboard.writeText(memoText);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = memoText;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+    showToast(dict.documentsChecklist.copied);
+  };
+
   return (
     <div className="relative min-h-screen text-[#2E1065]">
       <AuroraBackground />
+      <OfflineIndicator lang={lang} />
 
       <div className="relative z-10">
       {isAdminView && isAdmin ? (
@@ -925,6 +1068,7 @@ export default function App() {
           vacancyNotes={vacancyNotes}
           agencies={agencies}
           payouts={payouts}
+          messageTemplates={messageTemplates}
           currencyRates={currencyRates}
           onSaveCurrencyRates={handleSaveCurrencyRates}
           onExitToSite={() => setIsAdminView(false)}
@@ -933,6 +1077,8 @@ export default function App() {
           onSaveVacancyNote={handleSaveVacancyNote}
           onDuplicateVacancy={handleDuplicateVacancy}
           onToggleArchive={handleToggleArchive}
+          onRefreshVacancy={handleRefreshVacancy}
+          onDecrementVacancySpots={handleDecrementVacancySpots}
           onDeleteVacancy={handleDeleteVacancy}
           onCreateCandidate={handleCreateCandidateFromAdmin}
           onUpdateCandidate={handleUpdateCandidate}
@@ -943,6 +1089,7 @@ export default function App() {
           onDeletePayout={handleDeletePayout}
           onSaveContacts={handleSaveContacts}
           onUpdateTelegram={handleUpdateTelegram}
+          onSaveMessageTemplates={handleSaveMessageTemplates}
           onSaveCities={handleSaveCities}
           onSaveCategories={handleSaveCategories}
           onImportDatabase={handleImportDatabase}
@@ -1070,6 +1217,21 @@ export default function App() {
 
                   <button
                     type="button"
+                    onClick={() => setQuizModalOpen(true)}
+                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border-2 border-[#9333EA]/60 bg-[#F3E8FF]/95 px-5 py-3 text-sm font-extrabold text-[#581C87] shadow-sm transition-all hover:border-[#9333EA] hover:bg-[#E9D5FF] whitespace-nowrap"
+                  >
+                    <Sparkles className="h-4 w-4 text-[#9333EA]" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Dopasuj pracę w 30 sek.'
+                        : lang === 'ua'
+                          ? 'Підібрати за 30 сек.'
+                          : 'Подобрать за 30 сек.'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={() => openApplication(null)}
                     className="glass-panel inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold text-[#2E1065] transition-colors hover:border-[#C084FC] whitespace-nowrap"
                   >
@@ -1159,16 +1321,32 @@ export default function App() {
                   </p>
                 </div>
 
-                {hasActiveFilters && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    onClick={resetFilters}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-400/45 bg-[#F5E7C1]/95 px-3.5 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:bg-[#EDE0FF]"
+                    onClick={() => setQuizModalOpen(true)}
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-400/70 bg-[#F3E8FF] px-3.5 py-1.5 text-xs font-extrabold text-[#6B21A8] transition-colors hover:bg-[#E9D5FF]"
                   >
-                    <RotateCcw className="h-3.5 w-3.5" />
-                    <span>{dict.filters.resetFilters}</span>
+                    <Sparkles className="h-3.5 w-3.5 text-[#9333EA]" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Test dopasowania (30 s)'
+                        : lang === 'ua'
+                          ? 'Підбір за 30 сек'
+                          : 'Подбор за 30 сек'}
+                    </span>
                   </button>
-                )}
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-400/45 bg-[#F5E7C1]/95 px-3.5 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:bg-[#EDE0FF]"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      <span>{dict.filters.resetFilters}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Warm Parchment Filter Panel */}
@@ -1351,6 +1529,128 @@ export default function App() {
                         </button>
                       );
                     })}
+                    <button
+                      type="button"
+                      onClick={() => setOnlyDayShifts((prev) => !prev)}
+                      className={`inline-flex min-h-[38px] items-center rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                        onlyDayShifts
+                          ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                          : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      ☀️{' '}
+                      {lang === 'pl'
+                        ? 'Tylko dzienne'
+                        : lang === 'ua'
+                          ? 'Тільки денні'
+                          : 'Только дневные'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setOnlyWarm((prev) => !prev)}
+                      className={`inline-flex min-h-[38px] items-center rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                        onlyWarm
+                          ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                          : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      🔥{' '}
+                      {lang === 'pl'
+                        ? 'Ciepła hala'
+                        : lang === 'ua'
+                          ? 'Теплий цех'
+                          : 'Тёплый цех'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setNoPolishRequired((prev) => !prev)}
+                      className={`inline-flex min-h-[38px] items-center rounded-xl border px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                        noPolishRequired
+                          ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                          : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      🗣{' '}
+                      {lang === 'pl'
+                        ? 'Bez j. polskiego'
+                        : lang === 'ua'
+                          ? 'Без польської'
+                          : 'Без польского'}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Citizenship Filter Strip + Sort Selector */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-900/15 pt-3.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-xs font-extrabold text-[#4A2B73]">
+                      {lang === 'pl'
+                        ? 'Obywatelstwo:'
+                        : lang === 'ua'
+                          ? 'Громадянство:'
+                          : 'Гражданство:'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCitizenship('')}
+                      className={`min-h-[32px] rounded-xl border px-2.5 py-1 text-xs font-bold transition-all whitespace-nowrap ${
+                        selectedCitizenship === ''
+                          ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                          : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      {lang === 'pl' ? 'Wszystkie' : lang === 'ua' ? 'Усі' : 'Любое'}
+                    </button>
+                    {CITIZENSHIP_OPTIONS.map((opt) => {
+                      const active = selectedCitizenship === opt.code;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => setSelectedCitizenship(active ? '' : opt.code)}
+                          className={`min-h-[32px] rounded-xl border px-2.5 py-1 text-xs font-bold transition-all whitespace-nowrap ${
+                            active
+                              ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                              : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
+                          }`}
+                        >
+                          {opt.flag} {pickLocalized(opt.label, lang)}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Sort selector */}
+                  <div className="flex items-center gap-2">
+                    <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-[#7E22CE]" />
+                    <select
+                      aria-label={lang === 'pl' ? 'Sortowanie' : lang === 'ua' ? 'Сортування' : 'Сортировка'}
+                      value={sortBy}
+                      onChange={(e) => setSortBy(e.target.value as VacancySortMode)}
+                      className="min-h-[36px] rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3 py-1.5 text-xs font-extrabold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                    >
+                      <option value="newest">
+                        {lang === 'pl'
+                          ? 'Najnowsze'
+                          : lang === 'ua'
+                            ? 'Спочатку нові'
+                            : 'Сначала новые'}
+                      </option>
+                      <option value="highest_rate">
+                        {lang === 'pl'
+                          ? 'Najwyższa stawka'
+                          : lang === 'ua'
+                            ? 'Вища ставка (зл/год)'
+                            : 'Выше ставка (зл/час)'}
+                      </option>
+                      <option value="nearest_arrival">
+                        {lang === 'pl'
+                          ? 'Najbliższy przyjazd'
+                          : lang === 'ua'
+                            ? 'Найближчий заїзд'
+                            : 'Ближайший заезд'}
+                      </option>
+                    </select>
                   </div>
                 </div>
               </div>
@@ -1553,92 +1853,196 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Official Onboarding Documents Checklist */}
+              {/* Official Onboarding Documents Checklist & Arrival Packing Memo */}
               <div className="glass-panel mt-6 rounded-3xl p-6 sm:p-7">
-                <div className="flex flex-wrap items-start justify-between gap-4">
-                  <div className="flex items-start gap-3.5">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25">
-                      <FileCheck2 className="h-5 w-5" />
-                    </div>
-                    <div>
-                      <h3 className="text-lg font-extrabold tracking-tight text-[#2E1065] sm:text-xl">
-                        {dict.documentsChecklist.title}
-                      </h3>
-                      <p className="mt-1 text-xs font-medium text-[#5B3E82] sm:text-sm">
-                        {dict.documentsChecklist.subtitle}
-                      </p>
-                    </div>
+                {/* Tab Switcher */}
+                <div className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-amber-900/15 pb-4">
+                  <div
+                    role="tablist"
+                    className="inline-flex flex-wrap rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/95 p-1"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={checklistTab === 'docs'}
+                      onClick={() => setChecklistTab('docs')}
+                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition-all ${
+                        checklistTab === 'docs'
+                          ? 'bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-xs'
+                          : 'text-[#3B1F60] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      <FileCheck2 className="h-3.5 w-3.5" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Dokumenty do rejestracji'
+                          : lang === 'ua'
+                            ? 'Документи для оформлення'
+                            : 'Документы для оформления'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={checklistTab === 'arrival_memo'}
+                      onClick={() => setChecklistTab('arrival_memo')}
+                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition-all ${
+                        checklistTab === 'arrival_memo'
+                          ? 'bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-xs'
+                          : 'text-[#3B1F60] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      <Luggage className="h-3.5 w-3.5" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Co zabrać na przyjazd'
+                          : lang === 'ua'
+                            ? 'Пам’ятка: що взяти на заїзд'
+                            : 'Памятка: что взять на заезд'}
+                      </span>
+                    </button>
                   </div>
 
                   <button
                     type="button"
-                    onClick={handleCopyDocumentsChecklist}
+                    onClick={
+                      checklistTab === 'docs' ? handleCopyDocumentsChecklist : handleCopyArrivalMemo
+                    }
                     className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-3.5 py-2 text-xs font-bold text-[#3B1F60] transition-colors hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065]"
                   >
                     <Copy className="h-3.5 w-3.5 text-[#9333EA]" />
-                    <span>{dict.documentsChecklist.copyList}</span>
+                    <span>
+                      {checklistTab === 'docs'
+                        ? dict.documentsChecklist.copyList
+                        : lang === 'pl'
+                          ? 'Kopiuj poradnik'
+                          : lang === 'ua'
+                            ? 'Скопіювати пам’ятку'
+                            : 'Скопировать памятку'}
+                    </span>
                   </button>
                 </div>
 
-                <ul className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
-                  {dict.documentsChecklist.items.map((item, idx) => (
-                    <li
-                      key={idx}
-                      className="flex items-start gap-3 rounded-2xl border border-amber-900/15 bg-[#FAF0D7]/90 px-4 py-3 text-sm leading-relaxed font-semibold text-[#2E1065]"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#9333EA]/12 font-mono text-xs font-extrabold text-[#7E22CE]"
-                      >
-                        {idx + 1}
-                      </span>
-                      <span>{item}</span>
-                    </li>
-                  ))}
-                </ul>
+                {checklistTab === 'docs' ? (
+                  <>
+                    <div className="flex items-start gap-3.5">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25">
+                        <FileCheck2 className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-extrabold tracking-tight text-[#2E1065] sm:text-xl">
+                          {dict.documentsChecklist.title}
+                        </h3>
+                        <p className="mt-1 text-xs font-medium text-[#5B3E82] sm:text-sm">
+                          {dict.documentsChecklist.subtitle}
+                        </p>
+                      </div>
+                    </div>
 
-                <div className="mt-4 flex flex-col justify-between gap-4 rounded-2xl border border-amber-700/25 bg-amber-100/75 px-4 py-3.5 sm:flex-row sm:items-center">
-                  <div className="flex items-start gap-2.5 text-sm font-bold text-[#2E1065]">
-                    <Camera className="mt-0.5 h-5 w-5 shrink-0 text-[#9333EA]" />
-                    <span>{dict.documentsChecklist.photoRule}</span>
-                  </div>
+                    <ul className="mt-5 grid grid-cols-1 gap-3 md:grid-cols-2">
+                      {dict.documentsChecklist.items.map((item, idx) => (
+                        <li
+                          key={idx}
+                          className="flex items-start gap-3 rounded-2xl border border-amber-900/15 bg-[#FAF0D7]/90 px-4 py-3 text-sm leading-relaxed font-semibold text-[#2E1065]"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#9333EA]/12 font-mono text-xs font-extrabold text-[#7E22CE]"
+                          >
+                            {idx + 1}
+                          </span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {viberHref && (
-                      <a
-                        href={viberHref}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-fuchsia-300 bg-fuchsia-50 px-3 py-1.5 text-xs font-bold text-[#86198F] transition-colors hover:bg-fuchsia-100"
-                      >
-                        <Phone className="h-3.5 w-3.5" />
-                        <span>Viber</span>
-                      </a>
-                    )}
-                    {waHref && (
-                      <a
-                        href={waHref}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-[#166534] transition-colors hover:bg-emerald-100"
-                      >
-                        <MessageCircle className="h-3.5 w-3.5" />
-                        <span>WhatsApp</span>
-                      </a>
-                    )}
-                    {tgHref && (
-                      <a
-                        href={tgHref}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:bg-purple-100"
-                      >
-                        <Send className="h-3.5 w-3.5" />
-                        <span>Telegram</span>
-                      </a>
-                    )}
-                  </div>
-                </div>
+                    <div className="mt-4 flex flex-col justify-between gap-4 rounded-2xl border border-amber-700/25 bg-amber-100/75 px-4 py-3.5 sm:flex-row sm:items-center">
+                      <div className="flex items-start gap-2.5 text-sm font-bold text-[#2E1065]">
+                        <Camera className="mt-0.5 h-5 w-5 shrink-0 text-[#9333EA]" />
+                        <span>{dict.documentsChecklist.photoRule}</span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {viberHref && (
+                          <a
+                            href={viberHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-fuchsia-300 bg-fuchsia-50 px-3 py-1.5 text-xs font-bold text-[#86198F] transition-colors hover:bg-fuchsia-100"
+                          >
+                            <Phone className="h-3.5 w-3.5" />
+                            <span>Viber</span>
+                          </a>
+                        )}
+                        {waHref && (
+                          <a
+                            href={waHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-[#166534] transition-colors hover:bg-emerald-100"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            <span>WhatsApp</span>
+                          </a>
+                        )}
+                        {tgHref && (
+                          <a
+                            href={tgHref}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:bg-purple-100"
+                          >
+                            <Send className="h-3.5 w-3.5" />
+                            <span>Telegram</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex items-start gap-3.5">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25">
+                        <Luggage className="h-5 w-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-lg font-extrabold tracking-tight text-[#2E1065] sm:text-xl">
+                          {lang === 'pl'
+                            ? 'Poradnik przed wyjazdem: co zabrać na przyjazd'
+                            : lang === 'ua'
+                              ? 'Пам’ятка перед виїздом: що взяти з собою на заїзд'
+                              : 'Памятка перед выездом: что взять с собой на заезд'}
+                        </h3>
+                        <p className="mt-1 text-xs font-medium text-[#5B3E82] sm:text-sm">
+                          {lang === 'pl'
+                            ? 'Krótka lista rzeczy i porad na pierwszy tydzień, aby start w pracy był spokojny.'
+                            : lang === 'ua'
+                              ? 'Короткий список речей і порад на перший тиждень, щоб заселення та старт пройшли спокійно.'
+                              : 'Короткий список вещей и советов на первую неделю, чтобы заселение и старт прошли спокойно.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-5 grid grid-cols-1 gap-4 md:grid-cols-2">
+                      {getArrivalMemoSections(lang).map((section) => (
+                        <div
+                          key={section.title}
+                          className="rounded-2xl border border-amber-900/15 bg-[#FAF0D7]/90 p-4"
+                        >
+                          <h4 className="text-sm font-extrabold text-[#2E1065]">{section.title}</h4>
+                          <ul className="mt-2.5 space-y-1.5 text-xs leading-relaxed font-semibold text-[#3B1F60]">
+                            {section.items.map((item, i) => (
+                              <li key={i} className="flex items-start gap-2">
+                                <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-[#9333EA]" />
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
               </div>
             </section>
 
@@ -1774,6 +2178,7 @@ export default function App() {
                 <span aria-hidden="true" className="text-purple-300">
                   ·
                 </span>
+                <PWAInstallButton lang={lang} />
                 <button
                   type="button"
                   onClick={handleOpenAdminClick}
@@ -1862,6 +2267,18 @@ export default function App() {
         onShareCopied={() => showToast(dict.vacancy.copied)}
       />
 
+      <QuickJobQuizModal
+        isOpen={quizModalOpen}
+        activeVacancies={activeVacancies}
+        cities={db.cities}
+        categories={db.categories}
+        activeNumberMap={activeVacancyNumberMap}
+        lang={lang}
+        onClose={() => setQuizModalOpen(false)}
+        onOpenVacancyDetail={(v) => openDetailVacancy(v)}
+        onApplyWithPrefill={(v, prefill) => openApplication(v, prefill)}
+      />
+
       <ApplicationModal
         isOpen={applyModalOpen}
         vacancy={applyVacancy}
@@ -1872,15 +2289,20 @@ export default function App() {
         activeNumberMap={activeVacancyNumberMap}
         categories={db.categories}
         lang={lang}
+        quizPrefill={applyQuizPrefill}
+        defaultLeadSource={leadTracking.leadSource}
+        defaultReferredBy={leadTracking.referredBy}
         onClose={() => {
           setApplyModalOpen(false);
           setApplyFavoritesMode(false);
+          setApplyQuizPrefill(null);
         }}
         onRemoveFavoriteVacancy={removeFavoriteById}
         onClearFavorites={clearFavorites}
         onOpenVacancyDetail={(v) => {
           setApplyModalOpen(false);
           setApplyFavoritesMode(false);
+          setApplyQuizPrefill(null);
           openDetailVacancy(v);
         }}
         onOpenRodo={() => setRodoModalOpen(true)}

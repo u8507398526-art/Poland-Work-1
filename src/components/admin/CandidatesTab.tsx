@@ -54,6 +54,7 @@ import {
   PayoutCurrency,
   PayoutWorkStage,
   PolishLevel,
+  RecruiterMessageTemplate,
   SanepidStatus,
   Vacancy,
   VacancyPrivateNote,
@@ -63,6 +64,9 @@ import {
   CITIZENSHIP_OPTIONS,
   formatCandidateCitizenship,
 } from '../../utils/citizenship';
+import { LEAD_CHANNELS, getLeadSourceLabel } from '../../utils/leadSource';
+import { buildArrivalMemoText } from '../../utils/arrivalMemo';
+import { renderTemplateForCandidate } from '../../utils/messageTemplates';
 import {
   buildTelegramLink,
   buildViberLink,
@@ -80,6 +84,7 @@ interface CandidatesTabProps {
   vacancyNotes: Record<string, VacancyPrivateNote>;
   payouts: CandidatePayout[];
   agencies: PartnerAgency[];
+  messageTemplates: RecruiterMessageTemplate[];
   cities: City[];
   categories: Category[];
   initialSelectedCandidateId: string | null;
@@ -91,6 +96,7 @@ interface CandidatesTabProps {
   onDeleteCandidate: (candidateId: string) => void;
   onSavePayout: (payout: CandidatePayout) => Promise<void> | void;
   onDeletePayout: (payoutId: string) => Promise<void> | void;
+  onDecrementVacancySpots?: (vacancyId: string) => Promise<void> | void;
   onShowToast: (msg: string) => void;
 }
 
@@ -436,6 +442,7 @@ export function CandidatesTab({
   vacancyNotes,
   payouts,
   agencies,
+  messageTemplates,
   cities,
   categories,
   initialSelectedCandidateId,
@@ -447,6 +454,7 @@ export function CandidatesTab({
   onDeleteCandidate,
   onSavePayout,
   onDeletePayout,
+  onDecrementVacancySpots,
   onShowToast,
 }: CandidatesTabProps) {
   const dict = translations[lang];
@@ -471,8 +479,10 @@ export function CandidatesTab({
   const [applicantTypeFilter, setApplicantTypeFilter] = useState('');
   const [citizenshipFilter, setCitizenshipFilter] = useState<'' | CitizenshipCode>('');
   const [locationFilter, setLocationFilter] = useState('');
+  const [leadSourceFilter, setLeadSourceFilter] = useState('');
   const [expiringOnly, setExpiringOnly] = useState(false);
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'city_asc'>('newest');
+  const [spotsDecrementedIds, setSpotsDecrementedIds] = useState<Record<string, boolean>>({});
 
   // Selected candidate drawer & Vacancy Matcher modal state
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -917,6 +927,7 @@ export function CandidatesTab({
           return false;
         }
         if (statusFilter && c.status !== statusFilter) return false;
+        if (leadSourceFilter && (c.leadSource || 'direct') !== leadSourceFilter) return false;
         if (expiringOnly && !getExpiryInfo(c.documentExpiryDate).needsAttention) return false;
 
         if (q) {
@@ -929,6 +940,8 @@ export function CandidatesTab({
             c.comment,
             c.recruiterNotes,
             c.customSphere,
+            c.leadSource || '',
+            c.referredBy || '',
             c.citizenshipOther || '',
             formatCandidateCitizenship(c.citizenship, c.citizenshipOther, lang, false),
           ]
@@ -964,6 +977,7 @@ export function CandidatesTab({
     housingFilter,
     vacancyFilter,
     statusFilter,
+    leadSourceFilter,
     expiringOnly,
     sortMode,
     cities,
@@ -984,6 +998,7 @@ export function CandidatesTab({
     setHousingFilter('');
     setVacancyFilter('');
     setStatusFilter('');
+    setLeadSourceFilter('');
     setExpiringOnly(false);
     setSortMode('newest');
   };
@@ -1564,6 +1579,25 @@ export function CandidatesTab({
             <option value="in_poland">{formatCurrentLocationLabel('in_poland', lang)}</option>
             <option value="in_eu">{formatCurrentLocationLabel('in_eu', lang)}</option>
             <option value="in_ukraine">{formatCurrentLocationLabel('in_ukraine', lang)}</option>
+          </select>
+
+          <select
+            value={leadSourceFilter}
+            onChange={(e) => setLeadSourceFilter(e.target.value)}
+            className={selectClass}
+          >
+            <option value="">
+              {lang === 'pl'
+                ? 'Źródło: wszystkie'
+                : lang === 'ua'
+                  ? 'Джерело: усі'
+                  : 'Источник: все'}
+            </option>
+            {LEAD_CHANNELS.map((ch) => (
+              <option key={ch.code} value={ch.code}>
+                {ch.emoji} {ch.label[lang]}
+              </option>
+            ))}
           </select>
 
           <button
@@ -2316,28 +2350,66 @@ export function CandidatesTab({
                   )}
                 </div>
 
-                {/* Quick Personalized Message Templates */}
+                {/* Lead Source & Referral info banner inside drawer */}
+                {(selectedCandidate.leadSource && selectedCandidate.leadSource !== 'direct') ||
+                selectedCandidate.referredBy ? (
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-purple-200/90 bg-[#F3E8FF]/65 px-3.5 py-2 text-xs font-bold text-[#2E1065]">
+                    {selectedCandidate.leadSource && selectedCandidate.leadSource !== 'direct' && (
+                      <span>
+                        📣 Источник: {getLeadSourceLabel(selectedCandidate.leadSource, lang)}
+                      </span>
+                    )}
+                    {selectedCandidate.referredBy && (
+                      <span className="rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-emerald-900">
+                        🤝 По рекомендации: {selectedCandidate.referredBy}
+                      </span>
+                    )}
+                  </div>
+                ) : null}
+
+                {/* Quick Personalized Message Templates (Editable Library + Docs + Arrival Memo) */}
                 <div className="space-y-2.5 rounded-2xl border border-amber-900/20 bg-[#F3E4BE]/85 p-4">
-                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#2E1065]">
-                    <MessageSquareText className="h-4 w-4 text-[#9333EA]" />
-                    <span>
-                      {lang === 'pl'
-                        ? 'Szybkie szablony wiadomości'
-                        : lang === 'ua'
-                          ? 'Швидкі шаблони повідомлень'
-                          : 'Быстрые шаблоны сообщений'}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-[#2E1065]">
+                      <MessageSquareText className="h-4 w-4 text-[#9333EA]" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Szybkie szablony wiadomości'
+                          : lang === 'ua'
+                            ? 'Швидкі шаблони повідомлень'
+                            : 'Быстрые шаблоны сообщений'}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-bold text-[#6B4C8A]">
+                      Настройка в «Настройки»
                     </span>
                   </div>
                   <div className="space-y-2">
-                    {buildQuickTemplates(selectedCandidate).map((tpl) => {
+                    {[
+                      ...messageTemplates.map((tpl) => ({
+                        id: tpl.id,
+                        label: tpl.title,
+                        text: renderTemplateForCandidate(tpl.body, selectedCandidate, lang),
+                      })),
+                      {
+                        id: '__arrival_memo__',
+                        label: '🧳 Памятка: что взять на заезд',
+                        text: buildArrivalMemoText(lang),
+                      },
+                      ...buildQuickTemplates(selectedCandidate).filter((q) => q.id === 'docs'),
+                    ].map((tpl) => {
                       const waTemplateHref = `${buildWhatsAppLink(selectedCandidate.phone)}?text=${encodeURIComponent(tpl.text)}`;
+                      const tgHref = buildTelegramLink(
+                        selectedCandidate.telegramUsername,
+                        selectedCandidate.phone
+                      );
                       return (
                         <div
                           key={tpl.id}
                           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-900/15 bg-[#FAF0D7]/90 px-3 py-2"
                         >
                           <span className="text-xs font-bold text-[#2E1065]">{tpl.label}</span>
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
                             <a
                               href={waTemplateHref}
                               target="_blank"
@@ -2345,8 +2417,21 @@ export function CandidatesTab({
                               className="inline-flex items-center gap-1 rounded-lg bg-[#166534] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
                             >
                               <MessageCircle className="h-3 w-3" />
-                              <span>WhatsApp</span>
+                              <span>WA</span>
                             </a>
+                            {tgHref && (
+                              <a
+                                href={tgHref}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() => handleCopyTemplate(tpl.label, tpl.text)}
+                                title="Скопировать текст и открыть Telegram"
+                                className="inline-flex items-center gap-1 rounded-lg bg-[#7E22CE] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                              >
+                                <Send className="h-3 w-3" />
+                                <span>TG</span>
+                              </a>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleCopyTemplate(tpl.label, tpl.text)}
@@ -2389,6 +2474,40 @@ export function CandidatesTab({
                       </button>
                     ))}
                   </div>
+
+                  {/* Auto-decrement vacancy spots (-1) inline prompt when employed */}
+                  {draftStatus === 'employed' &&
+                    selectedCandidate.vacancyId &&
+                    onDecrementVacancySpots &&
+                    !spotsDecrementedIds[selectedCandidate.id] &&
+                    (() => {
+                      const linkedVac = vacancies.find((v) => v.id === selectedCandidate.vacancyId);
+                      if (!linkedVac || typeof linkedVac.spotsLeft !== 'number' || linkedVac.spotsLeft <= 0) {
+                        return null;
+                      }
+                      return (
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/80 bg-emerald-50/90 px-3 py-2 text-xs font-bold text-emerald-950">
+                          <span>
+                            По вакансии «{pickLocalized(linkedVac.title, lang)}» осталось{' '}
+                            <strong className="font-mono">{linkedVac.spotsLeft}</strong> мест. Списать 1 место?
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onDecrementVacancySpots(linkedVac.id);
+                              setSpotsDecrementedIds((prev) => ({
+                                ...prev,
+                                [selectedCandidate.id]: true,
+                              }));
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-3 py-1 text-[11px] font-extrabold text-white hover:bg-emerald-800 whitespace-nowrap"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            <span>Списать -1 место</span>
+                          </button>
+                        </div>
+                      );
+                    })()}
                 </div>
 
                 {/* Candidate Citizenship Selector (Editable right inside CRM card) */}

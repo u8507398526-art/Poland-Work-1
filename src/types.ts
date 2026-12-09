@@ -74,6 +74,7 @@ export interface Vacancy {
   hasPit0Bonus?: boolean;
   acceptedCitizenships?: CitizenshipCode[];
   acceptedCitizenshipOther?: string;
+  updatedAt?: string;
 }
 
 export interface VacancyPrivateNote {
@@ -222,6 +223,14 @@ export interface Candidate {
   documentExpiryType: DocumentExpiryType;
   nextCallDate: string; // YYYY-MM-DD or ''
   contactLogs: ContactLogEntry[];
+  leadSource?: string; // e.g., tiktok, facebook, instagram, telegram, viber, referral, direct
+  referredBy?: string; // optional friend name/phone who referred candidate
+}
+
+export interface RecruiterMessageTemplate {
+  id: string;
+  title: string;
+  body: string;
 }
 
 export interface TelegramSettings {

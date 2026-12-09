@@ -12,6 +12,7 @@ import {
   Phone,
   Send,
   Share2,
+  Users,
   X,
 } from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
@@ -67,6 +68,7 @@ export function VacancyDetailModal({
 }: VacancyDetailModalProps) {
   const dict = translations[lang];
   const [copied, setCopied] = useState(false);
+  const [friendCopied, setFriendCopied] = useState(false);
 
   const telHref = contacts.phone ? `tel:${sanitizePhoneE164(contacts.phone)}` : '';
   const tgHref = buildTelegramLink(contacts.telegram, contacts.phone);
@@ -95,6 +97,48 @@ export function VacancyDetailModal({
     setCopied(true);
     onShareCopied();
     window.setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleInviteFriend = async () => {
+    if (!vacancy) return;
+    const origin =
+      typeof window !== 'undefined' && window.location.origin !== 'null'
+        ? window.location.origin
+        : '';
+    const referralLink = origin
+      ? `${origin}/?vacancy=${encodeURIComponent(vacancy.id)}&src=referral`
+      : '';
+    const cityLabel = city ? pickLocalized(city.name, lang) : '';
+    const salaryLabel = pickLocalized(vacancy.salary, lang);
+    const inviteText =
+      lang === 'pl'
+        ? `Hej! Zobacz tę ofertę pracy: ${vacancyTitle}${cityLabel ? ` (${cityLabel})` : ''} — ${salaryLabel}. Możemy pojechać razem! ${referralLink}`
+        : lang === 'ua'
+          ? `Привіт! Подивись цю вакансію: ${vacancyTitle}${cityLabel ? ` (${cityLabel})` : ''} — ${salaryLabel}. Можемо поїхати разом! ${referralLink}`
+          : `Привет! Посмотри эту вакансию: ${vacancyTitle}${cityLabel ? ` (${cityLabel})` : ''} — ${salaryLabel}. Можем поехать вместе! ${referralLink}`;
+
+    try {
+      if (typeof navigator !== 'undefined' && 'share' in navigator && typeof navigator.share === 'function') {
+        await navigator.share({ title: vacancyTitle, text: inviteText, url: referralLink || undefined });
+        return;
+      }
+    } catch {
+      // Fall back to clipboard copy if share sheet dismissed/blocked
+    }
+
+    try {
+      await navigator.clipboard.writeText(inviteText);
+    } catch {
+      const el = document.createElement('textarea');
+      el.value = inviteText;
+      document.body.appendChild(el);
+      el.select();
+      document.execCommand('copy');
+      document.body.removeChild(el);
+    }
+    setFriendCopied(true);
+    onShareCopied();
+    window.setTimeout(() => setFriendCopied(false), 2200);
   };
 
   return (
@@ -355,6 +399,31 @@ export function VacancyDetailModal({
                 >
                   {copied ? <Check className="h-4 w-4 text-[#9333EA]" /> : <Share2 className="h-4 w-4" />}
                   <span>{copied ? dict.vacancy.copied : dict.vacancy.share}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleInviteFriend}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-400/60 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-100 sm:flex-none sm:text-sm whitespace-nowrap"
+                >
+                  {friendCopied ? (
+                    <Check className="h-4 w-4 text-emerald-700" />
+                  ) : (
+                    <Users className="h-4 w-4 text-emerald-700" />
+                  )}
+                  <span>
+                    {friendCopied
+                      ? lang === 'pl'
+                        ? 'Skopiowano!'
+                        : lang === 'ua'
+                          ? 'Скопійовано!'
+                          : 'Скопировано!'
+                      : lang === 'pl'
+                        ? 'Wyślij znajomemu'
+                        : lang === 'ua'
+                          ? 'Поїхати з другом'
+                          : 'Поехать с другом'}
+                  </span>
                 </button>
 
                 <button

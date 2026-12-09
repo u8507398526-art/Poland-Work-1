@@ -4,15 +4,20 @@ import {
   ArrowUpRight,
   Calendar,
   Camera,
+  Check,
   CheckCircle2,
+  Copy,
   FileCheck2,
   Heart,
   MapPin,
+  MessageCircle,
   RotateCcw,
   Send,
   Sparkles,
+  Users,
   X,
 } from 'lucide-react';
+import type { QuizPrefill } from './QuickJobQuizModal';
 import { pickLocalized, translations } from '../i18n/translations';
 import {
   ApplicantType,
@@ -83,6 +88,7 @@ interface SavedApplicationDraft {
   hasOwnCar?: boolean;
   needsHousing?: boolean;
   comment?: string;
+  referredBy?: string;
 }
 
 interface SubmittedMatchProfile {
@@ -118,6 +124,9 @@ interface ApplicationModalProps {
   onClearFavorites?: () => void;
   onOpenVacancyDetail?: (vacancy: Vacancy) => void;
   onOpenRodo?: () => void;
+  quizPrefill?: QuizPrefill | null;
+  defaultLeadSource?: string;
+  defaultReferredBy?: string;
   onSubmitCandidate: (
     candidate: Omit<
       Candidate,
@@ -316,6 +325,9 @@ export function ApplicationModal({
   onClearFavorites,
   onOpenVacancyDetail,
   onOpenRodo,
+  quizPrefill,
+  defaultLeadSource,
+  defaultReferredBy,
   onSubmitCandidate,
 }: ApplicationModalProps) {
   const dict = translations[lang];
@@ -354,11 +366,14 @@ export function ApplicationModal({
   const [hasOwnCar, setHasOwnCar] = useState(false);
   const [needsHousing, setNeedsHousing] = useState(true);
   const [comment, setComment] = useState('');
+  const [referredBy, setReferredBy] = useState('');
   const [rodoAccepted, setRodoAccepted] = useState(false);
 
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [submittedApplicantName, setSubmittedApplicantName] = useState('');
+  const [referralCopied, setReferralCopied] = useState(false);
   const [draftRestored, setDraftRestored] = useState(false);
   const [submittedProfile, setSubmittedProfile] = useState<SubmittedMatchProfile | null>(null);
   const draftHydratedRef = useRef(false);
@@ -444,6 +459,7 @@ export function ApplicationModal({
       if (typeof loadedDraft.hasOwnCar === 'boolean') setHasOwnCar(loadedDraft.hasOwnCar);
       if (typeof loadedDraft.needsHousing === 'boolean') setNeedsHousing(loadedDraft.needsHousing);
       setComment(loadedDraft.comment || '');
+      setReferredBy(loadedDraft.referredBy || defaultReferredBy || '');
       setDraftRestored(true);
 
       const draftCats = Array.isArray(loadedDraft.selectedCategoryIds)
@@ -461,6 +477,7 @@ export function ApplicationModal({
       }
     } else {
       setDraftRestored(false);
+      setReferredBy(defaultReferredBy || '');
       if (vacancy) {
         setSelectedCategoryIds(vacancy.categoryId ? [vacancy.categoryId] : []);
       } else if (favoriteVacancies.length > 0) {
@@ -475,9 +492,27 @@ export function ApplicationModal({
       }
     }
 
+    // Apply answers from 30-second Quick Quiz if user came from quiz
+    if (quizPrefill) {
+      if (quizPrefill.applicantType) setApplicantType(quizPrefill.applicantType);
+      if (quizPrefill.citizenship) setCitizenship(quizPrefill.citizenship);
+      if (quizPrefill.currentLocation) setCurrentLocation(quizPrefill.currentLocation);
+      if (quizPrefill.startUrgency) setStartUrgency(quizPrefill.startUrgency);
+      setNightShiftsOk(quizPrefill.nightShiftsOk);
+      setColdEnvironmentOk(quizPrefill.coldEnvironmentOk);
+      setNeedsHousing(quizPrefill.needsHousing);
+      setPolishLevel(quizPrefill.polishLevel);
+      if (quizPrefill.categoryIds.length > 0) {
+        const merged = vacancy?.categoryId
+          ? Array.from(new Set([vacancy.categoryId, ...quizPrefill.categoryIds]))
+          : quizPrefill.categoryIds;
+        setSelectedCategoryIds(merged.slice(0, 10));
+      }
+    }
+
     draftHydratedRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, vacancy, categories]);
+  }, [isOpen, vacancy, categories, quizPrefill, defaultReferredBy]);
 
   // Auto-save form draft to localStorage while candidate is filling out the form (never saves rodoAccepted)
   useEffect(() => {
@@ -525,6 +560,7 @@ export function ApplicationModal({
           hasOwnCar,
           needsHousing,
           comment,
+          referredBy,
         };
         localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
       } catch {
@@ -564,6 +600,7 @@ export function ApplicationModal({
     hasOwnCar,
     needsHousing,
     comment,
+    referredBy,
   ]);
 
   const resetForm = () => {
@@ -595,6 +632,7 @@ export function ApplicationModal({
     setHasOwnCar(false);
     setNeedsHousing(true);
     setComment('');
+    setReferredBy(defaultReferredBy || '');
     setRodoAccepted(false);
     setError('');
   };
@@ -800,6 +838,14 @@ export function ApplicationModal({
         excludedVacancyIds: interestedIds,
       };
 
+      const cleanedReferredBy = referredBy.trim().slice(0, 120);
+      const resolvedLeadSource =
+        defaultLeadSource && defaultLeadSource !== 'direct'
+          ? defaultLeadSource
+          : cleanedReferredBy
+            ? 'referral'
+            : 'direct';
+
       await onSubmitCandidate({
         vacancyId: targetVacancyId,
         vacancyTitleSnapshot: numberedSnapshot,
@@ -833,12 +879,16 @@ export function ApplicationModal({
         needsHousing,
         comment: comment.trim(),
         rodoAccepted,
+        leadSource: resolvedLeadSource,
+        referredBy: cleanedReferredBy,
       });
 
       clearSavedDraft();
       if (isMultiFavoritesMode) {
         onClearFavorites?.();
       }
+      setSubmittedApplicantName(fullName.trim());
+      setReferralCopied(false);
       setSubmittedProfile(profileSnapshot);
       setSubmitted(true);
       resetForm();
@@ -1048,6 +1098,99 @@ export function ApplicationModal({
                     <span>{dict.documentsChecklist.photoRule}</span>
                   </div>
                 </div>
+
+                {/* Referral Share Card — Bring a Friend */}
+                {(() => {
+                  const origin =
+                    typeof window !== 'undefined' && window.location.origin !== 'null'
+                      ? window.location.origin
+                      : '';
+                  const refUrl = origin
+                    ? `${origin}/?src=referral${
+                        submittedApplicantName
+                          ? `&ref=${encodeURIComponent(submittedApplicantName.slice(0, 60))}`
+                          : ''
+                      }`
+                    : '';
+                  const shareMsg =
+                    lang === 'pl'
+                      ? `Cześć! Właśnie wysłałem(am) zgłoszenie do pracy przez Help Work. Zobacz aktualne oferty — możemy pojechać razem: ${refUrl}`
+                      : lang === 'ua'
+                        ? `Привіт! Я щойно залишив(ла) анкету на роботу в Help Work. Подивись актуальні вакансії — можемо поїхати разом: ${refUrl}`
+                        : `Привет! Я только что оставил(а) анкету на работу в Help Work. Посмотри актуальные вакансии — можем поехать вместе: ${refUrl}`;
+
+                  const handleCopyRef = async () => {
+                    try {
+                      await navigator.clipboard.writeText(shareMsg);
+                    } catch {
+                      const area = document.createElement('textarea');
+                      area.value = shareMsg;
+                      document.body.appendChild(area);
+                      area.select();
+                      document.execCommand('copy');
+                      document.body.removeChild(area);
+                    }
+                    setReferralCopied(true);
+                    window.setTimeout(() => setReferralCopied(false), 2400);
+                  };
+
+                  return (
+                    <div className="mt-4 w-full rounded-2xl border border-emerald-300/90 bg-emerald-50/85 p-4 text-left">
+                      <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-emerald-900">
+                        <Users className="h-4 w-4 shrink-0 text-emerald-700" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Jedziesz ze znajomym? Udostępnij link!'
+                            : lang === 'ua'
+                              ? 'Їдете з другом або знайомим? Поділіться посиланням!'
+                              : 'Едете с другом или знакомым? Поделитесь ссылкой!'}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs font-medium text-emerald-950/90">
+                        {lang === 'pl'
+                          ? 'Wyślij link znajomemu — od razu zobaczymy, że jesteście razem i dobierzemy ofertę dla dwóch osób.'
+                          : lang === 'ua'
+                            ? 'Надішліть посилання другу — ми одразу побачимо, що ви разом, і підберемо роботу з спільним житлом.'
+                            : 'Отправьте ссылку другу — мы сразу увидим, что вы вместе, и подберём работу с общим жильём.'}
+                      </p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={handleCopyRef}
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-400 bg-white px-3 py-1.5 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100"
+                        >
+                          {referralCopied ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-700" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5 text-emerald-700" />
+                          )}
+                          <span>
+                            {referralCopied
+                              ? lang === 'pl'
+                                ? 'Skopiowano!'
+                                : lang === 'ua'
+                                  ? 'Скопійовано!'
+                                  : 'Скопировано!'
+                              : lang === 'pl'
+                                ? 'Kopiuj zaproszenie'
+                                : lang === 'ua'
+                                  ? 'Скопіювати посилання'
+                                  : 'Скопировать ссылку'}
+                          </span>
+                        </button>
+                        <a
+                          href={`https://wa.me/?text=${encodeURIComponent(shareMsg)}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-700 px-3 py-1.5 text-xs font-extrabold text-white hover:bg-emerald-800"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span>WhatsApp</span>
+                        </a>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 <button
                   type="button"
@@ -1713,6 +1856,31 @@ export function ApplicationModal({
                         </label>
                       </div>
                     )}
+                  </div>
+
+                  {/* Referral field (optional) */}
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                      {lang === 'pl'
+                        ? 'Kto Cię polecił? (opcjonalnie — jeśli od znajomego)'
+                        : lang === 'ua'
+                          ? 'Хто вас порекомендував? (необов’язково — якщо від друга)'
+                          : 'Кто вас порекомендовал? (необязательно — если от друга)'}
+                    </label>
+                    <input
+                      type="text"
+                      value={referredBy}
+                      onChange={(e) => setReferredBy(e.target.value)}
+                      maxLength={120}
+                      placeholder={
+                        lang === 'pl'
+                          ? 'Imię znajomego lub telefon...'
+                          : lang === 'ua'
+                            ? 'Ім’я знайомого або телефон...'
+                            : 'Имя знакомого или телефон...'
+                      }
+                      className={inputBase}
+                    />
                   </div>
 
                   {/* Comment */}

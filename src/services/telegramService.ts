@@ -1,6 +1,7 @@
 import { pickLocalized, translations } from '../i18n/translations';
 import { Candidate, Category, Language, TelegramSettings } from '../types';
 import { formatCandidateCitizenship } from '../utils/citizenship';
+import { getLeadSourceLabel } from '../utils/leadSource';
 
 export function sanitizePhoneDigits(phone: string): string {
   return phone.replace(/[^\d]/g, '');
@@ -209,6 +210,10 @@ export function formatCandidateTelegramMessage(
     `🏠 <b>Нужно жильё:</b> ${candidate.needsHousing ? dict.form.yes : dict.form.no}`,
     candidate.experience ? `🛠 <b>Опыт:</b> ${escapeHtml(candidate.experience)}` : '',
     candidate.comment ? `💬 <b>Комментарий:</b> ${escapeHtml(candidate.comment)}` : '',
+    candidate.leadSource && candidate.leadSource !== 'direct'
+      ? `📣 <b>Источник:</b> ${escapeHtml(getLeadSourceLabel(candidate.leadSource, lang))}`
+      : '',
+    candidate.referredBy ? `🤝 <b>Рекомендация:</b> ${escapeHtml(candidate.referredBy)}` : '',
     ``,
     `📞 <b>Телефон:</b> <code>${escapeHtml(candidate.phone)}</code>`,
     activeMessengers ? `📲 <b>Мессенджеры:</b> ${escapeHtml(activeMessengers)}` : '',
@@ -309,6 +314,11 @@ export async function sendTelegramNotification(
         comment: candidate.comment,
         activeMessengers,
         telegramUsername: candidate.telegramUsername,
+        leadSourceLabel:
+          candidate.leadSource && candidate.leadSource !== 'direct'
+            ? getLeadSourceLabel(candidate.leadSource, lang)
+            : '',
+        referredBy: candidate.referredBy || '',
       }),
     });
 

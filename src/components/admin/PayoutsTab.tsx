@@ -7,13 +7,17 @@ import {
   Calendar,
   CalendarCheck2,
   CalendarClock,
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   Edit3,
   ExternalLink,
   Factory,
+  FileSpreadsheet,
   Lock,
+  MessageCircle,
   Plus,
   RotateCcw,
   Save,
@@ -23,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { pickLocalized } from '../../i18n/translations';
+import { buildWhatsAppLink } from '../../services/telegramService';
 import {
   Candidate,
   CandidatePayout,
@@ -416,6 +421,14 @@ export function PayoutsTab({
   const [draftNote, setDraftNote] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Reconciliation statement ("Акт сверки") modal state
+  const [reconcileOpen, setReconcileOpen] = useState(false);
+  const [reconcileAgency, setReconcileAgency] = useState('');
+  const [reconcileMonth, setReconcileMonth] = useState('');
+  const [reconcileOnlyUnpaid, setReconcileOnlyUnpaid] = useState(true);
+  const [reconcileLang, setReconcileLang] = useState<Language>(lang === 'pl' ? 'pl' : lang);
+  const [reconcileCopied, setReconcileCopied] = useState(false);
 
   // Distinct partner agencies from directory + payouts
   const agencyOptions = useMemo(() => {
@@ -826,6 +839,171 @@ export function PayoutsTab({
     URL.revokeObjectURL(url);
   };
 
+  const openReconcileModal = () => {
+    setReconcileAgency(agencyFilter || agencyOptions[0] || '');
+    setReconcileMonth(monthFilter || '');
+    setReconcileOnlyUnpaid(true);
+    setReconcileLang(lang);
+    setReconcileCopied(false);
+    setReconcileOpen(true);
+  };
+
+  const reconcileItems = useMemo(() => {
+    return payouts
+      .filter((p) => {
+        if (reconcileAgency && p.agencyName.trim().toLowerCase() !== reconcileAgency.trim().toLowerCase()) {
+          return false;
+        }
+        if (reconcileMonth && getMonthKey(p) !== reconcileMonth) {
+          return false;
+        }
+        if (reconcileOnlyUnpaid) {
+          return !p.isPaid && p.workStage !== 'left_early';
+        }
+        return p.workStage !== 'left_early' || p.isPaid;
+      })
+      .sort((a, b) => {
+        const da = a.employmentDate || a.arrivalDate || a.createdAt;
+        const db = b.employmentDate || b.arrivalDate || b.createdAt;
+        return da.localeCompare(db);
+      });
+  }, [payouts, reconcileAgency, reconcileMonth, reconcileOnlyUnpaid]);
+
+  const reconcileMatchedAgency = useMemo(() => {
+    if (!reconcileAgency.trim()) return undefined;
+    return agencies.find(
+      (a) => a.name.trim().toLowerCase() === reconcileAgency.trim().toLowerCase()
+    );
+  }, [agencies, reconcileAgency]);
+
+  const reconcileStatementText = useMemo(() => {
+    const stageMap: Record<Language, Record<PayoutWorkStage, string>> = {
+      ru: {
+        departed: 'выехал',
+        started: 'вышел на смену',
+        completed: 'отработал срок',
+        left_early: 'уехал раньше',
+      },
+      ua: {
+        departed: 'виїхав',
+        started: 'вийшов на зміну',
+        completed: 'відпрацював строк',
+        left_early: 'поїхав раніше',
+      },
+      pl: {
+        departed: 'wyjechał',
+        started: 'rozpoczął zmianę',
+        completed: 'przepracował okres',
+        left_early: 'wyjechał wcześniej',
+      },
+    };
+
+    const agencyLabel =
+      reconcileAgency ||
+      (reconcileLang === 'pl'
+        ? 'Wszystkie agencje'
+        : reconcileLang === 'ua'
+          ? 'Усі агентства'
+          : 'Все агентства');
+    const periodLabel =
+      reconcileMonth ||
+      (reconcileLang === 'pl'
+        ? reconcileOnlyUnpaid
+          ? 'wszystkie nieopłacone'
+          : 'cały okres'
+        : reconcileLang === 'ua'
+          ? reconcileOnlyUnpaid
+            ? 'усі неоплачені'
+            : 'весь період'
+          : reconcileOnlyUnpaid
+            ? 'все неоплаченные'
+            : 'весь период');
+
+    const header =
+      reconcileLang === 'pl'
+        ? `Dzień dobry! Przesyłam zestawienie do rozliczenia (${agencyLabel} — ${periodLabel}):`
+        : reconcileLang === 'ua'
+          ? `Доброго дня! Надсилаю акт звірки щодо виплат (${agencyLabel} — ${periodLabel}):`
+          : `Здравствуйте! Отправляю акт сверки по выплатам (${agencyLabel} — ${periodLabel}):`;
+
+    if (reconcileItems.length === 0) {
+      const emptyMsg =
+        reconcileLang === 'pl'
+          ? 'Brak pozycji dla wybranych filtrów.'
+          : reconcileLang === 'ua'
+            ? 'Немає записів за обраними параметрами.'
+            : 'Нет записей по выбранным параметрам.';
+      return `${header}\n\n${emptyMsg}`;
+    }
+
+    const lines = reconcileItems.map((item, idx) => {
+      const refDate = item.employmentDate || item.arrivalDate;
+      const dateStr = refDate ? formatShortDate(refDate, reconcileLang) : '—';
+      const dueStr = getEffectiveDueDate(item);
+      const factoryPart = item.factoryName ? ` · ${item.factoryName}` : '';
+      const statusPart = item.isPaid
+        ? reconcileLang === 'pl'
+          ? ' [OPŁACONO]'
+          : reconcileLang === 'ua'
+            ? ' [ОПЛАЧЕНО]'
+            : ' [ОПЛАЧЕНО]'
+        : '';
+      const duePart =
+        !item.isPaid && dueStr
+          ? reconcileLang === 'pl'
+            ? ` (termin: ${formatShortDate(dueStr, 'pl')})`
+            : reconcileLang === 'ua'
+              ? ` (строк: ${formatShortDate(dueStr, 'ua')})`
+              : ` (срок: ${formatShortDate(dueStr, 'ru')})`
+          : '';
+      const startLabel =
+        reconcileLang === 'pl' ? 'start' : reconcileLang === 'ua' ? 'старт' : 'старт';
+      return `${idx + 1}. ${item.candidateName}${factoryPart} — ${startLabel}: ${dateStr}, ${stageMap[reconcileLang][item.workStage]} — ${formatMoney(item.amount, item.currency)}${duePart}${statusPart}`;
+    });
+
+    const totals = sumByCurrency(reconcileItems)
+      .map((row) => formatMoney(row.total, row.currency))
+      .join(' + ');
+
+    const totalLine =
+      reconcileLang === 'pl'
+        ? `Razem (${reconcileItems.length} os.): ${totals}`
+        : reconcileLang === 'ua'
+          ? `Разом (${reconcileItems.length} люд.): ${totals}`
+          : `Итого (${reconcileItems.length} чел.): ${totals}`;
+
+    const footer =
+      reconcileLang === 'pl'
+        ? 'Proszę o potwierdzenie zestawienia oraz informację o terminie przelewu. Dziękuję!'
+        : reconcileLang === 'ua'
+          ? 'Підтвердьте, будь ласка, список та зорієнтуйте щодо дати оплати. Дякую!'
+          : 'Подтвердите, пожалуйста, список и сориентируйте по дате оплаты. Спасибо!';
+
+    return `${header}\n\n${lines.join('\n')}\n\n${totalLine}\n\n${footer}`;
+  }, [reconcileItems, reconcileAgency, reconcileMonth, reconcileOnlyUnpaid, reconcileLang]);
+
+  const handleCopyReconcile = async () => {
+    try {
+      await navigator.clipboard.writeText(reconcileStatementText);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = reconcileStatementText;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+    setReconcileCopied(true);
+    onShowToast(
+      lang === 'pl'
+        ? 'Zestawienie skopiowane'
+        : lang === 'ua'
+          ? 'Акт звірки скопійовано'
+          : 'Акт сверки скопирован'
+    );
+    window.setTimeout(() => setReconcileCopied(false), 2200);
+  };
+
   return (
     <div className="space-y-5">
       {/* Top Header Banner */}
@@ -843,6 +1021,21 @@ export function PayoutsTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={openReconcileModal}
+            disabled={payouts.length === 0}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-purple-300 bg-[#F3E8FF] px-3.5 py-2 text-xs font-extrabold text-[#6B21A8] transition-colors hover:bg-[#E9D5FF] disabled:opacity-50 whitespace-nowrap"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            <span>
+              {lang === 'pl'
+                ? 'Zestawienie dla agencji'
+                : lang === 'ua'
+                  ? 'Акт звірки'
+                  : 'Акт сверки'}
+            </span>
+          </button>
           <button
             type="button"
             onClick={handleExportCsv}
@@ -1889,6 +2082,207 @@ export function PayoutsTab({
                   </button>
                 </div>
               </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Agency Reconciliation Statement ("Акт сверки") Modal */}
+      <AnimatePresence>
+        {reconcileOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setReconcileOpen(false)}
+              className="fixed inset-0 bg-[#2E1065]/45 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 12 }}
+              className="glass-panel-strong relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl shadow-2xl"
+            >
+              <div className="flex items-center justify-between gap-3 border-b border-amber-900/15 bg-[#EFE1B8]/90 px-6 py-4">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#9333EA] text-white">
+                    <FileSpreadsheet className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-extrabold text-[#2E1065]">
+                      {lang === 'pl'
+                        ? 'Zestawienie do rozliczenia z agencją'
+                        : lang === 'ua'
+                          ? 'Акт звірки для агентства в 1 клік'
+                          : 'Акт сверки для агентства в 1 клик'}
+                    </h2>
+                    <p className="text-[11px] font-medium text-[#5B3E82]">
+                      {lang === 'pl'
+                        ? 'Gotowy wykaz pracowników i kwot do wysłania na WhatsApp lub e-mail'
+                        : lang === 'ua'
+                          ? 'Готовий список працівників і сум для відправки координатору'
+                          : 'Готовый список сотрудников и сумм для отправки координатору агентства'}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setReconcileOpen(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-4 overflow-y-auto p-6">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                      {lang === 'pl' ? 'Agencja' : lang === 'ua' ? 'Агентство' : 'Агентство'}
+                    </label>
+                    <select
+                      value={reconcileAgency}
+                      onChange={(e) => setReconcileAgency(e.target.value)}
+                      className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                    >
+                      <option value="">{t.allAgencies}</option>
+                      {agencyOptions.map((name) => (
+                        <option key={name} value={name}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                      {lang === 'pl' ? 'Okres' : lang === 'ua' ? 'Період' : 'Период'}
+                    </label>
+                    <select
+                      value={reconcileMonth}
+                      onChange={(e) => setReconcileMonth(e.target.value)}
+                      className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 font-mono text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                    >
+                      <option value="">{t.allMonths}</option>
+                      {monthOptions.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                      {lang === 'pl'
+                        ? 'Język tekstu'
+                        : lang === 'ua'
+                          ? 'Мова тексту'
+                          : 'Язык текста'}
+                    </label>
+                    <div className="grid grid-cols-3 gap-1 rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
+                      {(['ru', 'ua', 'pl'] as Language[]).map((code) => (
+                        <button
+                          key={code}
+                          type="button"
+                          onClick={() => setReconcileLang(code)}
+                          className={`rounded-lg py-1.5 text-xs font-extrabold uppercase transition-colors ${
+                            reconcileLang === code
+                              ? 'bg-[#9333EA] text-white'
+                              : 'text-[#5B3E82] hover:bg-[#F3E8FF]'
+                          }`}
+                        >
+                          {code}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-900/15 bg-[#EFE1B8]/70 px-3.5 py-2.5 text-xs">
+                  <label className="inline-flex cursor-pointer items-center gap-2 font-bold text-[#2E1065]">
+                    <input
+                      type="checkbox"
+                      checked={reconcileOnlyUnpaid}
+                      onChange={(e) => setReconcileOnlyUnpaid(e.target.checked)}
+                      className="h-4 w-4 accent-[#9333EA]"
+                    />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Tylko nieopłacone pozycje'
+                        : lang === 'ua'
+                          ? 'Тільки неоплачені позиції'
+                          : 'Только неоплаченные позиции'}
+                    </span>
+                  </label>
+
+                  <span className="font-mono font-extrabold text-[#6B21A8] tabular-nums">
+                    {reconcileItems.length} {t.peopleCount} ·{' '}
+                    {sumByCurrency(reconcileItems)
+                      .map((r) => formatMoney(r.total, r.currency))
+                      .join(' + ')}
+                  </span>
+                </div>
+
+                <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-2xl border border-amber-900/20 bg-[#FFF8E6] p-4 font-sans text-xs leading-relaxed text-[#2E1065]">
+                  {reconcileStatementText}
+                </pre>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-amber-900/15 bg-[#EFE1B8]/90 px-6 py-4">
+                <div className="text-[11px] font-semibold text-[#5B3E82]">
+                  {reconcileMatchedAgency?.phone ? (
+                    <span>
+                      📞 {reconcileMatchedAgency.coordinatorName || reconcileMatchedAgency.name}:{' '}
+                      <strong className="font-mono">{reconcileMatchedAgency.phone}</strong>
+                    </span>
+                  ) : (
+                    <span>
+                      {lang === 'pl'
+                        ? 'Możesz zapisać telefon koordynatora w zakładce Agencje'
+                        : lang === 'ua'
+                          ? 'Телефон координатора можна зберегти у вкладці «Агентства»'
+                          : 'Телефон координатора можно сохранить во вкладке «Агентства»'}
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyReconcile}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#2E1065] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#4C1D95]"
+                  >
+                    {reconcileCopied ? (
+                      <Check className="h-4 w-4 text-emerald-300" />
+                    ) : (
+                      <Copy className="h-4 w-4" />
+                    )}
+                    <span>
+                      {lang === 'pl'
+                        ? 'Kopiuj zestawienie'
+                        : lang === 'ua'
+                          ? 'Копіювати акт'
+                          : 'Копировать акт'}
+                    </span>
+                  </button>
+
+                  <a
+                    href={
+                      reconcileMatchedAgency?.phone
+                        ? `${buildWhatsAppLink(reconcileMatchedAgency.phone)}?text=${encodeURIComponent(reconcileStatementText)}`
+                        : `https://wa.me/?text=${encodeURIComponent(reconcileStatementText)}`
+                    }
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#166534] px-4 py-2 text-xs font-extrabold text-white hover:opacity-90"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    <span>WhatsApp</span>
+                  </a>
+                </div>
+              </div>
             </motion.div>
           </div>
         )}

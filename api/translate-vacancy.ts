@@ -102,7 +102,7 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     ].join('\n');
 
     const systemInstruction = [
-      'You are a professional recruitment translator for a Polish staffing agency (Poland Work).',
+      'You are a professional recruitment translator for a European staffing agency (Help Work — Poland & EU).',
       'Translate job vacancy fields accurately and idiomatically into Ukrainian (ua), Polish (pl), and Russian (ru).',
       'Rules:',
       '- Automatically detect the input language; keep the original language version accurate and polished.',

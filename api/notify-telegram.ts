@@ -68,7 +68,13 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     }
 
     const vacancyLabel = clampString(body.vacancyLabel, 240) || 'Анкета в базу (общая)';
-    const sphereLabel = clampString(body.sphereLabel, 120) || '—';
+    const sphereLabel = clampString(body.sphereLabel, 240) || '—';
+    const applicantTypeLabel = clampString(body.applicantTypeLabel, 80);
+    const citizenshipLabel = clampString(body.citizenshipLabel, 100);
+    const locationLabel = clampString(body.locationLabel, 80);
+    const urgencyLabel = clampString(body.urgencyLabel, 80);
+    const relocationLabel = clampString(body.relocationLabel, 180);
+    const workConditionsLabel = clampString(body.workConditionsLabel, 180);
     const currentCity = clampString(body.currentCity, 100) || '—';
     const ageNum =
       typeof body.age === 'number' && Number.isFinite(body.age) && body.age >= 16 && body.age <= 90
@@ -81,6 +87,8 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     const housingLabel = clampString(body.housingLabel, 40) || '—';
     const experience = clampString(body.experience, 1000);
     const comment = clampString(body.comment, 1000);
+    const leadSourceLabel = clampString(body.leadSourceLabel, 80);
+    const referredBy = clampString(body.referredBy, 120);
     const activeMessengers = clampString(body.activeMessengers, 80);
     const telegramUsername = clampString(body.telegramUsername, 80);
 
@@ -89,13 +97,19 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     const viberUrl = digits ? `viber://chat?number=%2B${digits}` : '';
 
     const lines = [
-      `💜 <b>Новая заявка Poland Work</b>`,
+      `💜 <b>Новая заявка Help Work</b>`,
       `📌 <b>Вакансия:</b> ${escapeTelegramHtml(vacancyLabel)}`,
       ``,
       `👤 <b>Кандидат:</b> ${escapeTelegramHtml(fullName)}`,
+      applicantTypeLabel ? `👥 <b>Кто ищет:</b> ${escapeTelegramHtml(applicantTypeLabel)}` : '',
+      citizenshipLabel ? `🏳️ <b>Гражданство:</b> ${escapeTelegramHtml(citizenshipLabel)}` : '',
       ageNum ? `🎂 <b>Возраст:</b> ${ageNum}` : '',
+      locationLabel ? `🌍 <b>Где сейчас:</b> ${escapeTelegramHtml(locationLabel)}` : '',
+      urgencyLabel ? `⏱ <b>Выход:</b> ${escapeTelegramHtml(urgencyLabel)}` : '',
       `📍 <b>Город сейчас:</b> ${escapeTelegramHtml(currentCity)}`,
-      `💼 <b>Сфера:</b> ${escapeTelegramHtml(sphereLabel)}`,
+      relocationLabel ? `🧭 <b>Переезд:</b> ${escapeTelegramHtml(relocationLabel)}` : '',
+      `💼 <b>Сферы:</b> ${escapeTelegramHtml(sphereLabel)}`,
+      workConditionsLabel ? `⚙️ <b>Условия:</b> ${escapeTelegramHtml(workConditionsLabel)}` : '',
       `📄 <b>Документы:</b> ${escapeTelegramHtml(documentLabel)}`,
       `🗣 <b>Польский:</b> ${escapeTelegramHtml(polishLabel)}`,
       `🩺 <b>Санкнижка:</b> ${escapeTelegramHtml(sanepidLabel)}`,
@@ -103,6 +117,8 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       `🏠 <b>Нужно жильё:</b> ${escapeTelegramHtml(housingLabel)}`,
       experience ? `🛠 <b>Опыт:</b> ${escapeTelegramHtml(experience)}` : '',
       comment ? `💬 <b>Комментарий:</b> ${escapeTelegramHtml(comment)}` : '',
+      leadSourceLabel ? `📣 <b>Источник:</b> ${escapeTelegramHtml(leadSourceLabel)}` : '',
+      referredBy ? `🤝 <b>Рекомендация:</b> ${escapeTelegramHtml(referredBy)}` : '',
       ``,
       `📞 <b>Телефон:</b> <code>${escapeTelegramHtml(phone)}</code>`,
       activeMessengers ? `📲 <b>Мессенджеры:</b> ${escapeTelegramHtml(activeMessengers)}` : '',

@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
+  BarChart3,
   BellRing,
   Briefcase,
   Building2,
@@ -10,10 +12,12 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Edit3,
   MessageCircle,
   Phone,
   PhoneCall,
   Plus,
+  RefreshCw,
   Sun,
   Truck,
   UserPlus,
@@ -38,6 +42,7 @@ import {
   getExpiryInfo,
   isIsoToday,
 } from '../../utils/dateUtils';
+import { getLeadSourceLabel, sanitizeLeadSource } from '../../utils/leadSource';
 
 interface DashboardTabProps {
   lang: Language;
@@ -51,6 +56,9 @@ interface DashboardTabProps {
   onGoToVacancies: () => void;
   onGoToPayouts: () => void;
   onCreateVacancy: () => void;
+  onEditVacancy?: (vacancyId: string) => void;
+  onRefreshVacancy?: (vacancyId: string, nextArrivalDate?: string) => void;
+  onToggleArchiveVacancy?: (vacancyId: string) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -84,6 +92,9 @@ export function DashboardTab({
   onGoToVacancies,
   onGoToPayouts,
   onCreateVacancy,
+  onEditVacancy,
+  onRefreshVacancy,
+  onToggleArchiveVacancy,
   onShowToast,
 }: DashboardTabProps) {
   const dict = translations[lang];
@@ -203,6 +214,40 @@ export function DashboardTab({
     todayDuePayouts.length +
     todayArrivals.length +
     unansweredNewCandidates.length;
+
+  // Vacancy Freshness Monitor: active vacancies with past nextArrivalDate or >14 days without update
+  const staleVacancies = vacancies
+    .filter((v) => v.status === 'active')
+    .map((v) => {
+      const arrivalInfo = v.nextArrivalDate ? getExpiryInfo(v.nextArrivalDate) : null;
+      const arrivalPassed =
+        arrivalInfo !== null &&
+        arrivalInfo.hasDate &&
+        arrivalInfo.daysRemaining !== null &&
+        arrivalInfo.daysRemaining < 0;
+      const refIso = v.updatedAt || v.createdAt;
+      const refMs = new Date(refIso).getTime();
+      const daysSinceUpdate = Number.isFinite(refMs)
+        ? Math.floor((nowMs - refMs) / (1000 * 60 * 60 * 24))
+        : 0;
+      const isOld = daysSinceUpdate >= 14;
+      return { vacancy: v, arrivalPassed, daysSinceUpdate, isOld };
+    })
+    .filter((item) => item.arrivalPassed || item.isOld)
+    .sort((a, b) => Number(b.arrivalPassed) - Number(a.arrivalPassed) || b.daysSinceUpdate - a.daysSinceUpdate);
+
+  // Lead Source Channel Analytics
+  const channelStats = (() => {
+    const map = new Map<string, { code: string; total: number; employed: number }>();
+    candidates.forEach((c) => {
+      const code = sanitizeLeadSource(c.leadSource) || 'direct';
+      const entry = map.get(code) || { code, total: 0, employed: 0 };
+      entry.total += 1;
+      if (c.status === 'employed') entry.employed += 1;
+      map.set(code, entry);
+    });
+    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+  })();
 
   const findAgencyByName = (name: string): PartnerAgency | undefined => {
     const clean = name.trim().toLowerCase();
@@ -923,6 +968,112 @@ export function DashboardTab({
         )}
       </section>
 
+      {/* Vacancy Freshness Monitor */}
+      {staleVacancies.length > 0 && (
+        <section className="glass-panel rounded-2xl border border-amber-400/75 p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/35 pb-3.5">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-900">
+                <Clock className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-extrabold text-[#2E1065]">
+                  {lang === 'pl'
+                    ? 'Kontrola aktualności ofert pracy'
+                    : lang === 'ua'
+                      ? 'Контроль актуальності вакансій'
+                      : 'Контроль актуальности вакансий'}
+                </h3>
+                <p className="text-[11px] font-medium text-[#6B4C8A]">
+                  {lang === 'pl'
+                    ? 'Aktywne oferty z minioną datą przyjazdu lub nieaktualizowane ponad 14 dni'
+                    : lang === 'ua'
+                      ? 'Активні вакансії з минулою датою заїзду або без оновлення понад 14 днів'
+                      : 'Активные вакансии с прошедшей датой заезда или без обновления более 14 дней'}
+                </p>
+              </div>
+            </div>
+            <span className="rounded-md border border-amber-400 bg-amber-100 px-2.5 py-0.5 font-mono text-xs font-extrabold text-amber-950 tabular-nums">
+              {staleVacancies.length}
+            </span>
+          </div>
+
+          <div className="mt-3 divide-y divide-amber-900/10">
+            {staleVacancies.slice(0, 6).map(({ vacancy: v, arrivalPassed, daysSinceUpdate }) => (
+              <div
+                key={v.id}
+                className="flex flex-col justify-between gap-2.5 py-2.5 sm:flex-row sm:items-center"
+              >
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-extrabold text-[#2E1065]">
+                    {pickLocalized(v.title, lang)}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {arrivalPassed && (
+                      <span className="rounded-md bg-rose-100 px-1.5 py-0.5 font-bold text-rose-800">
+                        {lang === 'pl'
+                          ? `Data przyjazdu minęła (${formatShortDate(v.nextArrivalDate || '', lang)})`
+                          : lang === 'ua'
+                            ? `Дата заїзду минула (${formatShortDate(v.nextArrivalDate || '', lang)})`
+                            : `Дата заезда прошла (${formatShortDate(v.nextArrivalDate || '', lang)})`}
+                      </span>
+                    )}
+                    {daysSinceUpdate >= 14 && (
+                      <span className="rounded-md bg-amber-100 px-1.5 py-0.5 font-bold text-amber-950">
+                        {lang === 'pl'
+                          ? `Bez zmian: ${daysSinceUpdate} dni`
+                          : lang === 'ua'
+                            ? `Без оновлення: ${daysSinceUpdate} дн.`
+                            : `Без обновления: ${daysSinceUpdate} дн.`}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {onRefreshVacancy && (
+                    <button
+                      type="button"
+                      onClick={() => onRefreshVacancy(v.id, arrivalPassed ? '' : v.nextArrivalDate)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 whitespace-nowrap"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Aktualna'
+                          : lang === 'ua'
+                            ? 'Оновити дату'
+                            : 'Обновить дату'}
+                      </span>
+                    </button>
+                  )}
+                  {onEditVacancy && (
+                    <button
+                      type="button"
+                      onClick={() => onEditVacancy(v.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-purple-300 bg-[#F3E8FF] px-2.5 py-1.5 text-[11px] font-bold text-[#6B21A8] hover:bg-[#E9D5FF]"
+                    >
+                      <Edit3 className="h-3 w-3" />
+                      <span>{lang === 'pl' ? 'Edytuj' : lang === 'ua' ? 'Змінити' : 'Изменить'}</span>
+                    </button>
+                  )}
+                  {onToggleArchiveVacancy && (
+                    <button
+                      type="button"
+                      onClick={() => onToggleArchiveVacancy(v.id)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2.5 py-1.5 text-[11px] font-bold text-[#5B3E82] hover:bg-rose-50 hover:text-rose-700"
+                    >
+                      <Archive className="h-3 w-3" />
+                      <span>{lang === 'pl' ? 'Archiwum' : lang === 'ua' ? 'В архів' : 'В архив'}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Prominent Document Expiry Reminder Widget */}
       <section className="glass-panel-strong rounded-3xl p-6">
         <div className="flex flex-wrap items-start justify-between gap-4 border-b border-purple-200/80 pb-4">
@@ -1133,6 +1284,81 @@ export function DashboardTab({
           </div>
         </section>
       </div>
+
+      {/* Lead Source Channel Analytics */}
+      {channelStats.length > 0 && (
+        <section className="glass-panel rounded-3xl p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-purple-200/75 pb-3.5">
+            <div className="flex items-center gap-2.5">
+              <BarChart3 className="h-5 w-5 text-[#9333EA]" />
+              <div>
+                <h3 className="text-base font-extrabold text-[#2E1065]">
+                  {lang === 'pl'
+                    ? 'Źródła zgłoszeń (kanały reklamy)'
+                    : lang === 'ua'
+                      ? 'Джерела заявок (аналітика каналів)'
+                      : 'Источники заявок (аналитика каналов)'}
+                </h3>
+                <p className="text-xs text-[#6B4C8A]">
+                  {lang === 'pl'
+                    ? 'Skąd przychodzą kandydaci i jaki kanał daje najwięcej zatrudnień'
+                    : lang === 'ua'
+                      ? 'Звідки приходять кандидати та який канал дає найбільше працевлаштувань'
+                      : 'Откуда приходят кандидаты и какой канал даёт больше всего выходов на работу'}
+                </p>
+              </div>
+            </div>
+            <span className="font-mono text-xs font-bold text-[#7E22CE] tabular-nums">
+              {totalCandidatesCount}
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 gap-3.5 md:grid-cols-2">
+            {channelStats.map((row) => {
+              const sharePct =
+                totalCandidatesCount > 0 ? Math.round((row.total / totalCandidatesCount) * 100) : 0;
+              const convPct = row.total > 0 ? Math.round((row.employed / row.total) * 100) : 0;
+              return (
+                <div
+                  key={row.code}
+                  className="rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/60 p-3.5"
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-extrabold text-[#2E1065]">
+                      {getLeadSourceLabel(row.code, lang)}
+                    </span>
+                    <span className="font-mono font-bold text-[#5B3E82] tabular-nums">
+                      {row.total} ({sharePct}%)
+                    </span>
+                  </div>
+                  <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-purple-100">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#9333EA] to-[#C084FC]"
+                      style={{ width: `${Math.max(sharePct, 4)}%` }}
+                    />
+                  </div>
+                  <div className="mt-1.5 flex items-center justify-between text-[11px] font-semibold text-[#6B4C8A]">
+                    <span>
+                      {lang === 'pl'
+                        ? `Zatrudnieni: ${row.employed}`
+                        : lang === 'ua'
+                          ? `Працевлаштовано: ${row.employed}`
+                          : `Трудоустроено: ${row.employed}`}
+                    </span>
+                    <span className="font-mono font-bold text-emerald-800 tabular-nums">
+                      {lang === 'pl'
+                        ? `Konwersja: ${convPct}%`
+                        : lang === 'ua'
+                          ? `Конверсія: ${convPct}%`
+                          : `Конверсия: ${convPct}%`}
+                    </span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

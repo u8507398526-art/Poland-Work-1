@@ -36,6 +36,7 @@ import {
   PayoutCurrency,
   PayoutWorkStage,
   PreferredHours,
+  RecruiterMessageTemplate,
   RelocationReadiness,
   StartUrgency,
   TelegramSettings,
@@ -138,6 +139,7 @@ export function sanitizeVacancyPayload(v: Vacancy): Vacancy {
       )
     ).slice(0, 6),
     acceptedCitizenshipOther: clamp(v.acceptedCitizenshipOther, 120),
+    updatedAt: clamp(v.updatedAt || v.createdAt || new Date().toISOString(), 64),
   };
 }
 
@@ -260,6 +262,8 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
     documentExpiryType: c.documentExpiryType,
     nextCallDate: clamp(c.nextCallDate, 20),
     contactLogs: logs,
+    leadSource: clamp(c.leadSource, 40) || 'direct',
+    referredBy: clamp(c.referredBy, 120),
   };
 }
 
@@ -360,6 +364,7 @@ export function subscribeVacancies(
               ? raw.acceptedCitizenships.filter((c) => ALLOWED_CITIZENSHIPS.includes(c))
               : [],
             acceptedCitizenshipOther: raw.acceptedCitizenshipOther ?? '',
+            updatedAt: raw.updatedAt || raw.createdAt || '',
           } as Vacancy;
         })
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -414,6 +419,8 @@ export function subscribeCandidates(
             reputationTags: Array.isArray(raw.reputationTags)
               ? raw.reputationTags.filter((tag) => ALLOWED_REPUTATION_TAGS.includes(tag))
               : [],
+            leadSource: raw.leadSource || 'direct',
+            referredBy: raw.referredBy || '',
           } as Candidate;
         })
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
@@ -450,6 +457,66 @@ export function subscribePrivateTelegram(
       else handleFirestoreError(error, OperationType.GET, path);
     }
   );
+}
+
+export function subscribePrivateMessageTemplates(
+  onData: (templates: RecruiterMessageTemplate[] | null) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const path = 'private_config/templates';
+  return onSnapshot(
+    doc(firestoreDb, 'private_config', 'templates'),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const data = snap.data() as { templates?: unknown };
+      if (!Array.isArray(data.templates)) {
+        onData(null);
+        return;
+      }
+      const cleaned: RecruiterMessageTemplate[] = data.templates
+        .slice(0, 20)
+        .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+        .map((item, idx) => ({
+          id: sanitizeId(String(item.id || `tpl-${idx + 1}`), 'tpl'),
+          title: clamp(String(item.title || ''), 120),
+          body: clamp(String(item.body || ''), 2000),
+        }))
+        .filter((item) => item.title && item.body);
+      onData(cleaned);
+    },
+    (error) => {
+      if (onError) onError(error);
+      else handleFirestoreError(error, OperationType.GET, path);
+    }
+  );
+}
+
+export async function savePrivateMessageTemplatesToCloud(
+  templates: RecruiterMessageTemplate[]
+): Promise<void> {
+  const path = 'private_config/templates';
+  const cleaned = templates
+    .slice(0, 20)
+    .map((item, idx) => ({
+      id: sanitizeId(item.id || `tpl-${idx + 1}`, 'tpl'),
+      title: clamp(item.title, 120),
+      body: clamp(item.body, 2000),
+    }))
+    .filter((item) => item.title && item.body);
+
+  const payload = {
+    templates: cleaned,
+    updatedAt: new Date().toISOString(),
+  };
+
+  try {
+    await setDoc(doc(firestoreDb, 'private_config', 'templates'), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
 }
 
 export function subscribeVacancyNotes(
@@ -853,6 +920,7 @@ export async function saveVacancyToCloud(vacancy: Vacancy): Promise<void> {
         hasPit0Bonus: Boolean(clean.hasPit0Bonus),
         acceptedCitizenships: clean.acceptedCitizenships || [],
         acceptedCitizenshipOther: clean.acceptedCitizenshipOther || '',
+        updatedAt: new Date().toISOString(),
       });
     } else {
       await setDoc(ref, clean);
@@ -903,6 +971,8 @@ export async function updateCandidateInCloud(candidate: Candidate): Promise<void
       contactLogs: clean.contactLogs,
       citizenship: clean.citizenship || '',
       citizenshipOther: clean.citizenshipOther || '',
+      leadSource: clean.leadSource || 'direct',
+      referredBy: clean.referredBy || '',
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);

@@ -61,7 +61,7 @@ service cloud.firestore {
           'nextArrivalDate', 'spotsLeft', 'requiresSanepid',
           'locationRequirement', 'shiftType', 'workHours', 'temperatureType',
           'polishRequirement', 'requiredDriverCategories', 'hasPit0Bonus',
-          'acceptedCitizenships', 'acceptedCitizenshipOther'
+          'acceptedCitizenships', 'acceptedCitizenshipOther', 'updatedAt'
         ]) &&
         data.id == vacancyId &&
         isValidId(data.id) &&
@@ -95,7 +95,8 @@ service cloud.firestore {
           data.acceptedCitizenships.size() <= 6 &&
           (data.acceptedCitizenships.size() == 0 || data.acceptedCitizenships.hasOnly(['PL', 'UA', 'BY', 'MD', 'GE', 'OTHER']))
         )) &&
-        (!('acceptedCitizenshipOther' in data) || (data.acceptedCitizenshipOther is string && data.acceptedCitizenshipOther.size() <= 120));
+        (!('acceptedCitizenshipOther' in data) || (data.acceptedCitizenshipOther is string && data.acceptedCitizenshipOther.size() <= 120)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
     function isValidMessengers(m) {
@@ -126,7 +127,8 @@ service cloud.firestore {
           'experience', 'documentStatus', 'polishLevel', 'sanepid',
           'hasDriverLicense', 'driverCategories', 'hasOwnCar', 'needsHousing',
           'comment', 'rodoAccepted', 'status', 'recruiterNotes', 'reputationTags',
-          'documentExpiryDate', 'documentExpiryType', 'nextCallDate', 'contactLogs'
+          'documentExpiryDate', 'documentExpiryType', 'nextCallDate', 'contactLogs',
+          'leadSource', 'referredBy'
         ]) &&
         data.id == candidateId &&
         isValidId(data.id) &&
@@ -188,7 +190,9 @@ service cloud.firestore {
         data.documentExpiryType in ['work_visa', 'karta_pobytu', 'biometrics', 'pesel_ukr', 'work_permit', 'other'] &&
         data.nextCallDate is string && data.nextCallDate.size() <= 20 &&
         data.contactLogs is list && data.contactLogs.size() <= 30 &&
-        (data.contactLogs.size() == 0 || data.contactLogs[0] is map);
+        (data.contactLogs.size() == 0 || data.contactLogs[0] is map) &&
+        (!('leadSource' in data) || (data.leadSource is string && data.leadSource.size() <= 40)) &&
+        (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 120));
     }
 
     function isValidPublicCandidateCreate(data, candidateId) {
@@ -233,6 +237,20 @@ service cloud.firestore {
         data.telegram.chatId is string && data.telegram.chatId.size() <= 80 &&
         data.telegram.enabled is bool &&
         data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidMessageTemplatesConfig(data) {
+      return data.keys().hasAll(['templates', 'updatedAt']) &&
+        data.keys().hasOnly(['templates', 'updatedAt']) &&
+        data.templates is list &&
+        data.templates.size() <= 20 &&
+        (data.templates.size() == 0 || data.templates[0] is map) &&
+        data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 64;
+    }
+
+    function isValidPrivateConfigDoc(data, configId) {
+      return (configId == 'telegram' && isValidPrivateConfig(data)) ||
+        (configId == 'templates' && isValidMessageTemplatesConfig(data));
     }
 
     function isValidAdminRecord(data) {
@@ -326,7 +344,7 @@ service cloud.firestore {
           'nextArrivalDate', 'spotsLeft', 'requiresSanepid',
           'locationRequirement', 'shiftType', 'workHours', 'temperatureType',
           'polishRequirement', 'requiredDriverCategories', 'hasPit0Bonus',
-          'acceptedCitizenships', 'acceptedCitizenshipOther'
+          'acceptedCitizenships', 'acceptedCitizenshipOther', 'updatedAt'
         ]);
       allow delete: if isValidId(vacancyId) && isAdmin();
     }
@@ -346,7 +364,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly([
           'status', 'recruiterNotes', 'reputationTags', 'documentExpiryDate',
           'documentExpiryType', 'nextCallDate', 'contactLogs',
-          'citizenship', 'citizenshipOther'
+          'citizenship', 'citizenshipOther', 'leadSource', 'referredBy'
         ]);
       allow delete: if isValidId(candidateId) && isAdmin();
     }
@@ -364,16 +382,17 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // --- Collection 4: Private Admin Config (Telegram bot credentials) ---
+    // --- Collection 4: Private Admin Config (Telegram bot credentials & quick message templates) ---
     match /private_config/{configId} {
-      allow get: if isValidId(configId) && configId == 'telegram' && isAdmin();
+      allow get: if isValidId(configId) && configId in ['telegram', 'templates'] && isAdmin();
       allow list: if false;
-      allow create: if isValidId(configId) && configId == 'telegram' && isValidPrivateConfig(incoming()) && isAdmin();
-      allow update: if isValidPrivateConfig(incoming()) &&
+      allow create: if isValidId(configId) && isValidPrivateConfigDoc(incoming(), configId) && isAdmin();
+      allow update: if isValidPrivateConfigDoc(incoming(), configId) &&
         isValidId(configId) &&
-        configId == 'telegram' &&
-        isAdmin() &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['telegram', 'updatedAt']);
+        isAdmin() && (
+          (configId == 'telegram' && incoming().diff(existing()).affectedKeys().hasOnly(['telegram', 'updatedAt'])) ||
+          (configId == 'templates' && incoming().diff(existing()).affectedKeys().hasOnly(['templates', 'updatedAt']))
+        );
       allow delete: if false;
     }
 

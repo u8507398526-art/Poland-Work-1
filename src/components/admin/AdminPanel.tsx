@@ -19,11 +19,13 @@ import {
   City,
   Language,
   PartnerAgency,
+  RecruiterMessageTemplate,
   TelegramSettings,
   Vacancy,
   VacancyPrivateNote,
 } from '../../types';
 import { getExpiryInfo } from '../../utils/dateUtils';
+import { PWAInstallButton } from '../PWAInstallButton';
 import { DashboardTab } from './DashboardTab';
 import { VacanciesTab } from './VacanciesTab';
 import { CandidatesTab } from './CandidatesTab';
@@ -42,14 +44,16 @@ interface AdminPanelProps {
   vacancyNotes: Record<string, VacancyPrivateNote>;
   agencies: PartnerAgency[];
   payouts: CandidatePayout[];
+  messageTemplates: RecruiterMessageTemplate[];
   currencyRates: CurrencyRates;
   onSaveCurrencyRates: (rates: CurrencyRates) => void;
   onExitToSite: () => void;
   onLogout: () => void;
   onSaveVacancy: (
     vacancy: Vacancy,
-    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null }
-  ) => void;
+    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null },
+    options?: { silent?: boolean }
+  ) => Promise<void> | void;
   onSaveVacancyNote: (
     vacancyId: string,
     factoryName: string,
@@ -58,6 +62,8 @@ interface AdminPanelProps {
   ) => void;
   onDuplicateVacancy: (vacancy: Vacancy) => void;
   onToggleArchive: (vacancyId: string) => void;
+  onRefreshVacancy?: (vacancyId: string, nextArrivalDate?: string) => void;
+  onDecrementVacancySpots?: (vacancyId: string) => void;
   onDeleteVacancy: (vacancyId: string) => void;
   onCreateCandidate: (candidate: Candidate) => Promise<void> | void;
   onUpdateCandidate: (candidate: Candidate) => void;
@@ -68,7 +74,8 @@ interface AdminPanelProps {
   onDeletePayout: (payoutId: string) => Promise<void> | void;
   onSaveContacts: (contacts: AgencyContacts) => void;
   onUpdateTelegram: (telegram: TelegramSettings) => void;
-  onSaveCities: (cities: City[]) => void;
+  onSaveMessageTemplates: (templates: RecruiterMessageTemplate[]) => Promise<void> | void;
+  onSaveCities: (cities: City[]) => Promise<void> | void;
   onSaveCategories: (categories: Category[]) => void;
   onImportDatabase: (newDb: AppDatabase) => void;
   onResetDemo: () => void;
@@ -85,6 +92,7 @@ export function AdminPanel({
   vacancyNotes,
   agencies,
   payouts,
+  messageTemplates,
   currencyRates,
   onSaveCurrencyRates,
   onExitToSite,
@@ -93,6 +101,8 @@ export function AdminPanel({
   onSaveVacancyNote,
   onDuplicateVacancy,
   onToggleArchive,
+  onRefreshVacancy,
+  onDecrementVacancySpots,
   onDeleteVacancy,
   onCreateCandidate,
   onUpdateCandidate,
@@ -103,6 +113,7 @@ export function AdminPanel({
   onDeletePayout,
   onSaveContacts,
   onUpdateTelegram,
+  onSaveMessageTemplates,
   onSaveCities,
   onSaveCategories,
   onImportDatabase,
@@ -114,6 +125,7 @@ export function AdminPanel({
   const dict = translations[lang];
   const [activeTab, setActiveTab] = useState<AdminTabId>('dashboard');
   const [jumpCandidateId, setJumpCandidateId] = useState<string | null>(null);
+  const [jumpEditVacancyId, setJumpEditVacancyId] = useState<string | null>(null);
   const [jumpAgencyFilter, setJumpAgencyFilter] = useState<string>('');
   const [autoOpenCreateVacancy, setAutoOpenCreateVacancy] = useState(false);
 
@@ -200,6 +212,8 @@ export function AdminPanel({
                 </button>
               ))}
             </div>
+
+            <PWAInstallButton lang={lang} compact alwaysShowGuideFallback />
 
             <button
               type="button"
@@ -305,6 +319,12 @@ export function AdminPanel({
                 setAutoOpenCreateVacancy(true);
                 setActiveTab('vacancies');
               }}
+              onEditVacancy={(vacancyId) => {
+                setJumpEditVacancyId(vacancyId);
+                setActiveTab('vacancies');
+              }}
+              onRefreshVacancy={onRefreshVacancy}
+              onToggleArchiveVacancy={onToggleArchive}
               onShowToast={onShowToast}
             />
           )}
@@ -319,10 +339,14 @@ export function AdminPanel({
               categories={db.categories}
               autoOpenCreate={autoOpenCreateVacancy}
               onConsumeAutoOpenCreate={() => setAutoOpenCreateVacancy(false)}
+              initialEditVacancyId={jumpEditVacancyId}
+              onClearInitialEditVacancy={() => setJumpEditVacancyId(null)}
               onSaveVacancy={onSaveVacancy}
               onSaveVacancyNote={onSaveVacancyNote}
+              onSaveCities={onSaveCities}
               onDuplicateVacancy={onDuplicateVacancy}
               onToggleArchive={onToggleArchive}
+              onRefreshVacancy={onRefreshVacancy}
               onDeleteVacancy={onDeleteVacancy}
               onOpenCandidate={handleOpenCandidate}
               onShowToast={onShowToast}
@@ -337,6 +361,7 @@ export function AdminPanel({
               vacancyNotes={vacancyNotes}
               agencies={agencies}
               payouts={payouts}
+              messageTemplates={messageTemplates}
               cities={db.cities}
               categories={db.categories}
               initialSelectedCandidateId={jumpCandidateId}
@@ -346,6 +371,7 @@ export function AdminPanel({
               onCreateCandidate={onCreateCandidate}
               onUpdateCandidate={onUpdateCandidate}
               onDeleteCandidate={onDeleteCandidate}
+              onDecrementVacancySpots={onDecrementVacancySpots}
               onSavePayout={onSavePayout}
               onDeletePayout={onDeletePayout}
               onShowToast={onShowToast}
@@ -385,10 +411,12 @@ export function AdminPanel({
             <SettingsTab
               lang={lang}
               db={db}
+              messageTemplates={messageTemplates}
               currencyRates={currencyRates}
               onSaveCurrencyRates={onSaveCurrencyRates}
               onSaveContacts={onSaveContacts}
               onUpdateTelegram={onUpdateTelegram}
+              onSaveMessageTemplates={onSaveMessageTemplates}
               onSaveCities={onSaveCities}
               onSaveCategories={onSaveCategories}
               onImportDatabase={onImportDatabase}

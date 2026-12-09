@@ -9,19 +9,23 @@ import {
   Edit3,
   ExternalLink,
   Eye,
+  FileSpreadsheet,
   Languages,
   Link2,
   Loader2,
   Lock,
   Plus,
+  RefreshCw,
   RotateCcw,
   Search,
   Sparkles,
   Stethoscope,
   Trash2,
   UserCheck,
+  Wand2,
   X,
 } from 'lucide-react';
+import { auth } from '../../firebase';
 import { pickLocalized, translations } from '../../i18n/translations';
 import {
   Candidate,
@@ -56,6 +60,7 @@ import { formatDayMonth, formatSpotsLeft } from '../../utils/dateUtils';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
 import { matchCandidatesForVacancy, ReserveMatchModal } from './ReserveMatchModal';
 import { SocialPostModal } from './SocialPostModal';
+import { VacancyBulkImportModal } from './VacancyBulkImportModal';
 
 interface VacanciesTabProps {
   lang: Language;
@@ -66,18 +71,23 @@ interface VacanciesTabProps {
   categories: Category[];
   autoOpenCreate?: boolean;
   onConsumeAutoOpenCreate?: () => void;
+  initialEditVacancyId?: string | null;
+  onClearInitialEditVacancy?: () => void;
   onSaveVacancy: (
     vacancy: Vacancy,
-    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null }
-  ) => void;
+    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null },
+    options?: { silent?: boolean }
+  ) => Promise<void> | void;
   onSaveVacancyNote: (
     vacancyId: string,
     factoryName: string,
     note: string,
     maxAgeLimit?: number | null
   ) => void;
+  onSaveCities: (cities: City[]) => Promise<void> | void;
   onDuplicateVacancy: (vacancy: Vacancy) => void;
   onToggleArchive: (vacancyId: string) => void;
+  onRefreshVacancy?: (vacancyId: string, nextArrivalDate?: string) => void;
   onDeleteVacancy: (vacancyId: string) => void;
   onOpenCandidate: (candidateId: string) => void;
   onShowToast: (msg: string) => void;
@@ -128,10 +138,14 @@ export function VacanciesTab({
   categories,
   autoOpenCreate,
   onConsumeAutoOpenCreate,
+  initialEditVacancyId,
+  onClearInitialEditVacancy,
   onSaveVacancy,
   onSaveVacancyNote,
+  onSaveCities,
   onDuplicateVacancy,
   onToggleArchive,
+  onRefreshVacancy,
   onDeleteVacancy,
   onOpenCandidate,
   onShowToast,
@@ -149,6 +163,7 @@ export function VacanciesTab({
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'no_sanepid_first' | 'city_asc'>('newest');
   const [postVacancy, setPostVacancy] = useState<Vacancy | null>(null);
   const [matchVacancy, setMatchVacancy] = useState<Vacancy | null>(null);
+  const [bulkImportOpen, setBulkImportOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
 
@@ -166,6 +181,12 @@ export function VacanciesTab({
   const [autoTranslateOnSave, setAutoTranslateOnSave] = useState(true);
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState<string | null>(null);
+
+  // AI Quick Parser state (paste raw text from agency Telegram/Viber)
+  const [showAiParser, setShowAiParser] = useState(false);
+  const [rawAgencyText, setRawAgencyText] = useState('');
+  const [parsingAgencyText, setParsingAgencyText] = useState(false);
+  const [parseError, setParseError] = useState<string | null>(null);
 
   const [title, setTitle] = useState<LocalizedText>(emptyLocalized());
   const [salary, setSalary] = useState<LocalizedText>(emptyLocalized());
@@ -430,6 +451,9 @@ export function VacanciesTab({
     setPrivateFactoryName('');
     setPrivateNote('');
     setPrivateMaxAgeLimit('');
+    setShowAiParser(true);
+    setRawAgencyText('');
+    setParseError(null);
     setEditorOpen(true);
   };
 
@@ -440,6 +464,17 @@ export function VacanciesTab({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoOpenCreate]);
+
+  useEffect(() => {
+    if (initialEditVacancyId) {
+      const target = vacancies.find((v) => v.id === initialEditVacancyId);
+      if (target) {
+        openEdit(target);
+      }
+      onClearInitialEditVacancy?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialEditVacancyId]);
 
   const openEdit = (v: Vacancy) => {
     setEditingId(v.id);
@@ -477,6 +512,9 @@ export function VacanciesTab({
     setPrivateNote(vacancyNotes[v.id]?.note || '');
     const savedLimit = vacancyNotes[v.id]?.maxAgeLimit;
     setPrivateMaxAgeLimit(typeof savedLimit === 'number' && savedLimit > 0 ? String(savedLimit) : '');
+    setShowAiParser(false);
+    setRawAgencyText('');
+    setParseError(null);
     setEditorOpen(true);
   };
 
@@ -567,6 +605,107 @@ export function VacanciesTab({
     }
   };
 
+  const handleParseAgencyText = async () => {
+    const trimmed = rawAgencyText.trim();
+    if (trimmed.length < 15) {
+      setParseError('Вставьте текст вакансии от агентства (минимум 15 символов).');
+      return;
+    }
+    setParseError(null);
+    setParsingAgencyText(true);
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) {
+        throw new Error('Нужна авторизация администратора.');
+      }
+
+      const res = await fetch('/api/parse-vacancy', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          rawText: trimmed.slice(0, 6000),
+          cities: cities.map((c) => ({
+            id: c.id,
+            name: `${c.name.ru} / ${c.name.pl} / ${c.name.ua}`,
+          })),
+          categories: categories.map((cat) => ({
+            id: cat.id,
+            name: `${cat.name.ru} / ${cat.name.pl}`,
+          })),
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || `HTTP ${res.status}`);
+      }
+
+      if (data.title) setTitle(data.title);
+      if (data.salary) setSalary(data.salary);
+      if (data.shortDescription) setShortDesc(data.shortDescription);
+      if (data.fullDescription) setFullDesc(data.fullDescription);
+      setMultiLang(true);
+      setAutoTranslateOnSave(false);
+
+      if (data.matchedCityId) {
+        const matchedCity = cities.find((c) => c.id === data.matchedCityId);
+        if (matchedCity) {
+          setEditorCountryCode(getCityCountryCode(matchedCity));
+          setCityId(matchedCity.id);
+        }
+      }
+      if (data.matchedCategoryId && categories.some((c) => c.id === data.matchedCategoryId)) {
+        setCategoryId(data.matchedCategoryId);
+      }
+      if (Array.isArray(data.tags) && data.tags.length > 0) {
+        setTags(data.tags);
+      }
+      if (typeof data.nextArrivalDate === 'string' && data.nextArrivalDate) {
+        setNextArrivalDate(data.nextArrivalDate);
+      }
+      if (typeof data.spotsLeft === 'number' && data.spotsLeft >= 0) {
+        setSpotsLeft(String(data.spotsLeft));
+      }
+      if (typeof data.requiresSanepid === 'boolean') {
+        setRequiresSanepid(data.requiresSanepid);
+      }
+      if (data.locationRequirement) setLocationRequirement(data.locationRequirement);
+      if (data.shiftType) setShiftType(data.shiftType);
+      if (data.workHours) setWorkHours(data.workHours);
+      if (data.temperatureType) setTemperatureType(data.temperatureType);
+      if (data.polishRequirement) setPolishRequirement(data.polishRequirement);
+      if (Array.isArray(data.requiredDriverCategories)) {
+        setRequiredDriverCategories(data.requiredDriverCategories);
+      }
+      if (typeof data.hasPit0Bonus === 'boolean') {
+        setHasPit0Bonus(data.hasPit0Bonus);
+      }
+      if (Array.isArray(data.acceptedCitizenships)) {
+        setAcceptedCitizenships(data.acceptedCitizenships);
+      }
+      if (typeof data.acceptedCitizenshipOther === 'string') {
+        setAcceptedCitizenshipOther(data.acceptedCitizenshipOther);
+      }
+      if (typeof data.factoryName === 'string' && data.factoryName) {
+        setPrivateFactoryName(data.factoryName);
+      }
+      if (typeof data.maxAgeLimit === 'number' && data.maxAgeLimit >= 18) {
+        setPrivateMaxAgeLimit(String(data.maxAgeLimit));
+      }
+
+      setShowAiParser(false);
+      onShowToast('Вакансия разобрана и переведена на RU / UA / PL! Проверьте поля и сохраните.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Ошибка разбора текста';
+      setParseError(msg);
+    } finally {
+      setParsingAgencyText(false);
+    }
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const fallbackTitle = title.ru || title.ua || title.pl;
@@ -652,6 +791,7 @@ export function VacanciesTab({
           ? acceptedCitizenshipOther.trim().slice(0, 120)
           : '',
         createdAt: existing?.createdAt || new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
       },
       {
         factoryName: privateFactoryName.trim(),
@@ -774,14 +914,31 @@ export function VacanciesTab({
             </select>
           </div>
 
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-sm font-bold text-white shadow-sm shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{vt.addNew}</span>
-          </button>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setBulkImportOpen(true)}
+              className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-500/60 bg-emerald-50 px-3.5 py-2 text-sm font-bold text-emerald-900 shadow-xs transition-colors hover:bg-emerald-100 whitespace-nowrap"
+            >
+              <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
+              <span>
+                {lang === 'pl'
+                  ? 'Import z Excel / CSV'
+                  : lang === 'ua'
+                    ? 'Імпорт з Excel / CSV'
+                    : 'Импорт из Excel / CSV'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-sm font-bold text-white shadow-sm shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+            >
+              <Plus className="h-4 w-4" />
+              <span>{vt.addNew}</span>
+            </button>
+          </div>
         </div>
 
         {/* Fast 1-click Sphere & Sanepid priority filter chips */}
@@ -1224,6 +1381,30 @@ export function VacanciesTab({
 
                 {/* Actions — explicit readable labels for Edit, Delete, Link & Post */}
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {v.status === 'active' &&
+                    onRefreshVacancy &&
+                    (() => {
+                      const todayIso = new Date().toISOString().slice(0, 10);
+                      const lastRef = v.updatedAt || v.createdAt;
+                      const ageDays = lastRef
+                        ? Math.floor((Date.now() - new Date(lastRef).getTime()) / (1000 * 60 * 60 * 24))
+                        : 0;
+                      const isExpiredArrival = Boolean(v.nextArrivalDate && v.nextArrivalDate < todayIso);
+                      const isStale = ageDays >= 14 || isExpiredArrival;
+                      if (!isStale) return null;
+                      return (
+                        <button
+                          type="button"
+                          onClick={() => onRefreshVacancy(v.id)}
+                          title="Подтвердить актуальность вакансии на сегодня"
+                          className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-amber-500/70 bg-amber-100/95 px-3 py-1.5 text-xs font-extrabold text-amber-950 transition-colors hover:bg-amber-200 whitespace-nowrap"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>{isExpiredArrival ? 'Заезд прошёл' : `Обновить (${ageDays}д)`}</span>
+                        </button>
+                      );
+                    })()}
+
                   <button
                     type="button"
                     onClick={() => openEdit(v)}
@@ -1374,6 +1555,93 @@ export function VacanciesTab({
 
               <form onSubmit={handleSave} className="flex flex-1 flex-col overflow-hidden">
                 <div className="space-y-4 overflow-y-auto p-6">
+                  {/* AI Quick Vacancy Parser from raw agency Telegram/Viber text */}
+                  <div className="rounded-2xl border-2 border-purple-400/70 bg-gradient-to-br from-[#F3E8FF]/90 to-[#FAF0D7]/90 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowAiParser((prev) => !prev)}
+                        className="inline-flex items-center gap-2 text-left text-xs font-extrabold text-[#581C87]"
+                      >
+                        <Wand2 className="h-4 w-4 shrink-0 text-[#9333EA]" />
+                        <span>
+                          {lang === 'pl'
+                            ? '✨ Wklej opis od agencji — AI wypełni formularz i przetłumaczy na UA/PL/RU'
+                            : lang === 'ua'
+                              ? '✨ Вставити текст від агентства — ІІ заповнить усе і перекладе на RU/UA/PL'
+                              : '✨ Вставить текст от агентства — ИИ заполнит всё и переведёт на RU/UA/PL'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setShowAiParser((prev) => !prev)}
+                        className="rounded-lg border border-purple-300 bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#6B21A8] hover:bg-[#F3E8FF]"
+                      >
+                        {showAiParser
+                          ? lang === 'pl'
+                            ? 'Zwiń'
+                            : lang === 'ua'
+                              ? 'Згорнути'
+                              : 'Свернуть'
+                          : lang === 'pl'
+                            ? 'Otwórz'
+                            : lang === 'ua'
+                              ? 'Відкрити'
+                              : 'Открыть'}
+                      </button>
+                    </div>
+
+                    {showAiParser && (
+                      <div className="mt-3 space-y-2.5">
+                        <textarea
+                          rows={4}
+                          maxLength={6000}
+                          value={rawAgencyText}
+                          onChange={(e) => setRawAgencyText(e.target.value)}
+                          placeholder={
+                            lang === 'pl'
+                              ? 'Wklej tutaj wiadomość z Telegrama/Vibera od agencji (stawka, miasto, zmiany, wymagania, zakład, wiek)...'
+                              : lang === 'ua'
+                                ? 'Вставте сюди повідомлення з Telegram/Viber від агентства (ставка, місто, зміни, завод, обмеження віку)...'
+                                : 'Вставьте сюда сырое сообщение из Telegram/Viber от агентства (ставка, город, смены, завод, возраст, гражданство)...'
+                          }
+                          className="w-full rounded-xl border border-purple-300/80 bg-white/95 px-3 py-2 text-xs font-medium text-[#2E1065] placeholder:text-[#6B4C8A]/75 focus:border-[#9333EA] focus:outline-none"
+                        />
+                        {parseError && (
+                          <div className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">
+                            {parseError}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-semibold text-[#5B3E82]">
+                            {lang === 'pl'
+                              ? 'Nazwa zakładu i limit wieku trafią tylko do prywatnych notatek CRM.'
+                              : lang === 'ua'
+                                ? 'Назва заводу та віковий ліміт потраплять лише у приватні нотатки CRM.'
+                                : 'Название завода и возрастной лимит попадут только в приватные заметки CRM.'}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={parsingAgencyText || rawAgencyText.trim().length < 15}
+                            onClick={handleParseAgencyText}
+                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-1.5 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-55"
+                          >
+                            {parsingAgencyText ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Sparkles className="h-3.5 w-3.5" />
+                            )}
+                            <span>
+                              {parsingAgencyText
+                                ? 'Разбираю и перевожу...'
+                                : 'Разобрать и заполнить поля'}
+                            </span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="space-y-3 rounded-2xl border border-amber-900/20 bg-[#F3E4BE]/90 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
@@ -2246,6 +2514,19 @@ export function VacanciesTab({
         lang={lang}
         onClose={() => setMatchVacancy(null)}
         onOpenCandidate={onOpenCandidate}
+        onShowToast={onShowToast}
+      />
+
+      {/* Bulk Excel (.xlsx) / CSV Vacancy Importer Modal */}
+      <VacancyBulkImportModal
+        isOpen={bulkImportOpen}
+        lang={lang}
+        cities={cities}
+        categories={categories}
+        existingVacancies={vacancies}
+        onClose={() => setBulkImportOpen(false)}
+        onSaveCities={onSaveCities}
+        onSaveVacancy={onSaveVacancy}
         onShowToast={onShowToast}
       />
     </div>

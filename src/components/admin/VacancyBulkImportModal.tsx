@@ -1,0 +1,1106 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  AlertTriangle,
+  Building2,
+  Calendar,
+  Check,
+  CheckCircle2,
+  Eye,
+  FileSpreadsheet,
+  Loader2,
+  Lock,
+  MapPin,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Stethoscope,
+  Upload,
+  Users,
+  X,
+} from 'lucide-react';
+import { pickLocalized, translations } from '../../i18n/translations';
+import { Category, City, Language, Vacancy, VacancyStatus } from '../../types';
+import { formatAcceptedCitizenships } from '../../utils/citizenship';
+import { formatDayMonth } from '../../utils/dateUtils';
+import {
+  mapMatrixToImportedVacancies,
+  ParsedImportedVacancy,
+  readSpreadsheetToMatrix,
+} from '../../utils/vacancyTableImporter';
+
+interface VacancyBulkImportModalProps {
+  isOpen: boolean;
+  lang: Language;
+  cities: City[];
+  categories: Category[];
+  existingVacancies: Vacancy[];
+  onClose: () => void;
+  onSaveCities: (cities: City[]) => Promise<void> | void;
+  onSaveVacancy: (
+    vacancy: Vacancy,
+    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null },
+    options?: { silent?: boolean }
+  ) => Promise<void> | void;
+  onShowToast: (msg: string) => void;
+}
+
+const MAX_FIRESTORE_CITIES = 60;
+
+export function VacancyBulkImportModal({
+  isOpen,
+  lang,
+  cities,
+  categories,
+  existingVacancies,
+  onClose,
+  onSaveCities,
+  onSaveVacancy,
+  onShowToast,
+}: VacancyBulkImportModalProps) {
+  const dict = translations[lang];
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [fileName, setFileName] = useState<string>('');
+  const [rawMatrix, setRawMatrix] = useState<string[][] | null>(null);
+  const [parsingFile, setParsingFile] = useState(false);
+  const [parseError, setParseError] = useState<string | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const [agencyTag, setAgencyTag] = useState<string>('ITeria');
+  const [defaultStatus, setDefaultStatus] = useState<VacancyStatus>('active');
+  const [onlyActual, setOnlyActual] = useState<boolean>(true);
+  const [hideDuplicates, setHideDuplicates] = useState<boolean>(true);
+  const [search, setSearch] = useState<string>('');
+
+  const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [importedKeys, setImportedKeys] = useState<Set<string>>(new Set());
+  const [previewKey, setPreviewKey] = useState<string | null>(null);
+
+  const [importing, setImporting] = useState(false);
+  const [importProgress, setImportProgress] = useState<{ done: number; total: number }>({
+    done: 0,
+    total: 0,
+  });
+  const [importResult, setImportResult] = useState<{
+    imported: number;
+    failed: { title: string; reason: string }[];
+    addedCities: string[];
+  } | null>(null);
+
+  const parsedRows = useMemo<ParsedImportedVacancy[]>(() => {
+    if (!rawMatrix || rawMatrix.length < 2) return [];
+    return mapMatrixToImportedVacancies(rawMatrix, {
+      agencyTag,
+      existingCities: cities,
+      categories,
+      existingVacancies,
+      defaultStatus,
+    });
+  }, [rawMatrix, agencyTag, cities, categories, existingVacancies, defaultStatus]);
+
+  const visibleRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return parsedRows.filter((row) => {
+      if (onlyActual && !row.isActual) return false;
+      if (hideDuplicates && (row.isDuplicate || importedKeys.has(row.rowKey))) return false;
+      if (!q) return true;
+      return (
+        row.vacancy.title.ru.toLowerCase().includes(q) ||
+        row.rawCity.toLowerCase().includes(q) ||
+        row.resolvedCityLabel.toLowerCase().includes(q) ||
+        row.rawCompany.toLowerCase().includes(q) ||
+        row.sourceRowId.toLowerCase().includes(q) ||
+        row.vacancy.salary.ru.toLowerCase().includes(q)
+      );
+    });
+  }, [parsedRows, onlyActual, hideDuplicates, search, importedKeys]);
+
+  const previewItem = useMemo(() => {
+    if (previewKey) {
+      const found = parsedRows.find((r) => r.rowKey === previewKey);
+      if (found) return found;
+    }
+    return visibleRows[0] || parsedRows[0] || null;
+  }, [previewKey, parsedRows, visibleRows]);
+
+  const selectedItems = useMemo(
+    () =>
+      parsedRows.filter(
+        (row) => selectedKeys.has(row.rowKey) && !importedKeys.has(row.rowKey)
+      ),
+    [parsedRows, selectedKeys, importedKeys]
+  );
+
+  const stats = useMemo(() => {
+    const total = parsedRows.length;
+    const actual = parsedRows.filter((r) => r.isActual).length;
+    const duplicates = parsedRows.filter((r) => r.isDuplicate).length;
+    return { total, actual, duplicates };
+  }, [parsedRows]);
+
+  const handleFile = async (file: File) => {
+    setParsingFile(true);
+    setParseError(null);
+    setImportResult(null);
+    try {
+      const matrix = await readSpreadsheetToMatrix(file);
+      if (!matrix || matrix.length < 2) {
+        throw new Error(
+          lang === 'pl'
+            ? 'Plik jest pusty lub nie zawiera wierszy z ofertami.'
+            : lang === 'ua'
+              ? 'Файл порожній або не містить рядків із вакансіями.'
+              : 'Файл пустой или не содержит строк с вакансиями.'
+        );
+      }
+      setFileName(file.name);
+      setRawMatrix(matrix);
+      setSelectedKeys(new Set());
+      setImportedKeys(new Set());
+      setPreviewKey(null);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : lang === 'pl'
+            ? 'Nie udało się odczytać pliku. Użyj formatu .xlsx lub .csv.'
+            : lang === 'ua'
+              ? 'Не вдалося прочитати файл. Використовуйте формат .xlsx або .csv.'
+              : 'Не удалось прочитать файл. Используйте формат .xlsx или .csv.';
+      setParseError(msg);
+    } finally {
+      setParsingFile(false);
+    }
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      void handleFile(file);
+    }
+    e.target.value = '';
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void handleFile(file);
+    }
+  };
+
+  const toggleRowSelection = (rowKey: string) => {
+    setSelectedKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowKey)) next.delete(rowKey);
+      else next.add(rowKey);
+      return next;
+    });
+  };
+
+  const selectFirstN = (count: number) => {
+    const eligible = visibleRows.filter(
+      (r) => !r.isDuplicate && !importedKeys.has(r.rowKey)
+    );
+    const slice = eligible.slice(0, count);
+    setSelectedKeys(new Set(slice.map((r) => r.rowKey)));
+    if (slice[0]) {
+      setPreviewKey(slice[0].rowKey);
+    }
+  };
+
+  const selectAllVisible = () => {
+    const eligible = visibleRows.filter(
+      (r) => !r.isDuplicate && !importedKeys.has(r.rowKey)
+    );
+    setSelectedKeys(new Set(eligible.map((r) => r.rowKey)));
+    if (eligible[0] && !previewKey) {
+      setPreviewKey(eligible[0].rowKey);
+    }
+  };
+
+  const clearSelection = () => {
+    setSelectedKeys(new Set());
+  };
+
+  const handleImportSelected = async () => {
+    if (selectedItems.length === 0 || importing) return;
+    setImporting(true);
+    setImportResult(null);
+    setImportProgress({ done: 0, total: selectedItems.length });
+
+    const addedCities: string[] = [];
+    const availableCityIds = new Set(cities.map((c) => c.id));
+    const fallbackCityId =
+      cities.find((c) => c.id === 'warszawa')?.id ||
+      cities.find((c) => (c.countryCode || 'PL') === 'PL')?.id ||
+      cities[0]?.id ||
+      'warszawa';
+
+    // 1. Collect any missing major Polish hub cities needed by selected rows (respecting 60-city limit)
+    const hubsToAddMap = new Map<string, City>();
+    for (const item of selectedItems) {
+      if (
+        item.suggestedNewCity &&
+        !availableCityIds.has(item.suggestedNewCity.id) &&
+        !hubsToAddMap.has(item.suggestedNewCity.id)
+      ) {
+        if (cities.length + hubsToAddMap.size < MAX_FIRESTORE_CITIES) {
+          hubsToAddMap.set(item.suggestedNewCity.id, item.suggestedNewCity);
+        }
+      }
+    }
+
+    if (hubsToAddMap.size > 0) {
+      const newHubs = Array.from(hubsToAddMap.values());
+      try {
+        await onSaveCities([...cities, ...newHubs]);
+        newHubs.forEach((c) => {
+          availableCityIds.add(c.id);
+          addedCities.push(c.name.ru);
+        });
+      } catch (err) {
+        console.error('Failed to auto-add Polish hub cities:', err);
+      }
+    }
+
+    // 2. Save each selected vacancy + its strictly private CRM note sequentially
+    let importedCount = 0;
+    const failed: { title: string; reason: string }[] = [];
+    const newlyImportedKeys: string[] = [];
+
+    for (let i = 0; i < selectedItems.length; i += 1) {
+      const item = selectedItems[i];
+      const safeCityId = availableCityIds.has(item.vacancy.cityId)
+        ? item.vacancy.cityId
+        : fallbackCityId;
+
+      const vacancyToSave: Vacancy = {
+        ...item.vacancy,
+        cityId: safeCityId,
+      };
+
+      try {
+        await onSaveVacancy(vacancyToSave, item.privateNote, { silent: true });
+        importedCount += 1;
+        newlyImportedKeys.push(item.rowKey);
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : 'Ошибка сохранения в базу';
+        failed.push({ title: item.vacancy.title.ru, reason });
+      }
+      setImportProgress({ done: i + 1, total: selectedItems.length });
+    }
+
+    if (newlyImportedKeys.length > 0) {
+      setImportedKeys((prev) => {
+        const next = new Set(prev);
+        newlyImportedKeys.forEach((k) => next.add(k));
+        return next;
+      });
+      setSelectedKeys((prev) => {
+        const next = new Set(prev);
+        newlyImportedKeys.forEach((k) => next.delete(k));
+        return next;
+      });
+    }
+
+    setImportResult({
+      imported: importedCount,
+      failed,
+      addedCities,
+    });
+    setImporting(false);
+
+    if (importedCount > 0) {
+      const toastMsg =
+        lang === 'pl'
+          ? `Zaimportowano ofert: ${importedCount}`
+          : lang === 'ua'
+            ? `Імпортовано вакансій: ${importedCount}`
+            : `Импортировано вакансий: ${importedCount}`;
+      onShowToast(toastMsg);
+    }
+  };
+
+  const getCategoryLabel = (catId: string) => {
+    const found = categories.find((c) => c.id === catId);
+    return found ? pickLocalized(found.name, lang) : catId;
+  };
+
+  const shiftLabel = (shiftType: Vacancy['shiftType']) => {
+    if (shiftType === 'day_only') {
+      return lang === 'pl' ? 'Bez nocek' : lang === 'ua' ? 'Без нічних змін' : 'Без ночных смен';
+    }
+    return lang === 'pl' ? 'Zmiany dzienne i nocne' : lang === 'ua' ? 'Денні та нічні зміни' : 'Дневные и ночные смены';
+  };
+
+  const tempLabel = (temp: Vacancy['temperatureType']) => {
+    if (temp === 'cool') {
+      return lang === 'pl' ? 'Chłodnia / chłodny zakład' : lang === 'ua' ? 'Прохолодний цех' : 'Прохладный цех';
+    }
+    return lang === 'pl' ? 'Ciepłe pomieszczenie' : lang === 'ua' ? 'Тепле приміщення' : 'Тёплое помещение';
+  };
+
+  const polishLabel = (req: Vacancy['polishRequirement']) => {
+    if (req === 'conversational') {
+      return lang === 'pl' ? 'Polski komunikatywny' : lang === 'ua' ? 'Польська розмовна' : 'Польский разговорный';
+    }
+    if (req === 'basic') {
+      return lang === 'pl' ? 'Podstawowy polski' : lang === 'ua' ? 'Базова польська' : 'Базовый польский';
+    }
+    return lang === 'pl' ? 'Bez języka' : lang === 'ua' ? 'Без знання мови' : 'Без знания языка';
+  };
+
+  const handleClose = () => {
+    if (importing) return;
+    onClose();
+  };
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1E0A3C]/65 p-2 backdrop-blur-sm sm:p-4"
+          onClick={handleClose}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 12 }}
+            transition={{ duration: 0.18 }}
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[94vh] w-full max-w-[1320px] flex-col overflow-hidden rounded-3xl border border-amber-900/25 bg-[#FFF9ED] shadow-2xl"
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between gap-3 border-b border-amber-900/20 bg-gradient-to-r from-[#F6E8C3] via-[#FAF0D7] to-[#F3E8FF] px-5 py-4">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#9333EA] to-[#7E22CE] text-white shadow-sm">
+                  <FileSpreadsheet className="h-5 w-5" />
+                </div>
+                <div className="min-w-0">
+                  <h2 className="truncate text-base font-extrabold text-[#2E1065] sm:text-lg">
+                    {lang === 'pl'
+                      ? 'Import ofert z Excel (.xlsx) lub CSV'
+                      : lang === 'ua'
+                        ? 'Імпорт вакансій з Excel (.xlsx) або CSV'
+                        : 'Импорт вакансий из Excel (.xlsx) или CSV'}
+                  </h2>
+                  <p className="truncate text-xs text-[#6B4C8A]">
+                    {lang === 'pl'
+                      ? 'Wybierz potrzebne pozycje, sprawdź podgląd — B2B, nazwa firmy i agencja zapiszą się wyłącznie w prywatnej notatce CRM.'
+                      : lang === 'ua'
+                        ? 'Виберіть потрібні позиції та перевірте вигляд — B2B, назва компанії й агентство підуть лише у приватну нотатку CRM.'
+                        : 'Выберите нужные позиции и проверьте карточку — B2B, компания и агентство сохранятся только в приватной заметке CRM.'}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={importing}
+                onClick={handleClose}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF] disabled:opacity-50"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {/* Hidden File Input */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".xlsx,.xlsm,.csv,.txt"
+              onChange={handleFileInputChange}
+              className="hidden"
+            />
+
+            {/* Body */}
+            {!rawMatrix ? (
+              <div className="flex-1 overflow-y-auto p-6 sm:p-10">
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={handleDrop}
+                  className={`mx-auto flex max-w-2xl flex-col items-center justify-center rounded-3xl border-2 border-dashed p-8 text-center transition-colors sm:p-12 ${
+                    isDragging
+                      ? 'border-[#9333EA] bg-[#F3E8FF]/70'
+                      : 'border-amber-900/30 bg-[#FAF0D7]/70 hover:border-[#9333EA]/60'
+                  }`}
+                >
+                  <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white shadow-md">
+                    {parsingFile ? (
+                      <Loader2 className="h-8 w-8 animate-spin" />
+                    ) : (
+                      <Upload className="h-8 w-8" />
+                    )}
+                  </div>
+
+                  <h3 className="text-lg font-extrabold text-[#2E1065]">
+                    {lang === 'pl'
+                      ? 'Przeciągnij plik Excel (.xlsx) lub CSV tutaj'
+                      : lang === 'ua'
+                        ? 'Перетягніть таблицю Excel (.xlsx) або CSV сюди'
+                        : 'Перетащите таблицу Excel (.xlsx) или CSV сюда'}
+                  </h3>
+                  <p className="mt-2 max-w-md text-sm text-[#5B3E82]">
+                    {lang === 'pl'
+                      ? 'System rozpozna kolumny automatycznie: miasto, stawkę, liczbę miejsc, obywatelstwa, opis oraz ukryte dane B2B i nazwę firmy.'
+                      : lang === 'ua'
+                        ? 'Система автоматично розпізнає колонки: місто, ставку, кількість місць, громадянства, опис, а також приховані B2B та назву компанії.'
+                        : 'Система автоматически распознает колонки: город, ставку, количество мест, гражданства, описание, а также скрытые B2B и компанию.'}
+                  </p>
+
+                  <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                    <button
+                      type="button"
+                      disabled={parsingFile}
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-60"
+                    >
+                      <FileSpreadsheet className="h-4 w-4" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Wybierz plik Excel / CSV'
+                          : lang === 'ua'
+                            ? 'Вибрати файл Excel / CSV'
+                            : 'Выбрать файл Excel / CSV'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {parseError && (
+                    <div className="mt-5 flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-800">
+                      <AlertTriangle className="h-4 w-4 shrink-0" />
+                      <span>{parseError}</span>
+                    </div>
+                  )}
+
+                  {/* Privacy Guarantee Card */}
+                  <div className="mt-8 grid w-full grid-cols-1 gap-3 text-left sm:grid-cols-2">
+                    <div className="rounded-2xl border border-emerald-300/70 bg-emerald-50/80 p-4">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-900">
+                        <ShieldCheck className="h-4 w-4 text-emerald-700" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Pełna prywatność B2B'
+                            : lang === 'ua'
+                              ? 'Повна приватність B2B'
+                              : 'Полная приватность B2B'}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-emerald-800">
+                        {lang === 'pl'
+                          ? 'Stawka B2B, nazwa firmy, limit wieku i etykieta agencji (np. ITeria) trafiają wyłącznie do prywatnej notatki w CRM.'
+                          : lang === 'ua'
+                            ? 'Колонки B2B, назва компанії, вік і позначка агентства (напр. ITeria) зберігаються виключно у приватній нотатці CRM.'
+                            : 'Колонки B2B, название компании, возраст и пометка агентства (например, ITeria) сохраняются только в приватной заметке CRM.'}
+                      </p>
+                    </div>
+                    <div className="rounded-2xl border border-purple-300/70 bg-purple-50/80 p-4">
+                      <div className="flex items-center gap-2 text-xs font-extrabold text-[#2E1065]">
+                        <Sparkles className="h-4 w-4 text-[#9333EA]" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Wybór 1 próbnej lub po 10 sztuk'
+                            : lang === 'ua'
+                              ? 'Можна додати 1 пробну або перші 10'
+                              : 'Можно загрузить 1 пробную или первые 10'}
+                        </span>
+                      </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#5B3E82]">
+                        {lang === 'pl'
+                          ? 'Po wgraniu tabeli zaznaczysz dokładnie te wiersze, które chcesz dodać — lub wyślesz je najpierw jako szkic do archiwum.'
+                          : lang === 'ua'
+                            ? 'Після завантаження таблиці ви галочками оберете потрібні позиції — або зможете завантажити їх спочатку в архів для перевірки.'
+                            : 'После загрузки таблицы вы галочками выберете нужные позиции — или сможете загрузить их сначала в архив для проверки.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Settings & Controls Bar */}
+                <div className="space-y-3 border-b border-amber-900/15 bg-[#FAF0D7]/70 px-4 py-3 sm:px-5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    {/* Loaded file chip */}
+                    <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/60 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-900">
+                      <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                      <span className="max-w-[200px] truncate">{fileName}</span>
+                      <span className="rounded-md bg-emerald-200/80 px-1.5 py-0.5 font-mono text-[10px]">
+                        {stats.actual} / {stats.total}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={importing}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="ml-1 underline decoration-emerald-600/60 hover:text-emerald-700"
+                      >
+                        {lang === 'pl' ? 'Zmień' : lang === 'ua' ? 'Інший' : 'Другой'}
+                      </button>
+                    </div>
+
+                    {/* Private Agency Tag */}
+                    <label className="inline-flex items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FFF8E6] px-2.5 py-1 text-xs font-bold text-[#2E1065]">
+                      <Lock className="h-3.5 w-3.5 text-amber-700" />
+                      <span className="text-[#6B4C8A]">
+                        {lang === 'pl' ? 'Agencja:' : lang === 'ua' ? 'Агентство:' : 'Агентство:'}
+                      </span>
+                      <input
+                        type="text"
+                        value={agencyTag}
+                        disabled={importing}
+                        onChange={(e) => setAgencyTag(e.target.value)}
+                        placeholder="ITeria"
+                        className="w-28 bg-transparent font-extrabold text-[#2E1065] focus:outline-none"
+                      />
+                    </label>
+
+                    {/* Default Import Status Toggle */}
+                    <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FFF8E6] p-0.5 text-xs font-bold">
+                      <button
+                        type="button"
+                        disabled={importing}
+                        onClick={() => setDefaultStatus('active')}
+                        className={`rounded-lg px-2.5 py-1 transition-colors ${
+                          defaultStatus === 'active'
+                            ? 'bg-emerald-600 text-white'
+                            : 'text-[#5B3E82] hover:text-[#2E1065]'
+                        }`}
+                      >
+                        {lang === 'pl'
+                          ? 'Aktywne (na stronę)'
+                          : lang === 'ua'
+                            ? 'Активні (на вітрину)'
+                            : 'Активные (на сайт)'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={importing}
+                        onClick={() => setDefaultStatus('archived')}
+                        className={`rounded-lg px-2.5 py-1 transition-colors ${
+                          defaultStatus === 'archived'
+                            ? 'bg-amber-600 text-white'
+                            : 'text-[#5B3E82] hover:text-[#2E1065]'
+                        }`}
+                      >
+                        {lang === 'pl'
+                          ? 'Do archiwum (szkic)'
+                          : lang === 'ua'
+                            ? 'В архів (чернетка)'
+                            : 'В архив (черновик)'}
+                      </button>
+                    </div>
+
+                    {/* Checkboxes */}
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-[#3B1F60]">
+                      <input
+                        type="checkbox"
+                        checked={onlyActual}
+                        onChange={(e) => setOnlyActual(e.target.checked)}
+                        className="h-4 w-4 rounded border-amber-900/30 text-[#9333EA] focus:ring-[#9333EA]"
+                      />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Tylko aktualne'
+                          : lang === 'ua'
+                            ? 'Тільки актуальні'
+                            : 'Только актуальные'}
+                      </span>
+                    </label>
+
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-[#3B1F60]">
+                      <input
+                        type="checkbox"
+                        checked={hideDuplicates}
+                        onChange={(e) => setHideDuplicates(e.target.checked)}
+                        className="h-4 w-4 rounded border-amber-900/30 text-[#9333EA] focus:ring-[#9333EA]"
+                      />
+                      <span>
+                        {lang === 'pl'
+                          ? `Ukryj duplikaty (${stats.duplicates})`
+                          : lang === 'ua'
+                            ? `Сховати дублі (${stats.duplicates})`
+                            : `Скрыть дубли (${stats.duplicates})`}
+                      </span>
+                    </label>
+                  </div>
+
+                  {/* Quick Selection + Search Row */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative min-w-[200px] flex-1">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#6B4C8A]" />
+                      <input
+                        type="text"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        placeholder={
+                          lang === 'pl'
+                            ? 'Szukaj po nazwie, mieście, firmie, ID...'
+                            : lang === 'ua'
+                              ? 'Пошук за назвою, містом, компанією, ID...'
+                              : 'Поиск по названию, городу, компании, ID...'
+                        }
+                        className="w-full rounded-xl border border-amber-900/20 bg-[#FFF8E6] py-1.5 pl-8 pr-3 text-xs font-semibold text-[#2E1065] placeholder:text-[#8E73A8] focus:border-[#9333EA] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={importing || visibleRows.length === 0}
+                        onClick={() => selectFirstN(1)}
+                        className="rounded-xl border border-purple-300 bg-purple-100/90 px-3 py-1.5 text-xs font-extrabold text-[#6B21A8] hover:bg-purple-200/80 disabled:opacity-50"
+                      >
+                        {lang === 'pl'
+                          ? '1 próbna'
+                          : lang === 'ua'
+                            ? 'Вибрати 1 пробну'
+                            : 'Выбрать 1 пробную'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={importing || visibleRows.length === 0}
+                        onClick={() => selectFirstN(10)}
+                        className="rounded-xl border border-purple-300 bg-[#F3E8FF] px-3 py-1.5 text-xs font-extrabold text-[#7E22CE] hover:bg-purple-200/70 disabled:opacity-50"
+                      >
+                        {lang === 'pl'
+                          ? 'Pierwsze 10'
+                          : lang === 'ua'
+                            ? 'Перші 10'
+                            : 'Первые 10'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={importing || visibleRows.length === 0}
+                        onClick={selectAllVisible}
+                        className="rounded-xl border border-amber-900/20 bg-[#FFF8E6] px-3 py-1.5 text-xs font-bold text-[#3B1F60] hover:bg-[#F3E8FF] disabled:opacity-50"
+                      >
+                        {lang === 'pl'
+                          ? `Wszystkie (${visibleRows.length})`
+                          : lang === 'ua'
+                            ? `Усі показані (${visibleRows.length})`
+                            : `Все показанные (${visibleRows.length})`}
+                      </button>
+                      {selectedKeys.size > 0 && (
+                        <button
+                          type="button"
+                          disabled={importing}
+                          onClick={clearSelection}
+                          className="rounded-xl border border-rose-300/70 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-50"
+                        >
+                          {lang === 'pl' ? 'Odznacz' : lang === 'ua' ? 'Зняти все' : 'Снять все'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Result Banner */}
+                  {importResult && (
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 text-xs font-bold ${
+                        importResult.failed.length === 0
+                          ? 'border-emerald-400/70 bg-emerald-50 text-emerald-900'
+                          : 'border-amber-400/80 bg-amber-50 text-amber-950'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-700" />
+                        <span>
+                          {lang === 'pl'
+                            ? `Zapisano w CRM: ${importResult.imported}.`
+                            : lang === 'ua'
+                              ? `Збережено в CRM: ${importResult.imported}.`
+                              : `Сохранено в CRM: ${importResult.imported}.`}
+                          {importResult.addedCities.length > 0 &&
+                            ` (+ города: ${importResult.addedCities.join(', ')})`}
+                          {importResult.failed.length > 0 &&
+                            ` Ошибок: ${importResult.failed.length} (${importResult.failed[0].reason})`}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleClose}
+                        className="rounded-lg bg-emerald-700 px-3 py-1 text-white hover:bg-emerald-800"
+                      >
+                        {lang === 'pl'
+                          ? 'Przejdź do ofert'
+                          : lang === 'ua'
+                            ? 'Перейти до вакансій'
+                            : 'Перейти к вакансиям'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Split View: Selectable Rows + Live Public/Private Preview */}
+                <div className="grid min-h-0 flex-1 grid-cols-1 divide-y divide-amber-900/15 lg:grid-cols-12 lg:divide-x lg:divide-y-0">
+                  {/* Left Pane: Selectable Table Rows */}
+                  <div className="flex min-h-0 flex-col overflow-y-auto p-3 lg:col-span-7">
+                    {visibleRows.length === 0 ? (
+                      <div className="flex flex-1 flex-col items-center justify-center py-14 text-center text-sm text-[#6B4C8A]">
+                        <p className="font-bold">
+                          {lang === 'pl'
+                            ? 'Brak wierszy pasujących do filtrów'
+                            : lang === 'ua'
+                              ? 'Немає рядків за обраними фільтрами'
+                              : 'Нет строк по выбранным фильтрам'}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {visibleRows.map((row) => {
+                          const isChecked = selectedKeys.has(row.rowKey);
+                          const isImported = importedKeys.has(row.rowKey);
+                          const isPreviewed = previewItem?.rowKey === row.rowKey;
+                          const citText = formatAcceptedCitizenships(
+                            row.vacancy.acceptedCitizenships,
+                            row.vacancy.acceptedCitizenshipOther,
+                            lang
+                          );
+
+                          return (
+                            <div
+                              key={row.rowKey}
+                              onClick={() => setPreviewKey(row.rowKey)}
+                              className={`group flex cursor-pointer items-start gap-3 rounded-2xl border p-3 transition-all ${
+                                isPreviewed
+                                  ? 'border-[#9333EA] bg-[#F8F1FF] shadow-xs'
+                                  : isChecked
+                                    ? 'border-purple-300 bg-[#FFFDF7]'
+                                    : 'border-amber-900/15 bg-[#FFFDF7]/80 hover:border-purple-300/70'
+                              } ${isImported ? 'opacity-60' : ''}`}
+                            >
+                              {/* Checkbox */}
+                              <button
+                                type="button"
+                                disabled={importing || isImported}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleRowSelection(row.rowKey);
+                                }}
+                                className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                                  isImported
+                                    ? 'border-emerald-500 bg-emerald-500 text-white'
+                                    : isChecked
+                                      ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                      : 'border-amber-900/35 bg-white hover:border-[#9333EA]'
+                                }`}
+                                aria-label="Select row"
+                              >
+                                {(isChecked || isImported) && <Check className="h-3.5 w-3.5" />}
+                              </button>
+
+                              {/* Row Content */}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="rounded bg-amber-900/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#5B3E82]">
+                                    #{row.sourceRowId}
+                                  </span>
+                                  <h4 className="text-sm font-extrabold text-[#2E1065]">
+                                    {row.vacancy.title.ru}
+                                  </h4>
+                                  {row.isUrgent && (
+                                    <span className="rounded-md bg-rose-100 px-1.5 py-0.5 text-[10px] font-extrabold text-rose-800">
+                                      🔥 Срочно
+                                    </span>
+                                  )}
+                                  {!row.isActual && (
+                                    <span className="rounded-md bg-stone-200 px-1.5 py-0.5 text-[10px] font-bold text-stone-700">
+                                      Не актуально
+                                    </span>
+                                  )}
+                                  {row.isDuplicate && (
+                                    <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                                      Уже в CRM
+                                    </span>
+                                  )}
+                                  {isImported && (
+                                    <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                                      ✓ Добавлено
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5B3E82]">
+                                  <span className="inline-flex items-center gap-1 font-bold text-[#2E1065]">
+                                    <MapPin className="h-3 w-3 text-[#9333EA]" />
+                                    {row.resolvedCityLabel}
+                                    {row.suggestedNewCity && (
+                                      <span className="rounded bg-purple-100 px-1 text-[10px] font-bold text-[#7E22CE]">
+                                        +город
+                                      </span>
+                                    )}
+                                  </span>
+                                  <span className="font-extrabold text-emerald-800">
+                                    {row.vacancy.salary.ru}
+                                  </span>
+                                  {row.vacancy.spotsLeft !== null && row.vacancy.spotsLeft !== undefined && (
+                                    <span className="inline-flex items-center gap-1 text-[#6B4C8A]">
+                                      <Users className="h-3 w-3" />
+                                      {row.vacancy.spotsLeft} мест
+                                    </span>
+                                  )}
+                                  {citText && (
+                                    <span className="truncate max-w-[200px] text-[11px] text-[#6B4C8A]">
+                                      🛂 {citText}
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Strictly Private CRM Row Preview Strip */}
+                                <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-amber-300/70 bg-amber-50/80 px-2 py-1 text-[11px] font-semibold text-amber-950">
+                                  <Lock className="h-3 w-3 shrink-0 text-amber-700" />
+                                  <span className="truncate font-bold">
+                                    {row.privateNote.factoryName}
+                                  </span>
+                                  {row.rawB2B && (
+                                    <span className="rounded bg-amber-200/80 px-1.5 py-0.2 font-mono text-[10px] font-extrabold text-amber-950">
+                                      B2B: {row.rawB2B.replace(/\s+/g, ' ').slice(0, 36)}
+                                    </span>
+                                  )}
+                                  {row.privateNote.maxAgeLimit && (
+                                    <span className="text-[10px] text-amber-900">
+                                      · до {row.privateNote.maxAgeLimit} лет
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setPreviewKey(row.rowKey);
+                                }}
+                                className={`shrink-0 rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                  isPreviewed
+                                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+                                }`}
+                                title="Предпросмотр"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Right Pane: Live Public vs Private Card Preview */}
+                  <div className="flex min-h-0 flex-col overflow-y-auto bg-[#FFFBF2] p-4 lg:col-span-5">
+                    {!previewItem ? (
+                      <div className="flex flex-1 items-center justify-center text-xs text-[#6B4C8A]">
+                        Выберите строку слева для предпросмотра
+                      </div>
+                    ) : (
+                      <div className="space-y-4">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold uppercase tracking-wider text-[#6B4C8A]">
+                            {lang === 'pl'
+                              ? 'Podgląd karty oferty'
+                              : lang === 'ua'
+                                ? 'Попередній перегляд картки'
+                                : 'Предпросмотр карточки'}
+                          </span>
+                          <span className="font-mono text-xs font-bold text-[#6B4C8A]">
+                            Строка #{previewItem.sourceRowId}
+                          </span>
+                        </div>
+
+                        {/* Section 1: Private CRM Block */}
+                        <div className="rounded-2xl border border-amber-400/70 bg-amber-50/90 p-3.5">
+                          <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-950">
+                            <Lock className="h-3.5 w-3.5 text-amber-700" />
+                            <span>
+                              {lang === 'pl'
+                                ? 'TYLKO W CRM (ukryte przed kandydatami)'
+                                : lang === 'ua'
+                                  ? 'ЛИШЕ В CRM (приховано від кандидатів)'
+                                  : 'ТОЛЬКО В CRM (скрыто от клиентов)'}
+                            </span>
+                          </div>
+                          <div className="mt-2 space-y-1.5 text-xs text-amber-950">
+                            <div className="flex items-start gap-1.5">
+                              <Building2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-700" />
+                              <span>
+                                <strong>Агентство / Завод:</strong> {previewItem.privateNote.factoryName}
+                              </span>
+                            </div>
+                            {previewItem.privateNote.maxAgeLimit && (
+                              <div>
+                                <strong>Возрастной лимит:</strong> до{' '}
+                                {previewItem.privateNote.maxAgeLimit} лет
+                              </div>
+                            )}
+                            <pre className="whitespace-pre-wrap rounded-xl border border-amber-300/70 bg-white/80 p-2.5 font-sans text-[11px] leading-relaxed text-amber-950">
+                              {previewItem.privateNote.note}
+                            </pre>
+                          </div>
+                        </div>
+
+                        {/* Section 2: Public Storefront Card Preview */}
+                        <div className="rounded-2xl border border-purple-300/70 bg-white p-4 shadow-xs">
+                          <div className="mb-2 flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                              <ShieldCheck className="h-3 w-3" />
+                              Витрина сайта (видят кандидаты)
+                            </span>
+                            <span className="rounded-md bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-[#6B21A8]">
+                              {getCategoryLabel(previewItem.vacancy.categoryId)}
+                            </span>
+                          </div>
+
+                          <h3 className="text-base font-extrabold leading-snug text-[#2E1065]">
+                            {previewItem.vacancy.title.ru}
+                          </h3>
+
+                          <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-[#FAF0D7] px-2 py-1 font-bold text-[#2E1065]">
+                              <MapPin className="h-3.5 w-3.5 text-[#9333EA]" />
+                              {previewItem.resolvedCityLabel}
+                            </span>
+                            <span className="rounded-lg bg-emerald-100 px-2.5 py-1 font-extrabold text-emerald-900">
+                              {previewItem.vacancy.salary.ru}
+                            </span>
+                            {previewItem.vacancy.nextArrivalDate && (
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-purple-50 px-2 py-1 font-bold text-[#5B3E82]">
+                                <Calendar className="h-3.5 w-3.5 text-[#9333EA]" />
+                                {formatDayMonth(previewItem.vacancy.nextArrivalDate, lang)}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Tags & Conditions */}
+                          <div className="mt-3 flex flex-wrap gap-1.5">
+                            {previewItem.vacancy.tags.map((tag) => (
+                              <span
+                                key={tag}
+                                className="rounded-lg border border-purple-200 bg-[#F8F4FF] px-2 py-0.5 text-[11px] font-bold text-[#6B21A8]"
+                              >
+                                {dict.tags[tag]}
+                              </span>
+                            ))}
+                            <span className="rounded-lg border border-amber-900/15 bg-[#FAF0D7]/70 px-2 py-0.5 text-[11px] font-semibold text-[#5B3E82]">
+                              {shiftLabel(previewItem.vacancy.shiftType)}
+                            </span>
+                            <span className="rounded-lg border border-amber-900/15 bg-[#FAF0D7]/70 px-2 py-0.5 text-[11px] font-semibold text-[#5B3E82]">
+                              {tempLabel(previewItem.vacancy.temperatureType)}
+                            </span>
+                            <span className="rounded-lg border border-amber-900/15 bg-[#FAF0D7]/70 px-2 py-0.5 text-[11px] font-semibold text-[#5B3E82]">
+                              {polishLabel(previewItem.vacancy.polishRequirement)}
+                            </span>
+                            {previewItem.vacancy.requiresSanepid && (
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-900">
+                                <Stethoscope className="h-3 w-3" />
+                                Санкнижка
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Citizenships */}
+                          {previewItem.vacancy.acceptedCitizenships &&
+                            previewItem.vacancy.acceptedCitizenships.length > 0 && (
+                              <div className="mt-2.5 text-xs text-[#5B3E82]">
+                                <strong>Гражданства:</strong>{' '}
+                                {formatAcceptedCitizenships(
+                                  previewItem.vacancy.acceptedCitizenships,
+                                  previewItem.vacancy.acceptedCitizenshipOther,
+                                  lang
+                                )}
+                              </div>
+                            )}
+
+                          {/* Short description */}
+                          {previewItem.vacancy.shortDescription.ru && (
+                            <p className="mt-3 rounded-xl bg-[#FAF0D7]/60 p-2.5 text-xs font-semibold leading-relaxed text-[#3B1F60]">
+                              {previewItem.vacancy.shortDescription.ru}
+                            </p>
+                          )}
+
+                          {/* Full description */}
+                          <div className="mt-3">
+                            <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#6B4C8A]">
+                              Полное описание для кандидата
+                            </div>
+                            <div className="max-h-60 overflow-y-auto whitespace-pre-wrap rounded-xl border border-amber-900/15 bg-[#FFFDF8] p-3 text-xs leading-relaxed text-[#2E1065]">
+                              {previewItem.vacancy.fullDescription.ru}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Footer Action Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-900/20 bg-[#EFE1B8]/90 px-5 py-3.5">
+                  <div className="text-xs font-bold text-[#3B1F60]">
+                    {importing ? (
+                      <span className="inline-flex items-center gap-2 text-[#6B21A8]">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>
+                          {lang === 'pl'
+                            ? `Importowanie: ${importProgress.done} z ${importProgress.total}...`
+                            : lang === 'ua'
+                              ? `Імпортуємо: ${importProgress.done} з ${importProgress.total}...`
+                              : `Импортируем: ${importProgress.done} из ${importProgress.total}...`}
+                        </span>
+                      </span>
+                    ) : (
+                      <span>
+                        {lang === 'pl'
+                          ? `Zaznaczono do importu: ${selectedItems.length}`
+                          : lang === 'ua'
+                            ? `Обрано для імпорту: ${selectedItems.length}`
+                            : `Выбрано для импорта: ${selectedItems.length}`}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={importing}
+                      onClick={handleClose}
+                      className="min-h-[42px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-sm font-bold text-[#5B3E82] hover:bg-[#F3E8FF] disabled:opacity-50"
+                    >
+                      {lang === 'pl' ? 'Zamknij' : lang === 'ua' ? 'Закрити' : 'Закрыть'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={importing || selectedItems.length === 0}
+                      onClick={() => void handleImportSelected()}
+                      className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-sm font-bold text-white shadow-md shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-50"
+                    >
+                      {importing ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Upload className="h-4 w-4" />
+                      )}
+                      <span>
+                        {lang === 'pl'
+                          ? `Importuj wybrane (${selectedItems.length})`
+                          : lang === 'ua'
+                            ? `Імпортувати обрані (${selectedItems.length})`
+                            : `Импортировать выбранные (${selectedItems.length})`}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+}
