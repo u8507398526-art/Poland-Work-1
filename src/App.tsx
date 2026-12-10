@@ -159,13 +159,11 @@ export default function App() {
   const [onlyDayShifts, setOnlyDayShifts] = useState(false);
   const [onlyWarm, setOnlyWarm] = useState(false);
   const [noPolishRequired, setNoPolishRequired] = useState(false);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [sortBy, setSortBy] = useState<VacancySortMode>('newest');
   const [selectedTags, setSelectedTags] = useState<VacancyTag[]>([]);
-  const [showAllVacancies, setShowAllVacancies] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(20);
   const [checklistTab, setChecklistTab] = useState<'docs' | 'arrival_memo'>('docs');
-  const [isMobileViewport, setIsMobileViewport] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 768 : false
-  );
 
   // Public modals state
   const [detailVacancy, setDetailVacancy] = useState<Vacancy | null>(null);
@@ -222,31 +220,6 @@ export default function App() {
     localStorage.setItem('polandwork_lang', lang);
     document.documentElement.lang = lang === 'ua' ? 'uk' : lang;
   }, [lang]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || !window.matchMedia) return;
-    const mq = window.matchMedia('(max-width: 767px)');
-    const sync = () => setIsMobileViewport(mq.matches);
-    sync();
-    mq.addEventListener('change', sync);
-    return () => mq.removeEventListener('change', sync);
-  }, []);
-
-  useEffect(() => {
-    setShowAllVacancies(false);
-  }, [
-    searchQuery,
-    selectedCountry,
-    selectedCityId,
-    selectedCategoryId,
-    selectedAudience,
-    selectedCitizenship,
-    onlyDayShifts,
-    onlyWarm,
-    noPolishRequired,
-    sortBy,
-    selectedTags,
-  ]);
 
   // 1. Firebase Auth listener
   useEffect(() => {
@@ -574,6 +547,7 @@ export default function App() {
       if (onlyDayShifts && v.shiftType !== 'day_only') return false;
       if (onlyWarm && v.temperatureType === 'cool') return false;
       if (noPolishRequired && v.polishRequirement && v.polishRequirement !== 'none') return false;
+      if (onlyFavorites && !favoriteVacancyIds.includes(v.id)) return false;
       if (selectedTags.length > 0 && !selectedTags.every((t) => v.tags.includes(t))) {
         return false;
       }
@@ -643,6 +617,8 @@ export default function App() {
     onlyDayShifts,
     onlyWarm,
     noPolishRequired,
+    onlyFavorites,
+    favoriteVacancyIds,
     sortBy,
     selectedTags,
     db.cities,
@@ -650,11 +626,27 @@ export default function App() {
     lang,
   ]);
 
-  const initialVisibleVacancies = isMobileViewport ? 4 : 6;
-  const visibleVacancies = showAllVacancies
-    ? filteredVacancies
-    : filteredVacancies.slice(0, initialVisibleVacancies);
+  const PAGE_SIZE = 20;
+  const visibleVacancies = filteredVacancies.slice(0, visibleLimit);
   const hiddenVacanciesCount = Math.max(0, filteredVacancies.length - visibleVacancies.length);
+
+  // Reset pagination to first 20 whenever filters or sorting change
+  useEffect(() => {
+    setVisibleLimit(PAGE_SIZE);
+  }, [
+    searchQuery,
+    selectedCountry,
+    selectedCityId,
+    selectedCategoryId,
+    selectedAudience,
+    selectedCitizenship,
+    onlyDayShifts,
+    onlyWarm,
+    noPolishRequired,
+    onlyFavorites,
+    sortBy,
+    selectedTags,
+  ]);
 
   const hasActiveFilters =
     Boolean(searchQuery.trim()) ||
@@ -666,6 +658,7 @@ export default function App() {
     onlyDayShifts ||
     onlyWarm ||
     noPolishRequired ||
+    onlyFavorites ||
     sortBy !== 'newest' ||
     selectedTags.length > 0;
 
@@ -685,8 +678,10 @@ export default function App() {
     setOnlyDayShifts(false);
     setOnlyWarm(false);
     setNoPolishRequired(false);
+    setOnlyFavorites(false);
     setSortBy('newest');
     setSelectedTags([]);
+    setVisibleLimit(PAGE_SIZE);
   };
 
   const favoriteVacancies = useMemo(
@@ -1577,6 +1572,42 @@ export default function App() {
                           ? 'Без польської'
                           : 'Без польского'}
                     </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setOnlyFavorites((prev) => !prev)}
+                      className={`inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-3 py-1 text-xs font-extrabold transition-all whitespace-nowrap ${
+                        onlyFavorites
+                          ? 'border-rose-500 bg-rose-600 text-white shadow-sm'
+                          : favoriteVacancies.length > 0
+                            ? 'border-rose-300 bg-rose-50 text-rose-800 hover:border-rose-400 hover:bg-rose-100'
+                            : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#3B1F60] hover:border-rose-300 hover:bg-rose-50'
+                      }`}
+                    >
+                      <Heart
+                        className={`h-3.5 w-3.5 ${
+                          onlyFavorites
+                            ? 'fill-white text-white'
+                            : favoriteVacancies.length > 0
+                              ? 'fill-rose-500 text-rose-600'
+                              : 'text-rose-500'
+                        }`}
+                      />
+                      <span>
+                        {lang === 'pl' ? 'Ulubione' : lang === 'ua' ? 'Обране' : 'Избранное'}
+                      </span>
+                      {favoriteVacancies.length > 0 && (
+                        <span
+                          className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                            onlyFavorites
+                              ? 'bg-white/25 text-white'
+                              : 'bg-rose-200/80 text-rose-900'
+                          }`}
+                        >
+                          {favoriteVacancies.length}
+                        </span>
+                      )}
+                    </button>
                   </div>
                 </div>
 
@@ -1708,7 +1739,7 @@ export default function App() {
                     </AnimatePresence>
                   </motion.div>
 
-                  {filteredVacancies.length > initialVisibleVacancies && (
+                  {filteredVacancies.length > PAGE_SIZE && (
                     <div className="mt-8 flex flex-col items-center justify-center gap-3">
                       <p className="font-mono text-xs font-bold text-[#4A2B73] tabular-nums">
                         {dict.filters.showingOf
@@ -1716,31 +1747,46 @@ export default function App() {
                           .replace('{total}', String(filteredVacancies.length))}
                       </p>
 
-                      {!showAllVacancies ? (
-                        <button
-                          type="button"
-                          onClick={() => setShowAllVacancies(true)}
-                          className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-7 py-3 text-sm font-extrabold text-white shadow-lg shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-purple-500/35 active:scale-[0.98]"
-                        >
-                          <span>
-                            {dict.filters.showAllVacancies} (+{hiddenVacanciesCount})
-                          </span>
-                          <ChevronDown className="h-4 w-4 shrink-0" />
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowAllVacancies(false);
-                            const el = document.getElementById('vacancies');
-                            el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                          }}
-                          className="glass-panel inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-purple-400/55 px-6 py-2.5 text-sm font-extrabold text-[#2E1065] transition-colors hover:border-[#9333EA] hover:bg-[#F3E8FF]"
-                        >
-                          <span>{dict.filters.collapseVacancies}</span>
-                          <ChevronUp className="h-4 w-4 shrink-0 text-[#9333EA]" />
-                        </button>
-                      )}
+                      <div className="flex flex-wrap items-center justify-center gap-2.5">
+                        {hiddenVacanciesCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setVisibleLimit((prev) => prev + PAGE_SIZE)}
+                            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-7 py-3 text-sm font-extrabold text-white shadow-lg shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-purple-500/35 active:scale-[0.98]"
+                          >
+                            <span>
+                              {lang === 'pl'
+                                ? `Pokaż kolejne ${Math.min(PAGE_SIZE, hiddenVacanciesCount)}`
+                                : lang === 'ua'
+                                  ? `Показати ще ${Math.min(PAGE_SIZE, hiddenVacanciesCount)}`
+                                  : `Показать ещё ${Math.min(PAGE_SIZE, hiddenVacanciesCount)}`}
+                              {hiddenVacanciesCount > PAGE_SIZE
+                                ? lang === 'pl'
+                                  ? ` (zostało ${hiddenVacanciesCount})`
+                                  : lang === 'ua'
+                                    ? ` (залишилось ${hiddenVacanciesCount})`
+                                    : ` (осталось ${hiddenVacanciesCount})`
+                                : ''}
+                            </span>
+                            <ChevronDown className="h-4 w-4 shrink-0" />
+                          </button>
+                        )}
+
+                        {visibleLimit > PAGE_SIZE && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVisibleLimit(PAGE_SIZE);
+                              const el = document.getElementById('vacancies');
+                              el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }}
+                            className="glass-panel inline-flex min-h-[46px] items-center justify-center gap-2 rounded-2xl border border-purple-400/55 px-6 py-2.5 text-sm font-extrabold text-[#2E1065] transition-colors hover:border-[#9333EA] hover:bg-[#F3E8FF]"
+                          >
+                            <span>{dict.filters.collapseVacancies}</span>
+                            <ChevronUp className="h-4 w-4 shrink-0 text-[#9333EA]" />
+                          </button>
+                        )}
+                      </div>
                     </div>
                   )}
                 </>
@@ -2257,10 +2303,15 @@ export default function App() {
         category={
           detailVacancy ? db.categories.find((c) => c.id === detailVacancy.categoryId) : undefined
         }
+        allActiveVacancies={activeVacancies}
+        cities={db.cities}
+        categories={db.categories}
+        activeNumberMap={activeVacancyNumberMap}
         contacts={db.contacts}
         lang={lang}
         isFavorite={detailVacancy ? favoriteVacancyIds.includes(detailVacancy.id) : false}
         onToggleFavorite={toggleFavoriteVacancy}
+        onSelectVacancy={openDetailVacancy}
         onClose={closeDetailVacancy}
         onApply={(v) => openApplication(v)}
         onCalculate={handleCalculateVacancy}

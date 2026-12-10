@@ -325,6 +325,7 @@ export function AdminPanel({
               }}
               onRefreshVacancy={onRefreshVacancy}
               onToggleArchiveVacancy={onToggleArchive}
+              onUpdateCandidate={onUpdateCandidate}
               onShowToast={onShowToast}
             />
           )}

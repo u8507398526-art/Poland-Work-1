@@ -2,15 +2,19 @@ import React, { useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
+  Archive,
   Building2,
   Calendar,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Eye,
   FileSpreadsheet,
   Loader2,
   Lock,
   MapPin,
+  RefreshCw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -20,7 +24,14 @@ import {
   X,
 } from 'lucide-react';
 import { pickLocalized, translations } from '../../i18n/translations';
-import { Category, City, Language, Vacancy, VacancyStatus } from '../../types';
+import {
+  Category,
+  City,
+  Language,
+  Vacancy,
+  VacancyPrivateNote,
+  VacancyStatus,
+} from '../../types';
 import { formatAcceptedCitizenships } from '../../utils/citizenship';
 import { formatDayMonth } from '../../utils/dateUtils';
 import {
@@ -35,6 +46,7 @@ interface VacancyBulkImportModalProps {
   cities: City[];
   categories: Category[];
   existingVacancies: Vacancy[];
+  vacancyNotes?: Record<string, VacancyPrivateNote>;
   onClose: () => void;
   onSaveCities: (cities: City[]) => Promise<void> | void;
   onSaveVacancy: (
@@ -42,6 +54,7 @@ interface VacancyBulkImportModalProps {
     privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null },
     options?: { silent?: boolean }
   ) => Promise<void> | void;
+  onArchiveVacancy?: (vacancyId: string) => Promise<void> | void;
   onShowToast: (msg: string) => void;
 }
 
@@ -53,9 +66,11 @@ export function VacancyBulkImportModal({
   cities,
   categories,
   existingVacancies,
+  vacancyNotes = {},
   onClose,
   onSaveCities,
   onSaveVacancy,
+  onArchiveVacancy,
   onShowToast,
 }: VacancyBulkImportModalProps) {
   const dict = translations[lang];
@@ -78,6 +93,9 @@ export function VacancyBulkImportModal({
   const [previewKey, setPreviewKey] = useState<string | null>(null);
 
   const [importing, setImporting] = useState(false);
+  const [archivingClosed, setArchivingClosed] = useState(false);
+  const [showClosedList, setShowClosedList] = useState(false);
+  const [archivedBySyncIds, setArchivedBySyncIds] = useState<Set<string>>(new Set());
   const [importProgress, setImportProgress] = useState<{ done: number; total: number }>({
     done: 0,
     total: 0,
@@ -139,6 +157,96 @@ export function VacancyBulkImportModal({
     return { total, actual, duplicates };
   }, [parsedRows]);
 
+  // Smart reconciliation against existing active CRM vacancies for this partner agency
+  const reconciliation = useMemo(() => {
+    const agencyClean = agencyTag.trim().toLowerCase();
+    const newActualRows = parsedRows.filter(
+      (r) => r.isActual && !r.isDuplicate && !importedKeys.has(r.rowKey)
+    );
+    const alreadyInCrmActual = parsedRows.filter((r) => r.isActual && r.isDuplicate).length;
+
+    if (!agencyClean || parsedRows.length === 0) {
+      return {
+        agencyActiveCount: 0,
+        newActualRows,
+        alreadyInCrmActual,
+        closedVacancies: [] as Vacancy[],
+      };
+    }
+
+    const agencyActive = existingVacancies.filter((v) => {
+      if (v.status !== 'active') return false;
+      if (archivedBySyncIds.has(v.id)) return false;
+      const pNote = vacancyNotes[v.id];
+      if (!pNote) return false;
+      const factoryLow = (pNote.factoryName || '').toLowerCase();
+      const noteLow = (pNote.note || '').toLowerCase();
+      return (
+        factoryLow.includes(agencyClean) ||
+        noteLow.includes(`агентство: ${agencyClean}`)
+      );
+    });
+
+    const actualKeySet = new Set<string>();
+    const actualTitleSet = new Set<string>();
+    parsedRows.forEach((r) => {
+      if (!r.isActual) return;
+      const tLow = r.vacancy.title.ru.trim().toLowerCase();
+      actualKeySet.add(`${tLow}|${r.vacancy.cityId}`);
+      actualTitleSet.add(tLow);
+    });
+
+    const closedVacancies = agencyActive.filter((v) => {
+      const tLow = v.title.ru.trim().toLowerCase();
+      return !actualKeySet.has(`${tLow}|${v.cityId}`) && !actualTitleSet.has(tLow);
+    });
+
+    return {
+      agencyActiveCount: agencyActive.length,
+      newActualRows,
+      alreadyInCrmActual,
+      closedVacancies,
+    };
+  }, [agencyTag, parsedRows, existingVacancies, vacancyNotes, importedKeys, archivedBySyncIds]);
+
+  const handleSelectAllNew = () => {
+    const keys = reconciliation.newActualRows.map((r) => r.rowKey);
+    setSelectedKeys(new Set(keys));
+    if (reconciliation.newActualRows[0]) {
+      setPreviewKey(reconciliation.newActualRows[0].rowKey);
+    }
+  };
+
+  const handleArchiveClosedVacancies = async () => {
+    if (!onArchiveVacancy || reconciliation.closedVacancies.length === 0 || archivingClosed) return;
+    setArchivingClosed(true);
+    const archivedIds: string[] = [];
+    for (const v of reconciliation.closedVacancies) {
+      try {
+        await onArchiveVacancy(v.id);
+        archivedIds.push(v.id);
+      } catch (err) {
+        console.error('Failed to archive closed vacancy:', v.id, err);
+      }
+    }
+    if (archivedIds.length > 0) {
+      setArchivedBySyncIds((prev) => {
+        const next = new Set(prev);
+        archivedIds.forEach((id) => next.add(id));
+        return next;
+      });
+      onShowToast(
+        lang === 'pl'
+          ? `Przeniesiono do archiwum: ${archivedIds.length}`
+          : lang === 'ua'
+            ? `Перенесено в архів: ${archivedIds.length}`
+            : `Перенесено в архив закрытых вакансий: ${archivedIds.length}`
+      );
+    }
+    setArchivingClosed(false);
+    setShowClosedList(false);
+  };
+
   const handleFile = async (file: File) => {
     setParsingFile(true);
     setParseError(null);
@@ -158,6 +266,8 @@ export function VacancyBulkImportModal({
       setRawMatrix(matrix);
       setSelectedKeys(new Set());
       setImportedKeys(new Set());
+      setArchivedBySyncIds(new Set());
+      setShowClosedList(false);
       setPreviewKey(null);
     } catch (err) {
       const msg =
@@ -700,6 +810,126 @@ export function VacancyBulkImportModal({
                       )}
                     </div>
                   </div>
+
+                  {/* Smart Table Reconciliation Strip (compares uploaded file vs active agency vacancies in CRM) */}
+                  {(reconciliation.agencyActiveCount > 0 || reconciliation.newActualRows.length > 0) && (
+                    <div className="rounded-2xl border border-purple-300/80 bg-[#F8F1FF]/90 p-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className="inline-flex items-center gap-1.5 font-extrabold text-[#2E1065]">
+                            <RefreshCw className="h-3.5 w-3.5 text-[#9333EA]" />
+                            <span>
+                              {lang === 'pl'
+                                ? `Porównanie z bazą CRM (${agencyTag.trim() || 'ITeria'}):`
+                                : lang === 'ua'
+                                  ? `Звірка з базою CRM (${agencyTag.trim() || 'ITeria'}):`
+                                  : `Умная сверка с CRM (${agencyTag.trim() || 'ITeria'}):`}
+                            </span>
+                          </span>
+                          <span className="rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-0.5 font-bold text-emerald-900">
+                            ✨ {lang === 'pl' ? 'Nowe' : lang === 'ua' ? 'Нові' : 'Новые'}:{' '}
+                            <strong className="font-mono">{reconciliation.newActualRows.length}</strong>
+                          </span>
+                          <span className="rounded-lg border border-purple-200 bg-white px-2 py-0.5 font-bold text-[#5B3E82]">
+                            ✓ {lang === 'pl' ? 'Już w CRM' : lang === 'ua' ? 'Уже в CRM' : 'Уже в CRM'}:{' '}
+                            <strong className="font-mono">{reconciliation.alreadyInCrmActual}</strong>
+                          </span>
+                          {reconciliation.closedVacancies.length > 0 && (
+                            <span className="rounded-lg border border-rose-300 bg-rose-50 px-2 py-0.5 font-extrabold text-rose-900">
+                              📦 {lang === 'pl' ? 'Zamknięte / brak w tabeli' : lang === 'ua' ? 'Зникли / закрилися' : 'Закрылись / нет в файле'}:{' '}
+                              <strong className="font-mono">{reconciliation.closedVacancies.length}</strong>
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {reconciliation.newActualRows.length > 0 && (
+                            <button
+                              type="button"
+                              disabled={importing}
+                              onClick={handleSelectAllNew}
+                              className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/70 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+                            >
+                              <Sparkles className="h-3 w-3" />
+                              <span>
+                                {lang === 'pl'
+                                  ? `Zaznacz nowe (${reconciliation.newActualRows.length})`
+                                  : lang === 'ua'
+                                    ? `Обрати всі нові (${reconciliation.newActualRows.length})`
+                                    : `Выбрать все новые (${reconciliation.newActualRows.length})`}
+                              </span>
+                            </button>
+                          )}
+
+                          {reconciliation.closedVacancies.length > 0 && onArchiveVacancy && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setShowClosedList((prev) => !prev)}
+                                className="inline-flex items-center gap-1 rounded-xl border border-amber-900/20 bg-white px-2.5 py-1 text-[11px] font-bold text-[#5B3E82] hover:bg-[#FAF0D7]"
+                              >
+                                <span>
+                                  {lang === 'pl' ? 'Lista' : lang === 'ua' ? 'Список' : 'Какие именно'}
+                                </span>
+                                {showClosedList ? (
+                                  <ChevronUp className="h-3 w-3" />
+                                ) : (
+                                  <ChevronDown className="h-3 w-3" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={archivingClosed || importing}
+                                onClick={() => void handleArchiveClosedVacancies()}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1 text-[11px] font-extrabold text-white shadow-xs hover:bg-rose-700 disabled:opacity-60"
+                              >
+                                {archivingClosed ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Archive className="h-3 w-3" />
+                                )}
+                                <span>
+                                  {lang === 'pl'
+                                    ? `Archiwizuj zamknięte (${reconciliation.closedVacancies.length})`
+                                    : lang === 'ua'
+                                      ? `В архів закриті (${reconciliation.closedVacancies.length})`
+                                      : `В архив закрытые (${reconciliation.closedVacancies.length})`}
+                                </span>
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {showClosedList && reconciliation.closedVacancies.length > 0 && (
+                        <div className="mt-2.5 max-h-32 overflow-y-auto rounded-xl border border-rose-200 bg-white/90 p-2.5 text-xs">
+                          <p className="mb-1.5 text-[11px] font-bold text-rose-800">
+                            {lang === 'pl'
+                              ? 'Te aktywne oferty agencji nie występują już jako aktualne w nowym pliku:'
+                              : lang === 'ua'
+                                ? 'Ці активні вакансії агентства більше не вказані як актуальні у новому файлі:'
+                                : 'Эти активные вакансии агентства пропали или отмечены неактуальными в новом файле:'}
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {reconciliation.closedVacancies.map((cv) => {
+                              const cObj = cities.find((c) => c.id === cv.cityId);
+                              return (
+                                <span
+                                  key={cv.id}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-950"
+                                >
+                                  <span>{cv.title.ru}</span>
+                                  {cObj && (
+                                    <span className="text-rose-700">({cObj.name.ru})</span>
+                                  )}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Result Banner */}
                   {importResult && (

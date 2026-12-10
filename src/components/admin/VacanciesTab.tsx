@@ -2537,9 +2537,11 @@ export function VacanciesTab({
         cities={cities}
         categories={categories}
         existingVacancies={vacancies}
+        vacancyNotes={vacancyNotes}
         onClose={() => setBulkImportOpen(false)}
         onSaveCities={onSaveCities}
         onSaveVacancy={onSaveVacancy}
+        onArchiveVacancy={onToggleArchive}
         onShowToast={onShowToast}
       />
     </div>

@@ -481,6 +481,7 @@ export function CandidatesTab({
   const [locationFilter, setLocationFilter] = useState('');
   const [leadSourceFilter, setLeadSourceFilter] = useState('');
   const [expiringOnly, setExpiringOnly] = useState(false);
+  const [followUpTodayOnly, setFollowUpTodayOnly] = useState(false);
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'city_asc'>('newest');
   const [spotsDecrementedIds, setSpotsDecrementedIds] = useState<Record<string, boolean>>({});
 
@@ -929,6 +930,11 @@ export function CandidatesTab({
         if (statusFilter && c.status !== statusFilter) return false;
         if (leadSourceFilter && (c.leadSource || 'direct') !== leadSourceFilter) return false;
         if (expiringOnly && !getExpiryInfo(c.documentExpiryDate).needsAttention) return false;
+        if (followUpTodayOnly) {
+          if (!c.nextCallDate || c.status === 'rejected') return false;
+          const dRem = getExpiryInfo(c.nextCallDate).daysRemaining;
+          if (dRem === null || dRem > 0) return false;
+        }
 
         if (q) {
           const hay = [
@@ -979,10 +985,21 @@ export function CandidatesTab({
     statusFilter,
     leadSourceFilter,
     expiringOnly,
+    followUpTodayOnly,
     sortMode,
     cities,
     lang,
   ]);
+
+  const followUpTodayCount = useMemo(
+    () =>
+      candidates.filter((c) => {
+        if (!c.nextCallDate || c.status === 'rejected') return false;
+        const dRem = getExpiryInfo(c.nextCallDate).daysRemaining;
+        return dRem !== null && dRem <= 0;
+      }).length,
+    [candidates]
+  );
 
   const resetAllFilters = () => {
     setSearch('');
@@ -1000,6 +1017,7 @@ export function CandidatesTab({
     setStatusFilter('');
     setLeadSourceFilter('');
     setExpiringOnly(false);
+    setFollowUpTodayOnly(false);
     setSortMode('newest');
   };
 
@@ -1286,6 +1304,36 @@ export function CandidatesTab({
                 <span>{ct.viewKanban}</span>
               </button>
             </div>
+
+            <button
+              type="button"
+              onClick={() => setFollowUpTodayOnly((prev) => !prev)}
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                followUpTodayOnly
+                  ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-sm'
+                  : followUpTodayCount > 0
+                    ? 'border-purple-400 bg-purple-100 text-[#6B21A8] hover:bg-purple-200/80'
+                    : 'border-purple-200 bg-[#F8F4FF] text-[#5B3E82] hover:bg-[#F3E8FF]'
+              }`}
+            >
+              <PhoneCall className="h-4 w-4" />
+              <span>
+                {lang === 'pl'
+                  ? 'Napisać dziś'
+                  : lang === 'ua'
+                    ? 'Написати сьогодні'
+                    : 'Написать сегодня'}
+              </span>
+              {followUpTodayCount > 0 && (
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                    followUpTodayOnly ? 'bg-white/25 text-white' : 'bg-[#9333EA] text-white'
+                  }`}
+                >
+                  {followUpTodayCount}
+                </span>
+              )}
+            </button>
 
             <button
               type="button"
@@ -3081,12 +3129,90 @@ export function CandidatesTab({
                   )}
                 </div>
 
-                {/* Next Call Scheduling */}
+                {/* Next Call / Follow-Up Reminder Scheduling */}
                 <div className="rounded-2xl border border-purple-200/90 bg-[#F8F4FF] p-4">
-                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#2E1065]">
-                    <PhoneCall className="h-4 w-4 text-[#9333EA]" />
-                    <span>{ct.nextCallSection}</span>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-extrabold text-[#2E1065]">
+                    <span className="inline-flex items-center gap-2">
+                      <PhoneCall className="h-4 w-4 text-[#9333EA]" />
+                      <span>{ct.nextCallSection}</span>
+                    </span>
+                    {draftNextCallDate && (
+                      <span className="rounded-md bg-purple-100 px-2 py-0.5 font-mono text-[11px] font-bold text-[#6B21A8]">
+                        {formatShortDate(draftNextCallDate, lang)}
+                      </span>
+                    )}
                   </div>
+
+                  {/* Quick 1-click follow-up date presets (instant save) */}
+                  <div className="mt-2.5 flex flex-wrap gap-1.5">
+                    {[
+                      {
+                        days: 0,
+                        label: lang === 'pl' ? 'Dziś' : lang === 'ua' ? 'Сьогодні' : 'Сегодня',
+                      },
+                      {
+                        days: 1,
+                        label: lang === 'pl' ? 'Jutro' : lang === 'ua' ? 'Завтра' : 'Завтра',
+                      },
+                      {
+                        days: 3,
+                        label: lang === 'pl' ? '+3 dni' : lang === 'ua' ? '+3 дні' : '+3 дня',
+                      },
+                      {
+                        days: 7,
+                        label: lang === 'pl' ? '+7 dni' : lang === 'ua' ? '+7 днів' : '+7 дней',
+                      },
+                      {
+                        days: 14,
+                        label: lang === 'pl' ? '+14 dni' : lang === 'ua' ? '+14 днів' : '+14 дней',
+                      },
+                    ].map((preset) => {
+                      const todayIso = new Date().toISOString().slice(0, 10);
+                      const targetDate = addDaysToIsoDate(todayIso, preset.days);
+                      const isActive = draftNextCallDate === targetDate;
+                      return (
+                        <button
+                          key={preset.days}
+                          type="button"
+                          onClick={() => {
+                            setDraftNextCallDate(targetDate);
+                            if (selectedCandidate) {
+                              onUpdateCandidate({
+                                ...selectedCandidate,
+                                status: draftStatus,
+                                recruiterNotes: draftNotes,
+                                reputationTags: draftReputationTags,
+                                citizenship: draftCitizenship,
+                                citizenshipOther:
+                                  draftCitizenship === 'OTHER'
+                                    ? draftCitizenshipOther.trim().slice(0, 80)
+                                    : '',
+                                documentExpiryDate: draftExpiryDate,
+                                documentExpiryType: draftExpiryType,
+                                nextCallDate: targetDate,
+                                contactLogs: draftContactLogs,
+                              });
+                              onShowToast(
+                                lang === 'pl'
+                                  ? `Przypomnienie ustawione na ${formatShortDate(targetDate, lang)}`
+                                  : lang === 'ua'
+                                    ? `Нагадування поставлено на ${formatShortDate(targetDate, lang)}`
+                                    : `Напоминание поставлено на ${formatShortDate(targetDate, lang)}`
+                              );
+                            }
+                          }}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                            isActive
+                              ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                              : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#9333EA] hover:bg-[#F3E8FF]'
+                          }`}
+                        >
+                          {preset.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <div className="mt-2.5 flex items-center gap-2">
                     <input
                       type="date"
@@ -3098,7 +3224,27 @@ export function CandidatesTab({
                     {draftNextCallDate && (
                       <button
                         type="button"
-                        onClick={() => setDraftNextCallDate('')}
+                        onClick={() => {
+                          setDraftNextCallDate('');
+                          if (selectedCandidate) {
+                            onUpdateCandidate({
+                              ...selectedCandidate,
+                              status: draftStatus,
+                              recruiterNotes: draftNotes,
+                              reputationTags: draftReputationTags,
+                              citizenship: draftCitizenship,
+                              citizenshipOther:
+                                draftCitizenship === 'OTHER'
+                                  ? draftCitizenshipOther.trim().slice(0, 80)
+                                  : '',
+                              documentExpiryDate: draftExpiryDate,
+                              documentExpiryType: draftExpiryType,
+                              nextCallDate: '',
+                              contactLogs: draftContactLogs,
+                            });
+                          }
+                        }}
+                        title={lang === 'pl' ? 'Wyczyść datę' : lang === 'ua' ? 'Очистити дату' : 'Очистить дату'}
                         className="rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-semibold text-[#6B4C8A] hover:bg-[#F3E8FF]"
                       >
                         ✕

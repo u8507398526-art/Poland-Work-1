@@ -59,6 +59,7 @@ interface DashboardTabProps {
   onEditVacancy?: (vacancyId: string) => void;
   onRefreshVacancy?: (vacancyId: string, nextArrivalDate?: string) => void;
   onToggleArchiveVacancy?: (vacancyId: string) => void;
+  onUpdateCandidate?: (candidate: Candidate) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -95,6 +96,7 @@ export function DashboardTab({
   onEditVacancy,
   onRefreshVacancy,
   onToggleArchiveVacancy,
+  onUpdateCandidate,
   onShowToast,
 }: DashboardTabProps) {
   const dict = translations[lang];
@@ -446,52 +448,127 @@ export function DashboardTab({
                     <PhoneCall className="h-4 w-4 text-[#9333EA]" />
                     <span>
                       {lang === 'pl'
-                        ? 'Telefony na dziś / zaległe'
+                        ? 'Napisać / zadzwonić dziś'
                         : lang === 'ua'
-                          ? 'Дзвінки на сьогодні / прострочені'
-                          : 'Звонки на сегодня / просроченные'}
+                          ? 'Написати / подзвонити сьогодні'
+                          : 'Написать / позвонить сегодня'}
                     </span>
                   </span>
                   <span className="font-mono text-[#7E22CE] tabular-nums">{todayCalls.length}</span>
                 </div>
                 <div className="space-y-1.5">
-                  {todayCalls.slice(0, 5).map(({ candidate: c, days }) => (
-                    <div
-                      key={c.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-900/15 bg-[#FFF8E6] px-3 py-2 text-xs"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onOpenCandidate(c.id)}
-                        className="min-w-0 flex-1 text-left"
+                  {todayCalls.slice(0, 8).map(({ candidate: c, days }) => {
+                    const waHref = buildWhatsAppLink(c.phone);
+                    const todayIso = new Date().toISOString().slice(0, 10);
+                    return (
+                      <div
+                        key={c.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-900/15 bg-[#FFF8E6] px-3 py-2 text-xs"
                       >
-                        <div className="truncate font-extrabold text-[#2E1065] hover:text-[#7E22CE]">
-                          {c.fullName}
-                        </div>
-                        <div className="font-mono text-[11px] text-[#6B4C8A] tabular-nums">
-                          {c.phone} · {formatShortDate(c.nextCallDate, lang)}
-                        </div>
-                      </button>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <span
-                          className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-extrabold ${
-                            (days ?? 0) < 0
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-purple-100 text-[#6B21A8]'
-                          }`}
+                        <button
+                          type="button"
+                          onClick={() => onOpenCandidate(c.id)}
+                          className="min-w-0 flex-1 text-left"
                         >
-                          {formatDaysBadge(days ?? 0)}
-                        </span>
-                        <a
-                          href={`tel:${sanitizePhoneE164(c.phone)}`}
-                          className="inline-flex items-center gap-1 rounded-lg bg-[#4C1D95] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
-                        >
-                          <Phone className="h-3 w-3" />
-                          <span>{lang === 'pl' ? 'Zadzwoń' : lang === 'ua' ? 'Дзвінок' : 'Звонок'}</span>
-                        </a>
+                          <div className="truncate font-extrabold text-[#2E1065] hover:text-[#7E22CE]">
+                            {c.fullName}
+                          </div>
+                          <div className="font-mono text-[11px] text-[#6B4C8A] tabular-nums">
+                            {c.phone} · {formatShortDate(c.nextCallDate, lang)}
+                          </div>
+                          {c.recruiterNotes && (
+                            <div className="mt-0.5 line-clamp-1 text-[11px] font-medium text-[#5B3E82]">
+                              {c.recruiterNotes}
+                            </div>
+                          )}
+                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                          <span
+                            className={`rounded-md px-2 py-0.5 font-mono text-[10px] font-extrabold ${
+                              (days ?? 0) < 0
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-purple-100 text-[#6B21A8]'
+                            }`}
+                          >
+                            {formatDaysBadge(days ?? 0)}
+                          </span>
+                          {waHref && (
+                            <a
+                              href={waHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#166534] px-2 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                              title="WhatsApp"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              <span className="hidden sm:inline">WA</span>
+                            </a>
+                          )}
+                          <a
+                            href={`tel:${sanitizePhoneE164(c.phone)}`}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#4C1D95] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                          >
+                            <Phone className="h-3 w-3" />
+                            <span>{lang === 'pl' ? 'Zadzwoń' : lang === 'ua' ? 'Дзвінок' : 'Звонок'}</span>
+                          </a>
+                          {onUpdateCandidate && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const nextDate = addDaysToIsoDate(todayIso, 3);
+                                  onUpdateCandidate({ ...c, nextCallDate: nextDate });
+                                  onShowToast(
+                                    lang === 'pl'
+                                      ? `Przełożono kontakt na ${formatShortDate(nextDate, lang)}`
+                                      : lang === 'ua'
+                                        ? `Перенесено контакт на ${formatShortDate(nextDate, lang)}`
+                                        : `Перенесено на ${formatShortDate(nextDate, lang)}`
+                                  );
+                                }}
+                                title={
+                                  lang === 'pl'
+                                    ? 'Przełóż o 3 dni'
+                                    : lang === 'ua'
+                                      ? 'Відкласти на 3 дні'
+                                      : 'Отложить на 3 дня'
+                                }
+                                className="rounded-lg border border-amber-400/70 bg-amber-50 px-2 py-1 text-[11px] font-extrabold text-amber-950 hover:bg-amber-100"
+                              >
+                                +3д
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUpdateCandidate({ ...c, nextCallDate: '' });
+                                  onShowToast(
+                                    lang === 'pl'
+                                      ? 'Kontakt oznaczony jako wykonany'
+                                      : lang === 'ua'
+                                        ? 'Нагадування виконано'
+                                        : 'Напоминание выполнено'
+                                  );
+                                }}
+                                title={
+                                  lang === 'pl'
+                                    ? 'Oznacz jako wykonane'
+                                    : lang === 'ua'
+                                      ? 'Позначити як виконане'
+                                      : 'Отметить выполненным'
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/70 bg-emerald-50 px-2 py-1 text-[11px] font-extrabold text-emerald-900 hover:bg-emerald-100"
+                              >
+                                <Check className="h-3 w-3" />
+                                <span className="hidden sm:inline">
+                                  {lang === 'pl' ? 'Gotowe' : lang === 'ua' ? 'Готово' : 'Готово'}
+                                </span>
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}

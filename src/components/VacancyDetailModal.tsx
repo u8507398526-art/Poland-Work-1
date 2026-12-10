@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowUpRight,
@@ -33,10 +33,15 @@ interface VacancyDetailModalProps {
   vacancyNumber?: number;
   city?: City;
   category?: Category;
+  allActiveVacancies?: Vacancy[];
+  cities?: City[];
+  categories?: Category[];
+  activeNumberMap?: Record<string, number>;
   contacts: AgencyContacts;
   lang: Language;
   isFavorite?: boolean;
   onToggleFavorite?: (vacancy: Vacancy) => void;
+  onSelectVacancy?: (vacancy: Vacancy) => void;
   onClose: () => void;
   onApply: (vacancy: Vacancy) => void;
   onCalculate: (vacancy: Vacancy) => void;
@@ -57,10 +62,15 @@ export function VacancyDetailModal({
   vacancyNumber,
   city,
   category,
+  allActiveVacancies = [],
+  cities = [],
+  categories = [],
+  activeNumberMap = {},
   contacts,
   lang,
   isFavorite = false,
   onToggleFavorite,
+  onSelectVacancy,
   onClose,
   onApply,
   onCalculate,
@@ -69,6 +79,38 @@ export function VacancyDetailModal({
   const dict = translations[lang];
   const [copied, setCopied] = useState(false);
   const [friendCopied, setFriendCopied] = useState(false);
+  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (vacancy && scrollBodyRef.current) {
+      scrollBodyRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [vacancy?.id]);
+
+  const similarVacancies = useMemo(() => {
+    if (!vacancy || allActiveVacancies.length <= 1) return [] as Vacancy[];
+    const scored = allActiveVacancies
+      .filter((v) => v.id !== vacancy.id && v.status === 'active')
+      .map((candidate) => {
+        let score = 0;
+        if (candidate.cityId === vacancy.cityId) score += 4;
+        if (candidate.categoryId === vacancy.categoryId) score += 3;
+        const sharedTags = candidate.tags.filter((t) => vacancy.tags.includes(t)).length;
+        score += Math.min(sharedTags, 3);
+        if (
+          candidate.acceptedCitizenships &&
+          vacancy.acceptedCitizenships &&
+          candidate.acceptedCitizenships.some((c) => vacancy.acceptedCitizenships?.includes(c))
+        ) {
+          score += 1;
+        }
+        return { vacancy: candidate, score };
+      })
+      .filter((item) => item.score >= 3)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 3);
+    return scored.map((s) => s.vacancy);
+  }, [vacancy, allActiveVacancies]);
 
   const telHref = contacts.phone ? `tel:${sanitizePhoneE164(contacts.phone)}` : '';
   const tgHref = buildTelegramLink(contacts.telegram, contacts.phone);
@@ -277,7 +319,7 @@ export function VacancyDetailModal({
             </div>
 
             {/* Scrollable Body */}
-            <div className="space-y-6 overflow-y-auto px-6 py-6 sm:px-8">
+            <div ref={scrollBodyRef} className="space-y-6 overflow-y-auto px-6 py-6 sm:px-8">
               {vacancy.tags.length > 0 && (
                 <div>
                   <p className="mb-2 text-xs font-bold text-[#4A2B73]">
@@ -387,6 +429,68 @@ export function VacancyDetailModal({
                   )}
                 </div>
               </div>
+
+              {/* Similar Vacancies Section */}
+              {similarVacancies.length > 0 && onSelectVacancy && (
+                <div className="space-y-3 border-t border-amber-900/15 pt-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <h3 className="font-sans text-sm font-extrabold text-[#2E1065]">
+                      {lang === 'pl'
+                        ? 'Podobne oferty w tym mieście lub branży'
+                        : lang === 'ua'
+                          ? 'Схожі вакансії в цьому місті або сфері'
+                          : 'Похожие вакансии в этом городе или сфере'}
+                    </h3>
+                    <span className="font-mono text-[11px] font-bold text-[#7E22CE]">
+                      {similarVacancies.length}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                    {similarVacancies.map((sim) => {
+                      const simCity = cities.find((c) => c.id === sim.cityId);
+                      const simCat = categories.find((c) => c.id === sim.categoryId);
+                      const simCountry = getCountryByCode(getCityCountryCode(simCity));
+                      const simNum = activeNumberMap[sim.id];
+                      return (
+                        <button
+                          key={sim.id}
+                          type="button"
+                          onClick={() => onSelectVacancy(sim)}
+                          className="group flex flex-col justify-between rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/90 p-3 text-left transition-all hover:border-[#9333EA] hover:bg-[#F8F1FF] hover:shadow-xs"
+                        >
+                          <div>
+                            <div className="flex flex-wrap items-center gap-1 text-[10px] font-bold text-[#6B4C8A]">
+                              {simNum !== undefined && (
+                                <span className="rounded bg-[#F3E8FF] px-1.5 py-0.5 font-mono font-extrabold text-[#6B21A8]">
+                                  №{simNum}
+                                </span>
+                              )}
+                              <span className="truncate">
+                                {simCountry.flag}{' '}
+                                {simCity ? pickLocalized(simCity.name, lang) : pickLocalized(simCountry.name, lang)}
+                              </span>
+                            </div>
+                            <p className="mt-1.5 line-clamp-2 text-xs font-extrabold leading-snug text-[#2E1065] group-hover:text-[#7E22CE]">
+                              {pickLocalized(sim.title, lang)}
+                            </p>
+                            {simCat && (
+                              <p className="mt-1 truncate text-[10px] font-semibold text-[#6B4C8A]">
+                                {pickLocalized(simCat.name, lang)}
+                              </p>
+                            )}
+                          </div>
+                          <div className="mt-2.5 flex items-center justify-between gap-1 border-t border-amber-900/10 pt-2">
+                            <span className="truncate font-mono text-xs font-extrabold text-[#7E22CE] tabular-nums">
+                              {pickLocalized(sim.salary, lang)}
+                            </span>
+                            <ArrowUpRight className="h-3.5 w-3.5 shrink-0 text-[#9333EA] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Footer */}
