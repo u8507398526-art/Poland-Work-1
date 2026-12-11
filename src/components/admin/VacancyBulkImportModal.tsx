@@ -36,7 +36,7 @@ import {
 } from '../../types';
 import { formatAcceptedCitizenships } from '../../utils/citizenship';
 import { formatDayMonth } from '../../utils/dateUtils';
-import { EUROPEAN_COUNTRIES, getCountryByCode } from '../../services/storageService';
+import { getCountryByCode } from '../../services/storageService';
 import {
   mapMatrixToImportedVacancies,
   ParsedImportedVacancy,
@@ -91,7 +91,6 @@ export function VacancyBulkImportModal({
   const rawMatrix = activeSheet?.matrix || null;
 
   const [agencyTag, setAgencyTag] = useState<string>('ITeria');
-  const [forcedCountry, setForcedCountry] = useState<'' | CountryCode>('');
   const [defaultStatus, setDefaultStatus] = useState<VacancyStatus>('active');
   const [onlyActual, setOnlyActual] = useState<boolean>(true);
   const [hideDuplicates, setHideDuplicates] = useState<boolean>(true);
@@ -127,12 +126,10 @@ export function VacancyBulkImportModal({
       existingVacancies,
       defaultStatus,
       sheetName: activeSheet?.name,
-      forcedCountry: forcedCountry || null,
     });
   }, [
     rawMatrix,
     activeSheet?.name,
-    forcedCountry,
     agencyTag,
     cities,
     categories,
@@ -339,9 +336,7 @@ export function VacancyBulkImportModal({
     }
 
     const sheetCountryCodes = new Set(parsedRows.map((r) => r.countryCode));
-    if (forcedCountry) {
-      sheetCountryCodes.add(forcedCountry);
-    } else if (activeSheet?.detectedCountry) {
+    if (activeSheet?.detectedCountry) {
       sheetCountryCodes.add(activeSheet.detectedCountry);
     }
 
@@ -381,7 +376,6 @@ export function VacancyBulkImportModal({
   }, [
     agencyTag,
     parsedRows,
-    forcedCountry,
     activeSheet?.detectedCountry,
     cities,
     existingVacancies,
@@ -514,7 +508,6 @@ export function VacancyBulkImportModal({
   const handleSwitchSheet = (idx: number) => {
     if (importing || updatingChanged || archivingClosed || idx === activeSheetIdx) return;
     setActiveSheetIdx(idx);
-    setForcedCountry('');
     setSelectedKeys(new Set());
     setImportedKeys(new Set());
     setUpdatedBySyncIds(new Set());
@@ -545,7 +538,6 @@ export function VacancyBulkImportModal({
       setFileName(file.name);
       setSheets(validSheets);
       setActiveSheetIdx(0);
-      setForcedCountry('');
       setSelectedKeys(new Set());
       setImportedKeys(new Set());
       setUpdatedBySyncIds(new Set());
@@ -926,15 +918,15 @@ export function VacancyBulkImportModal({
               <>
                 {/* Settings & Controls Bar */}
                 <div className="space-y-3 border-b border-amber-900/15 bg-[#FAF0D7]/70 px-4 py-3 sm:px-5">
-                  {/* Prominent Multi-sheet Excel Tabs Switcher (e.g. #Польша, #Чехия, #Литва) */}
-                  {sheets.length > 1 && (
+                  {/* Always-visible Workbook Sheets Bar (multi-tab .xlsx switcher OR clear single-sheet CSV warning) */}
+                  {sheets.length > 1 ? (
                     <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border-2 border-purple-300/80 bg-[#F8F1FF] px-3 py-2 shadow-xs">
                       <span className="mr-1 text-[11px] font-extrabold uppercase tracking-wide text-[#6B21A8]">
                         {lang === 'pl'
-                          ? 'Wybierz arkusz (kraj):'
+                          ? `Arkusze w pliku Excel (${sheets.length}):`
                           : lang === 'ua'
-                            ? 'Оберіть вкладку (країну):'
-                            : 'Выберите вкладку (страну):'}
+                            ? `Листи у файлі Excel (${sheets.length}):`
+                            : `Листы в файле Excel (${sheets.length}):`}
                       </span>
                       {sheets.map((s, idx) => {
                         const isCurrent = idx === activeSheetIdx;
@@ -969,6 +961,58 @@ export function VacancyBulkImportModal({
                         );
                       })}
                     </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/70 bg-amber-50/95 px-3 py-2 text-xs text-amber-950">
+                      <div className="flex items-start gap-2">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+                        <span>
+                          {/\.csv$|\.tsv$|\.txt$/i.test(fileName) ? (
+                            lang === 'pl' ? (
+                              <>
+                                <strong>To jest plik CSV — zawiera tylko 1 arkusz («{activeSheet?.name}»).</strong>{' '}
+                                Format CSV nie zapisuje innych zakładek (Czechy, Litwa, Niemcy). Aby wybierać arkusze tutaj, pobierz z Google Sheets plik <strong>Excel (.xlsx)</strong> albo zapisz osobny CSV dla zakładki Czechy / Litwa.
+                              </>
+                            ) : lang === 'ua' ? (
+                              <>
+                                <strong>Це файл CSV — у ньому лише 1 лист («{activeSheet?.name}»).</strong>{' '}
+                                Формат CSV не зберігає інші вкладки (Чехія, Литва, Німеччина). Щоб обирати листи тут, скачайте з Google Таблиць файл <strong>Excel (.xlsx)</strong> (<em>Файл → Завантажити → Microsoft Excel .xlsx</em>) або окремо збережіть вкладку Чехія / Литва у CSV.
+                              </>
+                            ) : (
+                              <>
+                                <strong>Это файл CSV — в нём сохранён только 1 лист («{activeSheet?.name}»).</strong>{' '}
+                                Формат CSV не хранит остальные вкладки (Чехия, Литва, Германия). Чтобы выбирать листы прямо здесь, скачайте таблицу как <strong>Excel (.xlsx)</strong> (<em>в Google Таблицах: Файл → Скачать → Microsoft Excel .xlsx</em>) или скачайте отдельно вкладку Чехия / Литва в CSV.
+                              </>
+                            )
+                          ) : (
+                            lang === 'pl' ? (
+                              <>
+                                W tym pliku Excel znaleziono <strong>1 arkusz</strong>: «{activeSheet?.name}».
+                              </>
+                            ) : lang === 'ua' ? (
+                              <>
+                                У цьому файлі Excel знайдено <strong>1 лист</strong>: «{activeSheet?.name}».
+                              </>
+                            ) : (
+                              <>
+                                В этом файле Excel найден <strong>1 лист</strong>: «{activeSheet?.name}».
+                              </>
+                            )
+                          )}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={importing}
+                        onClick={() => fileInputRef.current?.click()}
+                        className="shrink-0 rounded-lg border border-amber-500/70 bg-white px-2.5 py-1 text-[11px] font-extrabold text-amber-950 hover:bg-amber-100"
+                      >
+                        {lang === 'pl'
+                          ? 'Wgraj .xlsx'
+                          : lang === 'ua'
+                            ? 'Завантажити .xlsx'
+                            : 'Загрузить .xlsx'}
+                      </button>
+                    </div>
                   )}
 
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -989,38 +1033,6 @@ export function VacancyBulkImportModal({
                       </button>
                     </div>
 
-                    {/* Country Override Selector */}
-                    <label className="inline-flex items-center gap-1.5 rounded-xl border border-purple-300/80 bg-[#FFF8E6] px-2.5 py-1 text-xs font-bold text-[#2E1065]">
-                      <span className="text-[#6B4C8A]">
-                        {lang === 'pl' ? 'Kraj:' : lang === 'ua' ? 'Країна:' : 'Страна:'}
-                      </span>
-                      <select
-                        value={forcedCountry}
-                        disabled={importing}
-                        onChange={(e) => {
-                          setForcedCountry(e.target.value as '' | CountryCode);
-                          setSelectedKeys(new Set());
-                          setPreviewKey(null);
-                        }}
-                        className="bg-transparent font-extrabold text-[#2E1065] focus:outline-none"
-                      >
-                        <option value="">
-                          {activeSheet?.detectedCountry
-                            ? `${lang === 'pl' ? 'Auto' : 'Авто'}: ${getCountryByCode(activeSheet.detectedCountry).flag} ${pickLocalized(getCountryByCode(activeSheet.detectedCountry).name, lang)}`
-                            : lang === 'pl'
-                              ? 'Auto (z pliku)'
-                              : lang === 'ua'
-                                ? 'Авто (з файлу)'
-                                : 'Авто (из файла)'}
-                        </option>
-                        {EUROPEAN_COUNTRIES.map((c) => (
-                          <option key={c.code} value={c.code}>
-                            {c.flag} {pickLocalized(c.name, lang)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
                     {/* Private Agency Tag */}
                     <label className="inline-flex items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FFF8E6] px-2.5 py-1 text-xs font-bold text-[#2E1065]">
                       <Lock className="h-3.5 w-3.5 text-amber-700" />
@@ -1033,7 +1045,7 @@ export function VacancyBulkImportModal({
                         disabled={importing}
                         onChange={(e) => setAgencyTag(e.target.value)}
                         placeholder="ITeria"
-                        className="w-24 bg-transparent font-extrabold text-[#2E1065] focus:outline-none"
+                        className="w-28 bg-transparent font-extrabold text-[#2E1065] focus:outline-none"
                       />
                     </label>
 
