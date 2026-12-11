@@ -52,10 +52,11 @@ function escapeHtml(text: string): string {
 
 const TG_COUNTRY_NAMES: Record<string, string> = {
   PL: '🇵🇱 Польша',
+  CZ: '🇨🇿 Чехия',
+  LT: '🇱🇹 Литва',
   DE: '🇩🇪 Германия',
   ES: '🇪🇸 Испания',
   FR: '🇫🇷 Франция',
-  NO: '🇳🇴 Норвегия',
 };
 
 function buildCandidateTelegramLabels(

@@ -35,10 +35,12 @@ import {
 } from '../../types';
 import { formatAcceptedCitizenships } from '../../utils/citizenship';
 import { formatDayMonth } from '../../utils/dateUtils';
+import { getCountryByCode } from '../../services/storageService';
 import {
   mapMatrixToImportedVacancies,
   ParsedImportedVacancy,
-  readSpreadsheetToMatrix,
+  readSpreadsheetSheets,
+  SpreadsheetSheet,
 } from '../../utils/vacancyTableImporter';
 
 interface VacancyBulkImportModalProps {
@@ -78,10 +80,14 @@ export function VacancyBulkImportModal({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [fileName, setFileName] = useState<string>('');
-  const [rawMatrix, setRawMatrix] = useState<string[][] | null>(null);
+  const [sheets, setSheets] = useState<SpreadsheetSheet[]>([]);
+  const [activeSheetIdx, setActiveSheetIdx] = useState<number>(0);
   const [parsingFile, setParsingFile] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  const activeSheet = sheets[activeSheetIdx] || null;
+  const rawMatrix = activeSheet?.matrix || null;
 
   const [agencyTag, setAgencyTag] = useState<string>('ITeria');
   const [defaultStatus, setDefaultStatus] = useState<VacancyStatus>('active');
@@ -118,8 +124,9 @@ export function VacancyBulkImportModal({
       categories,
       existingVacancies,
       defaultStatus,
+      sheetName: activeSheet?.name,
     });
-  }, [rawMatrix, agencyTag, cities, categories, existingVacancies, defaultStatus]);
+  }, [rawMatrix, activeSheet?.name, agencyTag, cities, categories, existingVacancies, defaultStatus]);
 
   const visibleRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -306,10 +313,18 @@ export function VacancyBulkImportModal({
       };
     }
 
+    const cityCountryMap = new Map(cities.map((c) => [c.id, c.countryCode || 'PL']));
+    const sheetCountryCodes = new Set(parsedRows.map((r) => r.countryCode));
+    if (activeSheet?.detectedCountry) {
+      sheetCountryCodes.add(activeSheet.detectedCountry);
+    }
+
     const agencyActive = existingVacancies.filter((v) => {
       if (v.status !== 'active') return false;
       if (archivedBySyncIds.has(v.id)) return false;
-      return belongsToAgency(v);
+      if (!belongsToAgency(v)) return false;
+      const vacCountry = cityCountryMap.get(v.cityId) || 'PL';
+      return sheetCountryCodes.size === 0 || sheetCountryCodes.has(vacCountry);
     });
 
     const actualKeySet = new Set<string>();
@@ -336,6 +351,8 @@ export function VacancyBulkImportModal({
   }, [
     agencyTag,
     parsedRows,
+    activeSheet?.detectedCountry,
+    cities,
     existingVacancies,
     vacancyNotes,
     importedKeys,
@@ -387,11 +404,14 @@ export function VacancyBulkImportModal({
     const nowIso = new Date().toISOString();
 
     for (const entry of reconciliation.changedEntries) {
+      const countryFallbackId =
+        cities.find((c) => (c.countryCode || 'PL') === entry.parsed.countryCode)?.id ||
+        fallbackCityId;
       const safeCityId = availableCityIds.has(entry.parsed.vacancy.cityId)
         ? entry.parsed.vacancy.cityId
         : availableCityIds.has(entry.existing.cityId)
           ? entry.existing.cityId
-          : fallbackCityId;
+          : countryFallbackId;
 
       // Preserve existing.id and existing.createdAt so direct links & Firestore update rules stay intact
       const updatedVacancy: Vacancy = {
@@ -460,13 +480,28 @@ export function VacancyBulkImportModal({
     setShowClosedList(false);
   };
 
+  const handleSwitchSheet = (idx: number) => {
+    if (importing || updatingChanged || archivingClosed || idx === activeSheetIdx) return;
+    setActiveSheetIdx(idx);
+    setSelectedKeys(new Set());
+    setImportedKeys(new Set());
+    setUpdatedBySyncIds(new Set());
+    setShowChangedList(false);
+    setArchivedBySyncIds(new Set());
+    setShowClosedList(false);
+    setImportResult(null);
+    setPreviewKey(null);
+    setSearch('');
+  };
+
   const handleFile = async (file: File) => {
     setParsingFile(true);
     setParseError(null);
     setImportResult(null);
     try {
-      const matrix = await readSpreadsheetToMatrix(file);
-      if (!matrix || matrix.length < 2) {
+      const loadedSheets = await readSpreadsheetSheets(file);
+      const validSheets = loadedSheets.filter((s) => s.matrix && s.matrix.length >= 2);
+      if (validSheets.length === 0) {
         throw new Error(
           lang === 'pl'
             ? 'Plik jest pusty lub nie zawiera wierszy z ofertami.'
@@ -476,7 +511,8 @@ export function VacancyBulkImportModal({
         );
       }
       setFileName(file.name);
-      setRawMatrix(matrix);
+      setSheets(validSheets);
+      setActiveSheetIdx(0);
       setSelectedKeys(new Set());
       setImportedKeys(new Set());
       setUpdatedBySyncIds(new Set());
@@ -484,6 +520,7 @@ export function VacancyBulkImportModal({
       setArchivedBySyncIds(new Set());
       setShowClosedList(false);
       setPreviewKey(null);
+      setSearch('');
     } catch (err) {
       const msg =
         err instanceof Error
@@ -598,9 +635,12 @@ export function VacancyBulkImportModal({
 
     for (let i = 0; i < selectedItems.length; i += 1) {
       const item = selectedItems[i];
+      const countryFallbackId =
+        cities.find((c) => (c.countryCode || 'PL') === item.countryCode)?.id ||
+        fallbackCityId;
       const safeCityId = availableCityIds.has(item.vacancy.cityId)
         ? item.vacancy.cityId
-        : fallbackCityId;
+        : countryFallbackId;
 
       const vacancyToSave: Vacancy = {
         ...item.vacancy,
@@ -775,10 +815,10 @@ export function VacancyBulkImportModal({
                   </h3>
                   <p className="mt-2 max-w-md text-sm text-[#5B3E82]">
                     {lang === 'pl'
-                      ? 'System rozpozna kolumny automatycznie: miasto, stawkę, liczbę miejsc, obywatelstwa, opis oraz ukryte dane B2B i nazwę firmy.'
+                      ? 'System obsługuje wieloarkuszowe pliki Excel (.xlsx — np. Polska, Czechy, Litwa) oraz CSV: automatycznie rozpozna kraj, miasto, stawkę (zł, CZK, €) i ukryte dane B2B.'
                       : lang === 'ua'
-                        ? 'Система автоматично розпізнає колонки: місто, ставку, кількість місць, громадянства, опис, а також приховані B2B та назву компанії.'
-                        : 'Система автоматически распознает колонки: город, ставку, количество мест, гражданства, описание, а также скрытые B2B и компанию.'}
+                        ? 'Підтримуються файли Excel із кількома вкладками (.xlsx — наприклад, Польща, Чехія, Литва) та CSV: система сама розпізнає країну, місто, ставку (зл, крони, €) і приховані B2B.'
+                        : 'Поддерживаются файлы Excel с несколькими вкладками (.xlsx — например, Польша, Чехия, Литва) и CSV: система сама распознает страну, город, ставку (зл, кроны, €) и скрытые B2B.'}
                   </p>
 
                   <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
@@ -956,6 +996,51 @@ export function VacancyBulkImportModal({
                       </span>
                     </label>
                   </div>
+
+                  {/* Multi-sheet Excel Tabs Switcher (e.g. #Польша, #Чехия, #Литва) */}
+                  {sheets.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-amber-900/15 bg-[#FFF8E6] px-2.5 py-2">
+                      <span className="mr-1 text-[11px] font-extrabold uppercase tracking-wide text-[#6B4C8A]">
+                        {lang === 'pl'
+                          ? 'Arkusze pliku:'
+                          : lang === 'ua'
+                            ? 'Вкладки файлу:'
+                            : 'Вкладки таблицы:'}
+                      </span>
+                      {sheets.map((s, idx) => {
+                        const isCurrent = idx === activeSheetIdx;
+                        const flag = s.detectedCountry
+                          ? getCountryByCode(s.detectedCountry).flag
+                          : '📄';
+                        const approxRows = Math.max(0, s.matrix.length - 1);
+                        return (
+                          <button
+                            key={`${s.name}-${idx}`}
+                            type="button"
+                            disabled={importing || updatingChanged || archivingClosed}
+                            onClick={() => handleSwitchSheet(idx)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition-all ${
+                              isCurrent
+                                ? 'bg-gradient-to-r from-[#9333EA] to-[#7E22CE] text-white shadow-sm'
+                                : 'border border-amber-900/15 bg-white text-[#3B1F60] hover:border-purple-300 hover:bg-[#F3E8FF]/60'
+                            }`}
+                          >
+                            <span>{flag}</span>
+                            <span>{s.name}</span>
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
+                                isCurrent
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-amber-900/10 text-[#6B4C8A]'
+                              }`}
+                            >
+                              {approxRows}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
 
                   {/* Quick Selection + Search Row */}
                   <div className="flex flex-wrap items-center gap-2">
@@ -1369,6 +1454,7 @@ export function VacancyBulkImportModal({
 
                                 <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5B3E82]">
                                   <span className="inline-flex items-center gap-1 font-bold text-[#2E1065]">
+                                    <span>{getCountryByCode(row.countryCode).flag}</span>
                                     <MapPin className="h-3 w-3 text-[#9333EA]" />
                                     {row.resolvedCityLabel}
                                     {row.suggestedNewCity && (
@@ -1504,6 +1590,7 @@ export function VacancyBulkImportModal({
 
                           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs">
                             <span className="inline-flex items-center gap-1 rounded-lg bg-[#FAF0D7] px-2 py-1 font-bold text-[#2E1065]">
+                              <span>{getCountryByCode(previewItem.countryCode).flag}</span>
                               <MapPin className="h-3.5 w-3.5 text-[#9333EA]" />
                               {previewItem.resolvedCityLabel}
                             </span>

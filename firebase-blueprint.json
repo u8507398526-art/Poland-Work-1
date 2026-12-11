@@ -54,7 +54,7 @@
         "citizenship": { "type": "string", "enum": ["", "PL", "UA", "BY", "MD", "GE", "OTHER"] },
         "citizenshipOther": { "type": "string", "maxLength": 80 },
         "relocationReadiness": { "type": "string", "enum": ["local_only", "poland_wide", "eu_wide"] },
-        "preferredCountries": { "type": "array", "description": "Up to 5 European country codes: PL, DE, ES, FR, NO" },
+        "preferredCountries": { "type": "array", "description": "Up to 7 European country codes: PL, CZ, LT, DE, ES, FR (legacy NO tolerated)" },
         "currentLocation": { "type": "string", "enum": ["in_poland", "in_eu", "in_ukraine"] },
         "startUrgency": { "type": "string", "enum": ["asap", "1_2_weeks", "month", "browsing"] },
         "nightShiftsOk": { "type": "boolean" },

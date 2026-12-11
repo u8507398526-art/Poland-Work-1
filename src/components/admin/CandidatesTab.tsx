@@ -336,10 +336,11 @@ function getTodayIsoLocal(): string {
 
 const COUNTRY_FLAGS: Record<string, string> = {
   PL: '🇵🇱',
+  CZ: '🇨🇿',
+  LT: '🇱🇹',
   DE: '🇩🇪',
   ES: '🇪🇸',
   FR: '🇫🇷',
-  NO: '🇳🇴',
 };
 
 function getCandidateCategoryIds(c: Candidate): string[] {

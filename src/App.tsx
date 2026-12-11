@@ -498,7 +498,7 @@ export default function App() {
   }, [activeVacancies, db.cities, lang]);
 
   const countryActiveCounts = useMemo(() => {
-    const counts: Record<CountryCode, number> = { PL: 0, DE: 0, ES: 0, FR: 0, NO: 0 };
+    const counts: Record<CountryCode, number> = { PL: 0, CZ: 0, LT: 0, DE: 0, ES: 0, FR: 0 };
     activeVacancies.forEach((v) => {
       const city = db.cities.find((c) => c.id === v.cityId);
       const code = getCityCountryCode(city);
@@ -507,10 +507,27 @@ export default function App() {
     return counts;
   }, [activeVacancies, db.cities]);
 
+  // Show only countries that actually have active vacancies (so dead/empty tabs are hidden)
+  const visibleCountries = useMemo(() => {
+    const working = EUROPEAN_COUNTRIES.filter(
+      (c) => (countryActiveCounts[c.code] || 0) > 0 || selectedCountry === c.code
+    );
+    if (working.length > 0) return working;
+    return EUROPEAN_COUNTRIES.filter((c) => ['PL', 'CZ', 'LT'].includes(c.code));
+  }, [countryActiveCounts, selectedCountry]);
+
+  const activeCityIds = useMemo(
+    () => new Set(activeVacancies.map((v) => v.cityId)),
+    [activeVacancies]
+  );
+
   const citiesForSelect = useMemo(() => {
-    if (!selectedCountry) return db.cities;
-    return db.cities.filter((c) => getCityCountryCode(c) === selectedCountry);
-  }, [db.cities, selectedCountry]);
+    const base = selectedCountry
+      ? db.cities.filter((c) => getCityCountryCode(c) === selectedCountry)
+      : db.cities;
+    const withJobs = base.filter((c) => activeCityIds.has(c.id) || c.id === selectedCityId);
+    return withJobs.length > 0 ? withJobs : base;
+  }, [db.cities, selectedCountry, activeCityIds, selectedCityId]);
 
   const handleSelectCountry = (code: '' | CountryCode) => {
     setSelectedCountry(code);
@@ -1375,7 +1392,7 @@ export default function App() {
                       </span>
                     </button>
 
-                    {EUROPEAN_COUNTRIES.map((country) => {
+                    {visibleCountries.map((country) => {
                       const active = selectedCountry === country.code;
                       const count = countryActiveCounts[country.code] || 0;
                       return (

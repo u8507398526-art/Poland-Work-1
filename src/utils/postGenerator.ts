@@ -7,18 +7,20 @@ export type SocialPlatform = 'telegram' | 'viber' | 'facebook';
 
 const COUNTRY_PREPOSITIONAL: Record<CountryCode, Record<Language, string>> = {
   PL: { ru: 'в Польше', ua: 'у Польщі', pl: 'w Polsce' },
+  CZ: { ru: 'в Чехии', ua: 'у Чехії', pl: 'w Czechach' },
+  LT: { ru: 'в Литве', ua: 'у Литві', pl: 'na Litwie' },
   DE: { ru: 'в Германии', ua: 'у Німеччині', pl: 'w Niemczech' },
   ES: { ru: 'в Испании', ua: 'в Іспанії', pl: 'w Hiszpanii' },
   FR: { ru: 'во Франции', ua: 'у Франції', pl: 'we Francji' },
-  NO: { ru: 'в Норвегии', ua: 'у Норвегії', pl: 'w Norwegii' },
 };
 
 const COUNTRY_HASHTAG: Record<CountryCode, Record<Language, string>> = {
   PL: { ru: '#работавпольше #вакансиипольша', ua: '#роботавпольщі #вакансіїпольща', pl: '#pracawpolsce #ofertypracy' },
+  CZ: { ru: '#работавчехии #вакансиичехия', ua: '#роботавчехії #вакансіїчехія', pl: '#pracawczechach #ofertypracy' },
+  LT: { ru: '#работавлитве #вакансиилитва', ua: '#роботавлитві #вакансіїлитва', pl: '#pracanalitwie #ofertypracy' },
   DE: { ru: '#работавгермании #вакансиигермания', ua: '#роботавнімеччині #вакансіїнімеччина', pl: '#pracawniemczech #ofertypracy' },
   ES: { ru: '#работависпании #вакансиииспания', ua: '#роботавіспанії #вакансіїіспанія', pl: '#pracawhiszpanii #ofertypracy' },
   FR: { ru: '#работавофранции #вакансиифранция', ua: '#роботауфранції #вакансіїфранція', pl: '#pracawefrancji #ofertypracy' },
-  NO: { ru: '#работавнорвегии #вакансиинорвегия', ua: '#роботавнорвегії #вакансіїнорвегія', pl: '#pracawnorwegii #ofertypracy' },
 };
 
 function buildArrivalLine(vacancy: Vacancy, lang: Language): string {

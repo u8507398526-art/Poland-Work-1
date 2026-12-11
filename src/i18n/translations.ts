@@ -525,7 +525,7 @@ export const translations: Record<Language, TranslationDict> = {
     },
     footer: {
       rights: 'Официальная работа в Польше и в странах Евросоюза',
-      location: 'Польша · Германия · Испания · Франция · Норвегия',
+      location: 'Польша · Чехия · Литва · Германия · Испания · Франция',
       leaveResume: 'Оставить анкету в базу',
       adminAccess: 'Админ-панель (CRM)',
       rodoPolicyLink: 'Политика RODO',
@@ -951,7 +951,7 @@ export const translations: Record<Language, TranslationDict> = {
     },
     footer: {
       rights: 'Офіційна робота в Польщі та країнах Євросоюзу',
-      location: 'Польща · Німеччина · Іспанія · Франція · Норвегія',
+      location: 'Польща · Чехія · Литва · Німеччина · Іспанія · Франція',
       leaveResume: 'Залишити анкету в базу',
       adminAccess: 'Адмін-панель (CRM)',
       rodoPolicyLink: 'Політика RODO',
@@ -1377,7 +1377,7 @@ export const translations: Record<Language, TranslationDict> = {
     },
     footer: {
       rights: 'Oficjalna praca w Polsce i krajach Unii Europejskiej',
-      location: 'Polska · Niemcy · Hiszpania · Francja · Norwegia',
+      location: 'Polska · Czechy · Litwa · Niemcy · Hiszpania · Francja',
       leaveResume: 'Zostaw zgłoszenie w bazie',
       adminAccess: 'Panel admina (CRM)',
       rodoPolicyLink: 'Polityka RODO',

@@ -70,7 +70,7 @@ function sanitizeLocalized(text: LocalizedText, maxLen: number): LocalizedText {
 }
 
 const ALLOWED_DRIVER_CATEGORIES: DriverCategory[] = ['B', 'C', 'C+E', 'D', 'UDT'];
-const ALLOWED_COUNTRIES: CountryCode[] = ['PL', 'DE', 'ES', 'FR', 'NO'];
+const ALLOWED_COUNTRIES: CountryCode[] = ['PL', 'CZ', 'LT', 'DE', 'ES', 'FR'];
 const ALLOWED_APPLICANT_TYPES: ApplicantType[] = ['', 'man', 'woman', 'couple', 'two_people'];
 const ALLOWED_RELOCATION: RelocationReadiness[] = ['local_only', 'poland_wide', 'eu_wide'];
 const ALLOWED_LOCATIONS: CandidateLocation[] = ['in_poland', 'in_eu', 'in_ukraine'];
@@ -172,7 +172,7 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
         ALLOWED_COUNTRIES.includes(code)
       )
     )
-  ).slice(0, 5);
+  ).slice(0, 6);
 
   const cleanedApplicantType: ApplicantType = ALLOWED_APPLICANT_TYPES.includes(
     (c.applicantType ?? '') as ApplicantType
@@ -999,7 +999,7 @@ export async function savePublicConfigToCloud(config: {
       id: sanitizeId(c.id, 'city').slice(0, 64),
       name: sanitizeLocalized(c.name, 80),
       countryCode:
-        c.countryCode && ['PL', 'DE', 'ES', 'FR', 'NO'].includes(c.countryCode)
+        c.countryCode && ALLOWED_COUNTRIES.includes(c.countryCode)
           ? c.countryCode
           : 'PL',
     })),

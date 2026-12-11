@@ -159,8 +159,8 @@ service cloud.firestore {
         (!('relocationReadiness' in data) || data.relocationReadiness in ['local_only', 'poland_wide', 'eu_wide']) &&
         (!('preferredCountries' in data) || (
           data.preferredCountries is list &&
-          data.preferredCountries.size() <= 5 &&
-          (data.preferredCountries.size() == 0 || data.preferredCountries.hasOnly(['PL', 'DE', 'ES', 'FR', 'NO']))
+          data.preferredCountries.size() <= 7 &&
+          (data.preferredCountries.size() == 0 || data.preferredCountries.hasOnly(['PL', 'CZ', 'LT', 'DE', 'ES', 'FR', 'NO']))
         )) &&
         (!('currentLocation' in data) || data.currentLocation in ['in_poland', 'in_eu', 'in_ukraine']) &&
         (!('startUrgency' in data) || data.startUrgency in ['asap', '1_2_weeks', 'month', 'browsing']) &&

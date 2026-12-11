@@ -22,6 +22,16 @@ export const EUROPEAN_COUNTRIES: CountryInfo[] = [
     name: { ru: 'Польша', ua: 'Польща', pl: 'Polska' },
   },
   {
+    code: 'CZ',
+    flag: '🇨🇿',
+    name: { ru: 'Чехия', ua: 'Чехія', pl: 'Czechy' },
+  },
+  {
+    code: 'LT',
+    flag: '🇱🇹',
+    name: { ru: 'Литва', ua: 'Литва', pl: 'Litwa' },
+  },
+  {
     code: 'DE',
     flag: '🇩🇪',
     name: { ru: 'Германия', ua: 'Німеччина', pl: 'Niemcy' },
@@ -35,11 +45,6 @@ export const EUROPEAN_COUNTRIES: CountryInfo[] = [
     code: 'FR',
     flag: '🇫🇷',
     name: { ru: 'Франция', ua: 'Франція', pl: 'Francja' },
-  },
-  {
-    code: 'NO',
-    flag: '🇳🇴',
-    name: { ru: 'Норвегия', ua: 'Норвегія', pl: 'Norwegia' },
   },
 ];
 
@@ -62,7 +67,20 @@ export const DEFAULT_POLISH_CITIES: City[] = [
   { id: 'lodz', countryCode: 'PL', name: { ru: 'Лодзь', ua: 'Лодзь', pl: 'Łódź' } },
 ];
 
+export const DEFAULT_CZECH_LITHUANIA_CITIES: City[] = [
+  // Czechia
+  { id: 'cz-prague', countryCode: 'CZ', name: { ru: 'Прага', ua: 'Прага', pl: 'Praga' } },
+  { id: 'cz-brno', countryCode: 'CZ', name: { ru: 'Брно', ua: 'Брно', pl: 'Brno' } },
+  { id: 'cz-ostrava', countryCode: 'CZ', name: { ru: 'Острава', ua: 'Острава', pl: 'Ostrawa' } },
+  { id: 'cz-plzen', countryCode: 'CZ', name: { ru: 'Пльзень', ua: 'Пльзень', pl: 'Pilzno' } },
+  // Lithuania
+  { id: 'lt-vilnius', countryCode: 'LT', name: { ru: 'Вильнюс', ua: 'Вільнюс', pl: 'Wilno' } },
+  { id: 'lt-kaunas', countryCode: 'LT', name: { ru: 'Каунас', ua: 'Каунас', pl: 'Kowno' } },
+  { id: 'lt-klaipeda', countryCode: 'LT', name: { ru: 'Клайпеда', ua: 'Клайпеда', pl: 'Kłajpeda' } },
+];
+
 export const DEFAULT_EUROPEAN_EXTRA_CITIES: City[] = [
+  ...DEFAULT_CZECH_LITHUANIA_CITIES,
   // Germany
   { id: 'de-berlin', countryCode: 'DE', name: { ru: 'Берлин', ua: 'Берлін', pl: 'Berlin' } },
   { id: 'de-munich', countryCode: 'DE', name: { ru: 'Мюнхен', ua: 'Мюнхен', pl: 'Monachium' } },
@@ -76,10 +94,6 @@ export const DEFAULT_EUROPEAN_EXTRA_CITIES: City[] = [
   { id: 'fr-paris', countryCode: 'FR', name: { ru: 'Париж', ua: 'Париж', pl: 'Paryż' } },
   { id: 'fr-lyon', countryCode: 'FR', name: { ru: 'Лион', ua: 'Ліон', pl: 'Lyon' } },
   { id: 'fr-marseille', countryCode: 'FR', name: { ru: 'Марсель', ua: 'Марсель', pl: 'Marsylia' } },
-  // Norway
-  { id: 'no-oslo', countryCode: 'NO', name: { ru: 'Осло', ua: 'Осло', pl: 'Oslo' } },
-  { id: 'no-bergen', countryCode: 'NO', name: { ru: 'Берген', ua: 'Берген', pl: 'Bergen' } },
-  { id: 'no-stavanger', countryCode: 'NO', name: { ru: 'Ставангер', ua: 'Ставангер', pl: 'Stavanger' } },
 ];
 
 export const DEFAULT_CITIES: City[] = [
@@ -88,15 +102,41 @@ export const DEFAULT_CITIES: City[] = [
 ];
 
 export function ensureEuropeanCities(cities: City[]): City[] {
-  const normalized = cities.map((c) => ({
-    ...c,
-    countryCode: c.countryCode || ('PL' as CountryCode),
-  }));
-  const hasNonPolish = normalized.some((c) => c.countryCode && c.countryCode !== 'PL');
-  if (hasNonPolish) return normalized;
+  const validCodes = new Set<string>(EUROPEAN_COUNTRIES.map((c) => c.code));
+  // Strip deprecated Norway cities so they don't clutter dropdowns or tabs
+  const normalized = cities
+    .filter((c) => !c.countryCode || validCodes.has(c.countryCode))
+    .map((c) => ({
+      ...c,
+      countryCode: (c.countryCode && validCodes.has(c.countryCode) ? c.countryCode : 'PL') as CountryCode,
+    }));
+
   const existingIds = new Set(normalized.map((c) => c.id));
-  const extras = DEFAULT_EUROPEAN_EXTRA_CITIES.filter((c) => !existingIds.has(c.id));
-  return [...normalized, ...extras];
+  const result: City[] = [...normalized];
+
+  const hasNonPolish = result.some((c) => c.countryCode && c.countryCode !== 'PL');
+  if (!hasNonPolish) {
+    for (const extra of DEFAULT_EUROPEAN_EXTRA_CITIES) {
+      if (!existingIds.has(extra.id) && result.length < 60) {
+        result.push(extra);
+        existingIds.add(extra.id);
+      }
+    }
+    return result;
+  }
+
+  // Always ensure core Czechia and Lithuania hub cities are present for existing databases
+  const hasCz = result.some((c) => c.countryCode === 'CZ');
+  const hasLt = result.some((c) => c.countryCode === 'LT');
+  for (const extra of DEFAULT_CZECH_LITHUANIA_CITIES) {
+    if (extra.countryCode === 'CZ' && hasCz) continue;
+    if (extra.countryCode === 'LT' && hasLt) continue;
+    if (!existingIds.has(extra.id) && result.length < 60) {
+      result.push(extra);
+      existingIds.add(extra.id);
+    }
+  }
+  return result;
 }
 
 export const DEFAULT_CATEGORIES: Category[] = [

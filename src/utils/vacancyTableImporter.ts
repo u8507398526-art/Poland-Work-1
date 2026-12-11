@@ -1,8 +1,9 @@
-import { readSheet } from 'read-excel-file/browser';
+import readXlsxFile, { readSheet } from 'read-excel-file/browser';
 import {
   Category,
   CitizenshipCode,
   City,
+  CountryCode,
   DriverCategory,
   Vacancy,
   VacancyPolishRequirement,
@@ -12,6 +13,12 @@ import {
   VacancyTemperatureType,
   VacancyWorkHours,
 } from '../types';
+
+export interface SpreadsheetSheet {
+  name: string;
+  matrix: string[][];
+  detectedCountry: CountryCode | null;
+}
 
 export interface ParsedImportedVacancy {
   rowKey: string;
@@ -24,6 +31,7 @@ export interface ParsedImportedVacancy {
   isActual: boolean;
   isUrgent: boolean;
   isDuplicate: boolean;
+  countryCode: CountryCode;
   resolvedCityLabel: string;
   suggestedNewCity?: City;
   vacancy: Vacancy;
@@ -34,90 +42,251 @@ export interface ParsedImportedVacancy {
   };
 }
 
-// Major Polish hub cities that can safely be matched from nearby towns (or auto-added if missing)
-interface PolishHubDef {
+// Major European hub cities (Poland, Czechia, Lithuania, Germany, Spain, France)
+interface CityHubDef {
   id: string;
+  countryCode: CountryCode;
   city: City;
   keywords: string[];
 }
 
-const POLISH_HUBS: PolishHubDef[] = [
+const POLISH_HUBS: CityHubDef[] = [
   {
     id: 'warszawa',
+    countryCode: 'PL',
     city: { id: 'warszawa', countryCode: 'PL', name: { ru: 'Варшава', ua: 'Варшава', pl: 'Warszawa' } },
     keywords: ['варшав', 'warszaw', 'легионов', 'legionow', 'вышкув', 'wyszk', 'карчев', 'karczew', 'отрембус', 'otrębus', 'орембус', 'кобыльк', 'kobyłk', 'духниц', 'duchnic', 'чемне', 'ciemne', 'радзымин', 'radzymin', 'натолин', 'natolin', 'насьельск', 'nasielsk', 'косево', 'kosewo', 'мшчонов', 'mszczon', 'жабья', 'żabia', 'здуново', 'zdunowo', 'модлин', 'modlin', 'закром', 'закроч', 'zakrocz', 'радзейовиц', 'radziejowic', 'вильга', 'wilga', 'рава-мазовец', 'скерневиц', 'соколув', 'мазовецк', 'гродзиск', 'grodzisk', 'прушкув', 'pruszków', 'pruszkow'],
   },
   {
     id: 'gdansk',
+    countryCode: 'PL',
     city: { id: 'gdansk', countryCode: 'PL', name: { ru: 'Гданьск', ua: 'Гданськ', pl: 'Gdańsk' } },
     keywords: ['гданьск', 'gdańsk', 'gdansk', 'гдыня', 'гдыни', 'gdyni', 'нестепов', 'niestępow', 'говидлин', 'gowidlin', 'новый двор гданьск', 'реково', 'реково гурн', 'дзержонжн', 'жуково', 'żukow', 'бендзешин', 'będziszyn', 'прущ', 'pruszcz', 'болшево', 'bolszew', 'непоцоловиц', 'бродница гурн', 'эльблонг', 'орнета', 'ковале', 'kowale'],
   },
   {
     id: 'wroclaw',
+    countryCode: 'PL',
     city: { id: 'wroclaw', countryCode: 'PL', name: { ru: 'Вроцлав', ua: 'Вроцлав', pl: 'Wrocław' } },
     keywords: ['вроцлав', 'wrocław', 'wroclaw', 'выкрот', 'болеславц', 'бискупиц', 'прусак', 'канты вроцлав', 'кшижовиц', 'добжиковиц', 'хоцьянов'],
   },
   {
     id: 'katowice',
+    countryCode: 'PL',
     city: { id: 'katowice', countryCode: 'PL', name: { ru: 'Катовице', ua: 'Катовіце', pl: 'Katowice' } },
     keywords: ['катовиц', 'катовіц', 'katowic', 'гродкув', 'семьяновиц', 'семяновиц', 'бельско-бял', 'жоры', 'хелмек', 'хожув', 'мястечко-слёнск', 'голишув', 'голешув', 'цешин', 'сосновец', 'sosnowiec'],
   },
   {
     id: 'krakow',
+    countryCode: 'PL',
     city: { id: 'krakow', countryCode: 'PL', name: { ru: 'Краков', ua: 'Краків', pl: 'Kraków' } },
     keywords: ['краков', 'краків', 'krakow', 'kraków', 'буковина', 'новы сонч', 'охманув', 'скавина'],
   },
   {
     id: 'lodz',
+    countryCode: 'PL',
     city: { id: 'lodz', countryCode: 'PL', name: { ru: 'Лодзь', ua: 'Лодзь', pl: 'Łódź' } },
     keywords: ['лодз', 'łódź', 'lodz', 'згеж', 'zgierz', 'стрыкув', 'stryków', 'чижеминек', 'валовиц', 'серадз', 'колушки', 'прикона', 'вола быковск', 'воля быковск', 'пётркув', 'петркув', 'радомско', 'смолице', 'smolice', 'константынув', 'konstantynów'],
   },
   {
     id: 'poznan',
+    countryCode: 'PL',
     city: { id: 'poznan', countryCode: 'PL', name: { ru: 'Познань', ua: 'Познань', pl: 'Poznań' } },
     keywords: ['познан', 'poznań', 'poznan', 'глухово', 'калиш', 'седлец', 'слубиц', 'витница', 'гожув', 'непрушево', 'niepruszewo'],
   },
   {
     id: 'bydgoszcz',
+    countryCode: 'PL',
     city: { id: 'bydgoszcz', countryCode: 'PL', name: { ru: 'Быдгощ', ua: 'Бидгощ', pl: 'Bydgoszcz' } },
     keywords: ['быдгощ', 'бидгощ', 'bydgoszcz', 'влоцлавек', 'торунь', 'торун', 'иновроцлав', 'колоджейев', 'вавровиц', 'плоцк'],
   },
   {
     id: 'szczecin',
+    countryCode: 'PL',
     city: { id: 'szczecin', countryCode: 'PL', name: { ru: 'Щецин', ua: 'Щецин', pl: 'Szczecin' } },
     keywords: ['щецин', 'szczecin', 'полице', 'пыжиц', 'лобез', 'старгард', 'карлино', 'karlino', 'колобжег', 'kołobrzeg'],
   },
   {
     id: 'rzeszow',
+    countryCode: 'PL',
     city: { id: 'rzeszow', countryCode: 'PL', name: { ru: 'Жешув', ua: 'Жешув', pl: 'Rzeszów' } },
     keywords: ['жешув', 'rzeszów', 'rzeszow', 'колбушов', 'сталова-вол'],
   },
   {
     id: 'bialystok',
+    countryCode: 'PL',
     city: { id: 'bialystok', countryCode: 'PL', name: { ru: 'Белосток', ua: 'Білосток', pl: 'Białystok' } },
     keywords: ['белосток', 'білосток', 'białystok', 'bialystok', 'сувалки', 'заблудув', 'элк', 'еelk'],
   },
   {
     id: 'zielona-gora',
+    countryCode: 'PL',
     city: { id: 'zielona-gora', countryCode: 'PL', name: { ru: 'Зелёна-Гура', ua: 'Зелена-Гура', pl: 'Zielona Góra' } },
     keywords: ['зелёна-гур', 'зелена-гур', 'зелена гур', 'зеленой гур', 'zielona góra', 'полковиц', 'польковиц', 'жары', 'жагань'],
   },
   {
     id: 'opole',
+    countryCode: 'PL',
     city: { id: 'opole', countryCode: 'PL', name: { ru: 'Ополе', ua: 'Ополе', pl: 'Opole' } },
     keywords: ['ополе', 'opole', 'добродзень', 'ченстохов'],
   },
   {
     id: 'radom',
+    countryCode: 'PL',
     city: { id: 'radom', countryCode: 'PL', name: { ru: 'Радом', ua: 'Радом', pl: 'Radom' } },
     keywords: ['радом', 'radom', 'скаришев'],
   },
   {
     id: 'poland-wide',
+    countryCode: 'PL',
     city: { id: 'poland-wide', countryCode: 'PL', name: { ru: 'Вся Польша', ua: 'Уся Польща', pl: 'Cała Polska' } },
     keywords: ['по всей польше', 'вся польша', 'уся польща', 'cała polska'],
   },
 ];
+
+const CZECH_LITHUANIA_EU_HUBS: CityHubDef[] = [
+  // Czechia
+  {
+    id: 'cz-prague',
+    countryCode: 'CZ',
+    city: { id: 'cz-prague', countryCode: 'CZ', name: { ru: 'Прага', ua: 'Прага', pl: 'Praga' } },
+    keywords: ['прага', 'праге', 'праги', 'prague', 'praha', 'praga', 'кладно', 'kladno', 'бенешов', 'benešov', 'колин', 'kolín', 'колін', 'бероун', 'beroun', 'млада-болеслав', 'млада болеслав', 'mladá boleslav', 'mlada boleslav', 'добровице', 'ричаны', 'říčany', 'есенице', 'гостивице', 'hostivice', 'горомержице', 'унетин', 'брандис', 'челаковице'],
+  },
+  {
+    id: 'cz-brno',
+    countryCode: 'CZ',
+    city: { id: 'cz-brno', countryCode: 'CZ', name: { ru: 'Брно', ua: 'Брно', pl: 'Brno' } },
+    keywords: ['брно', 'brno', 'злин', 'zlín', 'zlin', 'бржецлав', 'břeclav', 'годонин', 'hodonín', 'вышков', 'vyškov', 'бланско', 'blansko', 'злоймо', 'зноймо', 'znojmo', 'иглава', 'йихлава', 'jihlava', 'тршебич', 'třebíč', 'модржице', 'modřice', 'погоржелице', 'курим', 'kuřim', 'угерске-градиште', 'uherské hradiště'],
+  },
+  {
+    id: 'cz-ostrava',
+    countryCode: 'CZ',
+    city: { id: 'cz-ostrava', countryCode: 'CZ', name: { ru: 'Острава', ua: 'Острава', pl: 'Ostrawa' } },
+    keywords: ['острав', 'ostrav', 'ostraw', 'оломоуц', 'olomouc', 'карвина', 'karviná', 'гавиржов', 'havířov', 'фридек', 'frýdek', 'опава', 'opava', 'пршеров', 'přerov', 'простеёв', 'prostějov', 'тршинец', 'třinec', 'новый йичин', 'nový jičín', 'ношовице', 'nošovice', 'мошнов', 'mošnov'],
+  },
+  {
+    id: 'cz-plzen',
+    countryCode: 'CZ',
+    city: { id: 'cz-plzen', countryCode: 'CZ', name: { ru: 'Пльзень', ua: 'Пльзень', pl: 'Pilzno' } },
+    keywords: ['пльзен', 'plzeň', 'plzen', 'pilzno', 'карловы вары', 'карлові вари', 'karlovy vary', 'хеб', 'cheb', 'тахов', 'tachov', 'бор', 'bor u tachova', 'клатовы', 'klatovy', 'рокицаны', 'rokycany', 'ческе-будеёвице', 'ческе будеевице', 'české budějovice', 'ceske budejovice', 'либерец', 'liberec', 'усти-над-лабем', 'ústí nad labem', 'теплице', 'teplice', 'дечин', 'děčín', 'градец-кралове', 'hradec králové', 'пардубице', 'pardubice', 'табор', 'tábor', 'писек', 'písek', 'хомутов', 'chomutov', 'мост', 'most'],
+  },
+  // Lithuania
+  {
+    id: 'lt-vilnius',
+    countryCode: 'LT',
+    city: { id: 'lt-vilnius', countryCode: 'LT', name: { ru: 'Вильнюс', ua: 'Вільнюс', pl: 'Wilno' } },
+    keywords: ['вильнюс', 'вільнюс', 'vilnius', 'wilno', 'тракай', 'trakai', 'электренай', 'elektrėnai', 'укмерге', 'ukmergė', 'алитус', 'alytus', 'друскининкай', 'druskininkai', 'висагинас', 'visaginas', 'утена', 'utena', 'лентварис', 'lentvaris', 'вевис', 'vievis', 'неменчине', 'nemenčinė', 'шальчининкай'],
+  },
+  {
+    id: 'lt-kaunas',
+    countryCode: 'LT',
+    city: { id: 'lt-kaunas', countryCode: 'LT', name: { ru: 'Каунас', ua: 'Каунас', pl: 'Kowno' } },
+    keywords: ['каунас', 'kaunas', 'kowno', 'йонава', 'ионава', 'jonava', 'кедайняй', 'kėdainiai', 'мариямполе', 'marijampolė', 'паневежис', 'panevėžys', 'panevezys', 'шяуляй', 'шауляй', 'šiauliai', 'siauliai', 'кайшядорис', 'kaišiadorys', 'гарлява', 'garliava', 'кармалава', 'karmėlava', 'бирштонас', 'пренай'],
+  },
+  {
+    id: 'lt-klaipeda',
+    countryCode: 'LT',
+    city: { id: 'lt-klaipeda', countryCode: 'LT', name: { ru: 'Клайпеда', ua: 'Клайпеда', pl: 'Kłajpeda' } },
+    keywords: ['клайпед', 'klaipėd', 'klaiped', 'kłajped', 'паланга', 'palanga', 'кретинга', 'kretinga', 'гаргждай', 'gargždai', 'шилуте', 'šilutė', 'мажейкяй', 'mažeikiai', 'таураге', 'tauragė', 'тельшяй', 'telšiai', 'плунге', 'plungė'],
+  },
+  // Germany
+  {
+    id: 'de-berlin',
+    countryCode: 'DE',
+    city: { id: 'de-berlin', countryCode: 'DE', name: { ru: 'Берлин', ua: 'Берлін', pl: 'Berlin' } },
+    keywords: ['берлин', 'берлін', 'berlin', 'лейпциг', 'leipzig', 'дрезден', 'dresden', 'потсдам', 'potsdam'],
+  },
+  {
+    id: 'de-munich',
+    countryCode: 'DE',
+    city: { id: 'de-munich', countryCode: 'DE', name: { ru: 'Мюнхен', ua: 'Мюнхен', pl: 'Monachium' } },
+    keywords: ['мюнхен', 'munich', 'münchen', 'monachium', 'нюрнберг', 'nürnberg', 'аугсбург', 'augsburg', 'штутгарт', 'stuttgart'],
+  },
+  {
+    id: 'de-hamburg',
+    countryCode: 'DE',
+    city: { id: 'de-hamburg', countryCode: 'DE', name: { ru: 'Гамбург', ua: 'Гамбург', pl: 'Hamburg' } },
+    keywords: ['гамбург', 'hamburg', 'бремен', 'bremen', 'ганновер', 'hannover'],
+  },
+  {
+    id: 'de-frankfurt',
+    countryCode: 'DE',
+    city: { id: 'de-frankfurt', countryCode: 'DE', name: { ru: 'Франкфурт', ua: 'Франкфурт', pl: 'Frankfurt' } },
+    keywords: ['франкфурт', 'frankfurt', 'кёльн', 'кельн', 'köln', 'дюссельдорф', 'düsseldorf', 'дортмунд', 'dortmund'],
+  },
+  // Spain
+  {
+    id: 'es-madrid',
+    countryCode: 'ES',
+    city: { id: 'es-madrid', countryCode: 'ES', name: { ru: 'Мадрид', ua: 'Мадрид', pl: 'Madryt' } },
+    keywords: ['мадрид', 'madrid', 'madryt'],
+  },
+  {
+    id: 'es-barcelona',
+    countryCode: 'ES',
+    city: { id: 'es-barcelona', countryCode: 'ES', name: { ru: 'Барселона', ua: 'Барселона', pl: 'Barcelona' } },
+    keywords: ['барселон', 'barcelon'],
+  },
+  {
+    id: 'es-valencia',
+    countryCode: 'ES',
+    city: { id: 'es-valencia', countryCode: 'ES', name: { ru: 'Валенсия', ua: 'Валенсія', pl: 'Walencja' } },
+    keywords: ['валенс', 'valenc', 'walenc', 'аликанте', 'alicante', 'малага', 'málaga'],
+  },
+  // France
+  {
+    id: 'fr-paris',
+    countryCode: 'FR',
+    city: { id: 'fr-paris', countryCode: 'FR', name: { ru: 'Париж', ua: 'Париж', pl: 'Paryż' } },
+    keywords: ['париж', 'paris', 'paryż'],
+  },
+  {
+    id: 'fr-lyon',
+    countryCode: 'FR',
+    city: { id: 'fr-lyon', countryCode: 'FR', name: { ru: 'Лион', ua: 'Ліон', pl: 'Lyon' } },
+    keywords: ['лион', 'ліон', 'lyon'],
+  },
+  {
+    id: 'fr-marseille',
+    countryCode: 'FR',
+    city: { id: 'fr-marseille', countryCode: 'FR', name: { ru: 'Марсель', ua: 'Марсель', pl: 'Marsylia' } },
+    keywords: ['марсел', 'marseill', 'marsyl'],
+  },
+];
+
+const EUROPEAN_HUBS: CityHubDef[] = [...POLISH_HUBS, ...CZECH_LITHUANIA_EU_HUBS];
+
+const COUNTRY_CAPITAL_HUB: Record<CountryCode, CityHubDef> = {
+  PL: POLISH_HUBS[0],
+  CZ: CZECH_LITHUANIA_EU_HUBS[0],
+  LT: CZECH_LITHUANIA_EU_HUBS[4],
+  DE: CZECH_LITHUANIA_EU_HUBS[7],
+  ES: CZECH_LITHUANIA_EU_HUBS[11],
+  FR: CZECH_LITHUANIA_EU_HUBS[14],
+};
+
+export function detectCountryFromText(text: string): CountryCode | null {
+  const low = text.toLowerCase();
+  if (!low.trim()) return null;
+  if (/(?:чехи|чехі|czech|česk|cesk|прага|праге|praha|брно|brno|острав|ostrav|пльзен|plze)/i.test(low)) {
+    return 'CZ';
+  }
+  if (/(?:литв|lietuva|lithuan|litwa|вильнюс|вільнюс|vilnius|каунас|kaunas|клайпед|klaip)/i.test(low)) {
+    return 'LT';
+  }
+  if (/(?:герман|німеч|niemc|deutsch|germany|берлин|berlin|мюнхен|münchen|гамбург|hamburg)/i.test(low)) {
+    return 'DE';
+  }
+  if (/(?:испан|іспан|hiszpan|spain|españa|мадрид|madrid|барселон|barcelon|валенс|valenc)/i.test(low)) {
+    return 'ES';
+  }
+  if (/(?:франц|francj|france|париж|paris|лион|lyon|марсел|marseill)/i.test(low)) {
+    return 'FR';
+  }
+  if (/(?:польш|польщ|polsk|poland|варшав|warszaw|гданьск|gdańsk|вроцлав|wrocław|краков|krakow|познан|poznan|катовиц|katowic|лодз|łódź)/i.test(low)) {
+    return 'PL';
+  }
+  return null;
+}
 
 /**
  * RFC-4180 compliant CSV parser supporting multiline quoted fields, escaped quotes,
@@ -187,11 +356,9 @@ export function parseCsvMatrix(text: string): string[][] {
   return rows;
 }
 
-export async function readSpreadsheetToMatrix(file: File): Promise<string[][]> {
-  const nameLower = file.name.toLowerCase();
-  if (nameLower.endsWith('.xlsx') || nameLower.endsWith('.xlsm')) {
-    const rawRows = await readSheet(file);
-    return rawRows.map((row) =>
+function convertRawSheetDataToMatrix(rawRows: unknown[][]): string[][] {
+  return rawRows
+    .map((row) =>
       row.map((cell) => {
         if (cell === null || cell === undefined) return '';
         if (cell instanceof Date && !Number.isNaN(cell.getTime())) {
@@ -202,12 +369,54 @@ export async function readSpreadsheetToMatrix(file: File): Promise<string[][]> {
         }
         return String(cell);
       })
-    );
+    )
+    .filter((row) => row.some((c) => c.trim() !== ''));
+}
+
+export async function readSpreadsheetSheets(file: File): Promise<SpreadsheetSheet[]> {
+  const nameLower = file.name.toLowerCase();
+  if (nameLower.endsWith('.xlsx') || nameLower.endsWith('.xlsm')) {
+    const allSheets = await readXlsxFile(file);
+    const nonEmpty: SpreadsheetSheet[] = [];
+    for (const s of allSheets) {
+      const matrix = convertRawSheetDataToMatrix(s.data as unknown[][]);
+      if (matrix.length >= 2) {
+        nonEmpty.push({
+          name: s.sheet || `Лист ${nonEmpty.length + 1}`,
+          matrix,
+          detectedCountry: detectCountryFromText(s.sheet || ''),
+        });
+      }
+    }
+    if (nonEmpty.length > 0) return nonEmpty;
+
+    // Fallback to first sheet
+    const rawRows = await readSheet(file);
+    const matrix = convertRawSheetDataToMatrix(rawRows as unknown[][]);
+    return [
+      {
+        name: file.name.replace(/\.(xlsx|xlsm)$/i, ''),
+        matrix,
+        detectedCountry: detectCountryFromText(file.name),
+      },
+    ];
   }
 
-  // CSV / TSV / TXT fallback
+  // CSV / TSV / TXT
   const text = await file.text();
-  return parseCsvMatrix(text);
+  const matrix = parseCsvMatrix(text);
+  return [
+    {
+      name: file.name.replace(/\.(csv|tsv|txt)$/i, ''),
+      matrix,
+      detectedCountry: detectCountryFromText(file.name),
+    },
+  ];
+}
+
+export async function readSpreadsheetToMatrix(file: File): Promise<string[][]> {
+  const sheets = await readSpreadsheetSheets(file);
+  return sheets[0]?.matrix || [];
 }
 
 function normalizeHeader(h: string): string {
@@ -306,7 +515,7 @@ function parseCitizenships(raw: string): {
   };
 }
 
-function extractSalaryLine(fullText: string): string {
+function extractSalaryLine(fullText: string, countryCode: CountryCode = 'PL'): string {
   const lines = fullText
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -316,6 +525,7 @@ function extractSalaryLine(fullText: string): string {
   const candidateLines = payIdx >= 0 ? lines.slice(payIdx + 1, payIdx + 6) : lines.slice(0, 8);
 
   const rateValues: number[] = [];
+  let detectedUnit: 'зл' | 'крон' | '€' | null = null;
   let sawHourlyNetto = false;
   let sawHourlyBrutto = false;
   let firstRateLine = '';
@@ -326,8 +536,8 @@ function extractSalaryLine(fullText: string): string {
     const clean = rawLine.replace(/^[•\-–—*]\s*/, '').trim();
     if (!clean) continue;
 
-    // Monthly salary (e.g. 5 160,00 PLN брутто/месяц or 4650–6200 зл/мес нетто)
-    if (/(?:мес|міс|mies|brutto\/мес|нетто в месяц)/i.test(clean) && /\d{4}/.test(clean.replace(/\s+/g, ''))) {
+    // Monthly salary (PLN 4000+, CZK 18000+, EUR 800+)
+    if (/(?:мес|міс|mies|měs|в месяц|\/мес)/i.test(clean) && /\d{3,5}/.test(clean.replace(/\s+/g, ''))) {
       if (!monthlyLine) monthlyLine = clean;
       continue;
     }
@@ -341,32 +551,77 @@ function extractSalaryLine(fullText: string): string {
       continue;
     }
 
-    // Hourly rate (18..65 zł) — match whole numbers directly tied to currency/range, never decimal tails or percentages
-    const rateMatches = Array.from(
-      clean.matchAll(/(?<![.,\d+%])(\d{2}(?:[.,]\d{1,2})?)(?=\s*(?:[-–—]|zł|зл|pln|нетто|брутто|netto|brutto|в час|\/час))/gi)
+    const hasCzk = /(?:czk|kč|kc\b|крон|корон|чк)/i.test(clean);
+    const hasEur = /(?:eur|€|евро|євро)/i.test(clean);
+    const hasPln = /(?:zł|zl\b|зл|pln)/i.test(clean);
+
+    // 1. Czech koruna hourly rate (80..600 CZK)
+    if (hasCzk || (countryCode === 'CZ' && !hasPln && !hasEur && /в час|\/час|\/год|\/h\b|нетто|брутто|netto|brutto/i.test(clean))) {
+      const czkMatches = Array.from(
+        clean.matchAll(/(?<![.,\d+%])(\d{2,3}(?:[.,]\d{1,2})?)(?=\s*(?:[-–—]|czk|kč|kc|крон|корон|чк|нетто|брутто|netto|brutto|в час|\/час|\/год|\/h))/gi)
+      ).map((m) => m[1]);
+      if (czkMatches.length > 0) {
+        if (!firstRateLine) firstRateLine = clean;
+        if (/нетто|netto/i.test(clean)) sawHourlyNetto = true;
+        if (/брутто|brutto/i.test(clean)) sawHourlyBrutto = true;
+        for (const n of czkMatches) {
+          const val = parseFloat(n.replace(',', '.'));
+          if (val >= 80 && val <= 600) {
+            rateValues.push(val);
+            detectedUnit = 'крон';
+          }
+        }
+        continue;
+      }
+    }
+
+    // 2. Euro hourly rate (4..60 EUR)
+    if (hasEur || (['LT', 'DE', 'ES', 'FR'].includes(countryCode) && !hasPln && !hasCzk && /в час|\/час|\/год|\/h\b|нетто|брутто|netto|brutto/i.test(clean))) {
+      const eurMatches = Array.from(
+        clean.matchAll(/(?<![.,\d+%])(\d{1,2}(?:[.,]\d{1,2})?)(?=\s*(?:[-–—]|eur|€|евро|євро|нетто|брутто|netto|brutto|в час|\/час|\/год|\/h))/gi)
+      ).map((m) => m[1]);
+      if (eurMatches.length > 0) {
+        if (!firstRateLine) firstRateLine = clean;
+        if (/нетто|netto/i.test(clean)) sawHourlyNetto = true;
+        if (/брутто|brutto/i.test(clean)) sawHourlyBrutto = true;
+        for (const n of eurMatches) {
+          const val = parseFloat(n.replace(',', '.'));
+          if (val >= 4 && val <= 60) {
+            rateValues.push(val);
+            detectedUnit = '€';
+          }
+        }
+        continue;
+      }
+    }
+
+    // 3. Polish zloty hourly rate (18..85 zł)
+    const plnMatches = Array.from(
+      clean.matchAll(/(?<![.,\d+%])(\d{2}(?:[.,]\d{1,2})?)(?=\s*(?:[-–—]|zł|zl|зл|pln|нетто|брутто|netto|brutto|в час|\/час))/gi)
     ).map((m) => m[1]);
-    if (rateMatches.length > 0 && /(?:zł|зл|pln)/i.test(clean)) {
+    if (plnMatches.length > 0 && hasPln) {
       if (!firstRateLine) firstRateLine = clean;
       if (/нетто|netto/i.test(clean)) sawHourlyNetto = true;
       if (/брутто|brutto/i.test(clean)) sawHourlyBrutto = true;
-      for (const n of rateMatches) {
+      for (const n of plnMatches) {
         const val = parseFloat(n.replace(',', '.'));
-        if (val >= 18 && val <= 65) {
+        if (val >= 18 && val <= 85) {
           rateValues.push(val);
+          detectedUnit = 'зл';
         }
       }
     }
   }
 
-  if (rateValues.length > 0) {
+  if (rateValues.length > 0 && detectedUnit) {
     const min = Math.min(...rateValues);
     const max = Math.max(...rateValues);
     const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0$/, '').replace('.', ','));
     const taxLabel = sawHourlyBrutto && !sawHourlyNetto ? 'брутто' : 'нетто';
     if (max > min + 0.4) {
-      return `${fmt(min)}–${fmt(max)} зл/час ${taxLabel}`;
+      return `${fmt(min)}–${fmt(max)} ${detectedUnit}/час ${taxLabel}`;
     }
-    return `${fmt(min)} зл/час ${taxLabel}`;
+    return `${fmt(min)} ${detectedUnit}/час ${taxLabel}`;
   }
 
   if (monthlyLine) {
@@ -374,10 +629,16 @@ function extractSalaryLine(fullText: string): string {
       .replace(/^(?:стабильная|базовая|средняя)?\s*(?:ставка|зарплата|оплата)\s*[:\-–—]\s*/i, '')
       .replace(/\s*[—–-]\s*(?:базовая|стабильная)\s+ставка.*$/i, '')
       .replace(/PLN|zł/gi, 'зл')
+      .replace(/CZK|Kč/gi, 'крон')
+      .replace(/EUR|евро|євро/gi, '€')
       .replace(/брутто\s*\/\s*месяц/gi, '/мес брутто')
       .replace(/нетто\s*\/\s*месяц/gi, '/мес нетто')
       .replace(/зл\s*\/\s*месяц/gi, 'зл/мес')
+      .replace(/крон\s*\/\s*месяц/gi, 'крон/мес')
+      .replace(/€\s*\/\s*месяц/gi, '€/мес')
       .replace(/зл\s+\/мес/gi, 'зл/мес')
+      .replace(/крон\s+\/мес/gi, 'крон/мес')
+      .replace(/€\s+\/мес/gi, '€/мес')
       .replace(/(?:зл\s+){2,}/gi, 'зл ')
       .replace(/\s+/g, ' ')
       .trim()
@@ -420,49 +681,73 @@ function detectCategoryId(title: string, fullText: string, categories: Category[
 function resolveCityForRow(
   rawPlace: string,
   fullText: string,
-  existingCities: City[]
+  existingCities: City[],
+  preferredCountry: CountryCode | null = null
 ): {
   cityId: string;
+  countryCode: CountryCode;
   resolvedCityLabel: string;
   exactTownName: string;
   suggestedNewCity?: City;
 } {
-  // Clean "Выкроты, Польша" -> "Выкроты"
+  // Clean country suffixes ("Выкроты, Польша" / "Прага, Чехия" / "Вильнюс, Литва")
   const cleanPlace = rawPlace
-    .replace(/,?\s*польша/gi, '')
-    .replace(/,?\s*polska/gi, '')
+    .replace(/,?\s*(?:польша|польща|polska|poland)/gi, '')
+    .replace(/,?\s*(?:чехия|чехія|czechia|czech\s*republic|česko|cesko|czechy)/gi, '')
+    .replace(/,?\s*(?:литва|lietuva|lithuania|litwa)/gi, '')
+    .replace(/,?\s*(?:германия|німеччина|niemcy|germany|deutschland)/gi, '')
+    .replace(/,?\s*(?:испания|іспанія|hiszpania|spain|españa)/gi, '')
+    .replace(/,?\s*(?:франция|франція|francja|france)/gi, '')
     .replace(/\s+/g, ' ')
     .trim();
 
-  // First line of description often has "| Выкроты (25 км от Болеславца, регион Вроцлав)"
   const firstLine = (fullText.split(/\r?\n/)[0] || '').trim();
   const combinedHay = `${cleanPlace} ${firstLine}`.toLowerCase();
 
-  // 1. Direct match against existing cities in DB
-  for (const c of existingCities) {
+  const rowCountry: CountryCode =
+    detectCountryFromText(rawPlace) ||
+    preferredCountry ||
+    detectCountryFromText(firstLine) ||
+    'PL';
+
+  const cleanPlaceLower = cleanPlace.toLowerCase();
+
+  // 1. Direct match against existing cities in DB (preferring matching country first)
+  const prioritizedExisting = [
+    ...existingCities.filter((c) => (c.countryCode || 'PL') === rowCountry),
+    ...existingCities.filter((c) => (c.countryCode || 'PL') !== rowCountry),
+  ];
+  for (const c of prioritizedExisting) {
     const names = [c.name.ru, c.name.ua, c.name.pl].map((n) => n.toLowerCase());
-    if (names.some((n) => n.length >= 3 && cleanPlace.toLowerCase().includes(n))) {
+    if (names.some((n) => n.length >= 3 && cleanPlaceLower.includes(n))) {
       return {
         cityId: c.id,
+        countryCode: (c.countryCode || 'PL') as CountryCode,
         resolvedCityLabel: c.name.ru,
         exactTownName: cleanPlace,
       };
     }
   }
 
-  // 2. Match against Polish hubs (handles suburbs & "20 км от Варшавы", "рядом с Гданьском", etc.)
-  for (const hub of POLISH_HUBS) {
+  // 2. Match against European hubs (handles suburbs & "20 км от Праги", "рядом с Вильнюсом", etc.)
+  const prioritizedHubs = [
+    ...EUROPEAN_HUBS.filter((h) => h.countryCode === rowCountry),
+    ...EUROPEAN_HUBS.filter((h) => h.countryCode !== rowCountry),
+  ];
+  for (const hub of prioritizedHubs) {
     if (hub.keywords.some((kw) => combinedHay.includes(kw))) {
       const inDb = existingCities.find((c) => c.id === hub.id);
       if (inDb) {
         return {
           cityId: inDb.id,
+          countryCode: hub.countryCode,
           resolvedCityLabel: inDb.name.ru,
           exactTownName: cleanPlace,
         };
       }
       return {
         cityId: hub.city.id,
+        countryCode: hub.countryCode,
         resolvedCityLabel: hub.city.name.ru,
         exactTownName: cleanPlace,
         suggestedNewCity: hub.city,
@@ -470,16 +755,27 @@ function resolveCityForRow(
     }
   }
 
-  // 3. Fallback to Warsaw or first Polish city in DB
-  const fallback =
-    existingCities.find((c) => c.id === 'warszawa') ||
-    existingCities.find((c) => (c.countryCode || 'PL') === 'PL') ||
-    existingCities[0];
+  // 3. Fallback to capital hub of the detected country
+  const capitalHub = COUNTRY_CAPITAL_HUB[rowCountry] || COUNTRY_CAPITAL_HUB.PL;
+  const fallbackInDb =
+    existingCities.find((c) => c.id === capitalHub.id) ||
+    existingCities.find((c) => (c.countryCode || 'PL') === rowCountry);
+
+  if (fallbackInDb) {
+    return {
+      cityId: fallbackInDb.id,
+      countryCode: (fallbackInDb.countryCode || rowCountry) as CountryCode,
+      resolvedCityLabel: fallbackInDb.name.ru,
+      exactTownName: cleanPlace,
+    };
+  }
 
   return {
-    cityId: fallback?.id || 'warszawa',
-    resolvedCityLabel: fallback?.name.ru || 'Варшава',
+    cityId: capitalHub.city.id,
+    countryCode: capitalHub.countryCode,
+    resolvedCityLabel: capitalHub.city.name.ru,
     exactTownName: cleanPlace,
+    suggestedNewCity: capitalHub.city,
   };
 }
 
@@ -543,17 +839,34 @@ function buildLocalizedSalary(salaryRu: string): { ru: string; ua: string; pl: s
   const cleanUa = cleanRu
     .replace(/зл\/час/gi, 'зл/год')
     .replace(/зл\/мес/gi, 'зл/міс')
+    .replace(/крон\/час/gi, 'крон/год')
+    .replace(/крон\/мес/gi, 'крон/міс')
+    .replace(/€\/час/gi, '€/год')
+    .replace(/€\/мес/gi, '€/міс')
     .replace(/По договорённости/gi, 'За домовленістю')
     .slice(0, 120);
   const cleanPl = cleanRu
     .replace(/зл\/час/gi, 'zł/h')
     .replace(/зл\/мес/gi, 'zł/mies.')
+    .replace(/крон\/час/gi, 'CZK/h')
+    .replace(/крон\/мес/gi, 'CZK/mies.')
+    .replace(/€\/час/gi, '€/h')
+    .replace(/€\/мес/gi, '€/mies.')
     .replace(/нетто/gi, 'netto')
     .replace(/брутто/gi, 'brutto')
     .replace(/По договорённости/gi, 'Do uzgodnienia')
     .slice(0, 120);
   return { ru: cleanRu, ua: cleanUa, pl: cleanPl };
 }
+
+const COUNTRY_FALLBACK_TITLE: Record<CountryCode, string> = {
+  PL: 'Вакансия в Польше',
+  CZ: 'Вакансия в Чехии',
+  LT: 'Вакансия в Литве',
+  DE: 'Вакансия в Германии',
+  ES: 'Вакансия в Испании',
+  FR: 'Вакансия во Франции',
+};
 
 export function mapMatrixToImportedVacancies(
   matrix: string[][],
@@ -563,6 +876,7 @@ export function mapMatrixToImportedVacancies(
     categories: Category[];
     existingVacancies: Vacancy[];
     defaultStatus: VacancyStatus;
+    sheetName?: string;
   }
 ): ParsedImportedVacancy[] {
   if (matrix.length < 2) return [];
@@ -628,16 +942,17 @@ export function mapMatrixToImportedVacancies(
       /^срочно$/i.test(rawUrgent) ||
       (/\bсрочно\b/i.test(rawUrgent) && !/не\s*срочно/i.test(rawUrgent));
 
-    const cityResolution = resolveCityForRow(rawPlace, fullRaw, options.existingCities);
+    const sheetCountry = detectCountryFromText(options.sheetName || '');
+    const cityResolution = resolveCityForRow(rawPlace, fullRaw, options.existingCities, sheetCountry);
     const categoryId = detectCategoryId(rawTitle, fullRaw, options.categories);
 
-    // Format clean public title (if town differs from hub city, append town in parentheses for clarity)
-    let publicTitleRu = rawTitle || 'Вакансия в Польше';
+    // Format clean public title (if town differs from hub city, append town for clarity)
+    let publicTitleRu = rawTitle || COUNTRY_FALLBACK_TITLE[cityResolution.countryCode] || 'Вакансия в Европе';
     if (
       cityResolution.exactTownName &&
       !publicTitleRu.toLowerCase().includes(cityResolution.exactTownName.toLowerCase()) &&
       !cityResolution.exactTownName.toLowerCase().includes(cityResolution.resolvedCityLabel.toLowerCase()) &&
-      !/по всей польше/i.test(cityResolution.exactTownName)
+      !/по всей (?:польше|чехии|литве)/i.test(cityResolution.exactTownName)
     ) {
       publicTitleRu = `${publicTitleRu} — ${cityResolution.exactTownName}`;
     }
@@ -719,7 +1034,7 @@ export function mapMatrixToImportedVacancies(
     const { codes: acceptedCitizenships, other: acceptedCitizenshipOther } =
       parseCitizenships(rawCitizenships);
 
-    const salaryRu = extractSalaryLine(fullRaw);
+    const salaryRu = extractSalaryLine(fullRaw, cityResolution.countryCode);
     const localizedSalary = buildLocalizedSalary(salaryRu);
 
     const shortRu = buildShortSummary(
@@ -804,6 +1119,7 @@ export function mapMatrixToImportedVacancies(
       isActual,
       isUrgent,
       isDuplicate,
+      countryCode: cityResolution.countryCode,
       resolvedCityLabel: cityResolution.resolvedCityLabel,
       suggestedNewCity: cityResolution.suggestedNewCity,
       vacancy,
