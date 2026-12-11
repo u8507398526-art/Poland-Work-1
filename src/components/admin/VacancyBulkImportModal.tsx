@@ -28,6 +28,7 @@ import { pickLocalized, translations } from '../../i18n/translations';
 import {
   Category,
   City,
+  CountryCode,
   Language,
   Vacancy,
   VacancyPrivateNote,
@@ -35,7 +36,7 @@ import {
 } from '../../types';
 import { formatAcceptedCitizenships } from '../../utils/citizenship';
 import { formatDayMonth } from '../../utils/dateUtils';
-import { getCountryByCode } from '../../services/storageService';
+import { EUROPEAN_COUNTRIES, getCountryByCode } from '../../services/storageService';
 import {
   mapMatrixToImportedVacancies,
   ParsedImportedVacancy,
@@ -90,6 +91,7 @@ export function VacancyBulkImportModal({
   const rawMatrix = activeSheet?.matrix || null;
 
   const [agencyTag, setAgencyTag] = useState<string>('ITeria');
+  const [forcedCountry, setForcedCountry] = useState<'' | CountryCode>('');
   const [defaultStatus, setDefaultStatus] = useState<VacancyStatus>('active');
   const [onlyActual, setOnlyActual] = useState<boolean>(true);
   const [hideDuplicates, setHideDuplicates] = useState<boolean>(true);
@@ -125,8 +127,18 @@ export function VacancyBulkImportModal({
       existingVacancies,
       defaultStatus,
       sheetName: activeSheet?.name,
+      forcedCountry: forcedCountry || null,
     });
-  }, [rawMatrix, activeSheet?.name, agencyTag, cities, categories, existingVacancies, defaultStatus]);
+  }, [
+    rawMatrix,
+    activeSheet?.name,
+    forcedCountry,
+    agencyTag,
+    cities,
+    categories,
+    existingVacancies,
+    defaultStatus,
+  ]);
 
   const visibleRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -206,17 +218,29 @@ export function VacancyBulkImportModal({
       );
     };
 
+    const cityCountryMap = new Map<string, CountryCode>(
+      cities.map((c) => [c.id, (c.countryCode || 'PL') as CountryCode])
+    );
+
     const existingByTitleCity = new Map<string, Vacancy>();
-    const existingAgencyByTitle = new Map<string, Vacancy>();
+    const existingAgencyByCountryTitle = new Map<string, Vacancy>();
     existingVacancies.forEach((v) => {
       const tLow = v.title.ru.trim().toLowerCase();
+      const vCountry = cityCountryMap.get(v.cityId) || 'PL';
       existingByTitleCity.set(`${tLow}|${v.cityId}`, v);
-      if (belongsToAgency(v) && !existingAgencyByTitle.has(tLow)) {
-        existingAgencyByTitle.set(tLow, v);
+      const scopedKey = `${vCountry}|${tLow}`;
+      if (belongsToAgency(v) && !existingAgencyByCountryTitle.has(scopedKey)) {
+        existingAgencyByCountryTitle.set(scopedKey, v);
       }
     });
 
     const normCitizenships = (arr?: string[]) => [...(arr || [])].sort().join(',');
+    const stripRowIdLine = (text: string) =>
+      text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line && !/^id\s*строки\s*в\s*таблице/i.test(line))
+        .join('\n');
 
     const changedEntries: ChangedEntry[] = [];
     const seenMatchedIds = new Set<string>();
@@ -224,9 +248,10 @@ export function VacancyBulkImportModal({
     for (const parsed of parsedRows) {
       if (!parsed.isActual) continue;
       const tLow = parsed.vacancy.title.ru.trim().toLowerCase();
+      // Match strictly within the same city OR same country+agency so CZ/LT rows never overwrite PL jobs
       const existing =
         existingByTitleCity.get(`${tLow}|${parsed.vacancy.cityId}`) ||
-        existingAgencyByTitle.get(tLow);
+        existingAgencyByCountryTitle.get(`${parsed.countryCode}|${tLow}`);
 
       if (!existing || seenMatchedIds.has(existing.id) || updatedBySyncIds.has(existing.id)) {
         continue;
@@ -282,7 +307,7 @@ export function VacancyBulkImportModal({
       const existingNote = vacancyNotes[existing.id];
       if (existingNote) {
         const noteChanged =
-          (existingNote.note || '').trim() !== parsed.privateNote.note.trim() ||
+          stripRowIdLine(existingNote.note || '') !== stripRowIdLine(parsed.privateNote.note) ||
           (existingNote.factoryName || '').trim() !== parsed.privateNote.factoryName.trim() ||
           (existingNote.maxAgeLimit ?? null) !== (parsed.privateNote.maxAgeLimit ?? null);
         if (noteChanged) {
@@ -313,9 +338,10 @@ export function VacancyBulkImportModal({
       };
     }
 
-    const cityCountryMap = new Map(cities.map((c) => [c.id, c.countryCode || 'PL']));
     const sheetCountryCodes = new Set(parsedRows.map((r) => r.countryCode));
-    if (activeSheet?.detectedCountry) {
+    if (forcedCountry) {
+      sheetCountryCodes.add(forcedCountry);
+    } else if (activeSheet?.detectedCountry) {
       sheetCountryCodes.add(activeSheet.detectedCountry);
     }
 
@@ -328,17 +354,21 @@ export function VacancyBulkImportModal({
     });
 
     const actualKeySet = new Set<string>();
-    const actualTitleSet = new Set<string>();
+    const actualCountryTitleSet = new Set<string>();
     parsedRows.forEach((r) => {
       if (!r.isActual) return;
       const tLow = r.vacancy.title.ru.trim().toLowerCase();
       actualKeySet.add(`${tLow}|${r.vacancy.cityId}`);
-      actualTitleSet.add(tLow);
+      actualCountryTitleSet.add(`${r.countryCode}|${tLow}`);
     });
 
     const closedVacancies = agencyActive.filter((v) => {
       const tLow = v.title.ru.trim().toLowerCase();
-      return !actualKeySet.has(`${tLow}|${v.cityId}`) && !actualTitleSet.has(tLow);
+      const vCountry = cityCountryMap.get(v.cityId) || 'PL';
+      return (
+        !actualKeySet.has(`${tLow}|${v.cityId}`) &&
+        !actualCountryTitleSet.has(`${vCountry}|${tLow}`)
+      );
     });
 
     return {
@@ -351,6 +381,7 @@ export function VacancyBulkImportModal({
   }, [
     agencyTag,
     parsedRows,
+    forcedCountry,
     activeSheet?.detectedCountry,
     cities,
     existingVacancies,
@@ -483,6 +514,7 @@ export function VacancyBulkImportModal({
   const handleSwitchSheet = (idx: number) => {
     if (importing || updatingChanged || archivingClosed || idx === activeSheetIdx) return;
     setActiveSheetIdx(idx);
+    setForcedCountry('');
     setSelectedKeys(new Set());
     setImportedKeys(new Set());
     setUpdatedBySyncIds(new Set());
@@ -513,6 +545,7 @@ export function VacancyBulkImportModal({
       setFileName(file.name);
       setSheets(validSheets);
       setActiveSheetIdx(0);
+      setForcedCountry('');
       setSelectedKeys(new Set());
       setImportedKeys(new Set());
       setUpdatedBySyncIds(new Set());
@@ -893,6 +926,51 @@ export function VacancyBulkImportModal({
               <>
                 {/* Settings & Controls Bar */}
                 <div className="space-y-3 border-b border-amber-900/15 bg-[#FAF0D7]/70 px-4 py-3 sm:px-5">
+                  {/* Prominent Multi-sheet Excel Tabs Switcher (e.g. #Польша, #Чехия, #Литва) */}
+                  {sheets.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border-2 border-purple-300/80 bg-[#F8F1FF] px-3 py-2 shadow-xs">
+                      <span className="mr-1 text-[11px] font-extrabold uppercase tracking-wide text-[#6B21A8]">
+                        {lang === 'pl'
+                          ? 'Wybierz arkusz (kraj):'
+                          : lang === 'ua'
+                            ? 'Оберіть вкладку (країну):'
+                            : 'Выберите вкладку (страну):'}
+                      </span>
+                      {sheets.map((s, idx) => {
+                        const isCurrent = idx === activeSheetIdx;
+                        const flag = s.detectedCountry
+                          ? getCountryByCode(s.detectedCountry).flag
+                          : '📄';
+                        const approxRows = Math.max(0, s.matrix.length - 1);
+                        return (
+                          <button
+                            key={`${s.name}-${idx}`}
+                            type="button"
+                            disabled={importing || updatingChanged || archivingClosed}
+                            onClick={() => handleSwitchSheet(idx)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition-all ${
+                              isCurrent
+                                ? 'bg-gradient-to-r from-[#9333EA] to-[#7E22CE] text-white shadow-sm'
+                                : 'border border-purple-200 bg-white text-[#3B1F60] hover:border-[#9333EA] hover:bg-[#F3E8FF]'
+                            }`}
+                          >
+                            <span>{flag}</span>
+                            <span>{s.name}</span>
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
+                                isCurrent
+                                  ? 'bg-white/20 text-white'
+                                  : 'bg-purple-100 text-[#6B21A8]'
+                              }`}
+                            >
+                              {approxRows}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap items-center gap-2.5">
                     {/* Loaded file chip */}
                     <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/60 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-900">
@@ -911,6 +989,38 @@ export function VacancyBulkImportModal({
                       </button>
                     </div>
 
+                    {/* Country Override Selector */}
+                    <label className="inline-flex items-center gap-1.5 rounded-xl border border-purple-300/80 bg-[#FFF8E6] px-2.5 py-1 text-xs font-bold text-[#2E1065]">
+                      <span className="text-[#6B4C8A]">
+                        {lang === 'pl' ? 'Kraj:' : lang === 'ua' ? 'Країна:' : 'Страна:'}
+                      </span>
+                      <select
+                        value={forcedCountry}
+                        disabled={importing}
+                        onChange={(e) => {
+                          setForcedCountry(e.target.value as '' | CountryCode);
+                          setSelectedKeys(new Set());
+                          setPreviewKey(null);
+                        }}
+                        className="bg-transparent font-extrabold text-[#2E1065] focus:outline-none"
+                      >
+                        <option value="">
+                          {activeSheet?.detectedCountry
+                            ? `${lang === 'pl' ? 'Auto' : 'Авто'}: ${getCountryByCode(activeSheet.detectedCountry).flag} ${pickLocalized(getCountryByCode(activeSheet.detectedCountry).name, lang)}`
+                            : lang === 'pl'
+                              ? 'Auto (z pliku)'
+                              : lang === 'ua'
+                                ? 'Авто (з файлу)'
+                                : 'Авто (из файла)'}
+                        </option>
+                        {EUROPEAN_COUNTRIES.map((c) => (
+                          <option key={c.code} value={c.code}>
+                            {c.flag} {pickLocalized(c.name, lang)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
                     {/* Private Agency Tag */}
                     <label className="inline-flex items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FFF8E6] px-2.5 py-1 text-xs font-bold text-[#2E1065]">
                       <Lock className="h-3.5 w-3.5 text-amber-700" />
@@ -923,7 +1033,7 @@ export function VacancyBulkImportModal({
                         disabled={importing}
                         onChange={(e) => setAgencyTag(e.target.value)}
                         placeholder="ITeria"
-                        className="w-28 bg-transparent font-extrabold text-[#2E1065] focus:outline-none"
+                        className="w-24 bg-transparent font-extrabold text-[#2E1065] focus:outline-none"
                       />
                     </label>
 
@@ -996,51 +1106,6 @@ export function VacancyBulkImportModal({
                       </span>
                     </label>
                   </div>
-
-                  {/* Multi-sheet Excel Tabs Switcher (e.g. #Польша, #Чехия, #Литва) */}
-                  {sheets.length > 1 && (
-                    <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-amber-900/15 bg-[#FFF8E6] px-2.5 py-2">
-                      <span className="mr-1 text-[11px] font-extrabold uppercase tracking-wide text-[#6B4C8A]">
-                        {lang === 'pl'
-                          ? 'Arkusze pliku:'
-                          : lang === 'ua'
-                            ? 'Вкладки файлу:'
-                            : 'Вкладки таблицы:'}
-                      </span>
-                      {sheets.map((s, idx) => {
-                        const isCurrent = idx === activeSheetIdx;
-                        const flag = s.detectedCountry
-                          ? getCountryByCode(s.detectedCountry).flag
-                          : '📄';
-                        const approxRows = Math.max(0, s.matrix.length - 1);
-                        return (
-                          <button
-                            key={`${s.name}-${idx}`}
-                            type="button"
-                            disabled={importing || updatingChanged || archivingClosed}
-                            onClick={() => handleSwitchSheet(idx)}
-                            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition-all ${
-                              isCurrent
-                                ? 'bg-gradient-to-r from-[#9333EA] to-[#7E22CE] text-white shadow-sm'
-                                : 'border border-amber-900/15 bg-white text-[#3B1F60] hover:border-purple-300 hover:bg-[#F3E8FF]/60'
-                            }`}
-                          >
-                            <span>{flag}</span>
-                            <span>{s.name}</span>
-                            <span
-                              className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
-                                isCurrent
-                                  ? 'bg-white/20 text-white'
-                                  : 'bg-amber-900/10 text-[#6B4C8A]'
-                              }`}
-                            >
-                              {approxRows}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
 
                   {/* Quick Selection + Search Row */}
                   <div className="flex flex-wrap items-center gap-2">
@@ -1368,14 +1433,76 @@ export function VacancyBulkImportModal({
                   {/* Left Pane: Selectable Table Rows */}
                   <div className="flex min-h-0 flex-col overflow-y-auto p-3 lg:col-span-7">
                     {visibleRows.length === 0 ? (
-                      <div className="flex flex-1 flex-col items-center justify-center py-14 text-center text-sm text-[#6B4C8A]">
-                        <p className="font-bold">
-                          {lang === 'pl'
-                            ? 'Brak wierszy pasujących do filtrów'
-                            : lang === 'ua'
-                              ? 'Немає рядків за обраними фільтрами'
-                              : 'Нет строк по выбранным фильтрам'}
-                        </p>
+                      <div className="flex flex-1 flex-col items-center justify-center gap-2.5 px-4 py-12 text-center text-sm text-[#6B4C8A]">
+                        {parsedRows.length > 0 && hideDuplicates && stats.duplicates > 0 ? (
+                          <>
+                            <p className="font-extrabold text-[#2E1065]">
+                              {lang === 'pl'
+                                ? `Wszystkie oferty z tego arkusza są już w CRM (${stats.duplicates}).`
+                                : lang === 'ua'
+                                  ? `Усі вакансії з цієї вкладки вже є в CRM (${stats.duplicates}).`
+                                  : `Все вакансии с этой вкладки уже добавлены в CRM (${stats.duplicates}).`}
+                            </p>
+                            {sheets.length > 1 && (
+                              <p className="max-w-md text-xs text-[#6B4C8A]">
+                                {lang === 'pl'
+                                  ? 'Kliknij zakładkę innego kraju powyżej (np. Czechy lub Litwa), aby wgrać nowe oferty.'
+                                  : lang === 'ua'
+                                    ? 'Натисніть вкладку іншої країни зверху (наприклад, Чехія або Литва), щоб завантажити нові вакансії.'
+                                    : 'Нажмите на вкладку другой страны сверху (например, Чехия или Литва), чтобы загрузить новые вакансии.'}
+                              </p>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setHideDuplicates(false)}
+                              className="rounded-xl border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-bold text-[#6B21A8] hover:bg-purple-100"
+                            >
+                              {lang === 'pl'
+                                ? 'Pokaż również istniejące'
+                                : lang === 'ua'
+                                  ? 'Показати вже додані'
+                                  : 'Показать уже добавленные'}
+                            </button>
+                          </>
+                        ) : parsedRows.length > 0 && onlyActual && stats.actual === 0 ? (
+                          <>
+                            <p className="font-extrabold text-[#2E1065]">
+                              {lang === 'pl'
+                                ? 'Wszystkie wiersze na tym arkuszu są oznaczone jako nieaktualne.'
+                                : lang === 'ua'
+                                  ? 'Усі рядки на цій вкладці позначені як неактуальні.'
+                                  : 'Все строки на этой вкладке отмечены как неактуальные.'}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => setOnlyActual(false)}
+                              className="rounded-xl border border-purple-300 bg-purple-50 px-3 py-1.5 text-xs font-bold text-[#6B21A8] hover:bg-purple-100"
+                            >
+                              {lang === 'pl'
+                                ? 'Pokaż wszystkie wiersze'
+                                : lang === 'ua'
+                                  ? 'Показати всі рядки'
+                                  : 'Показать все строки'}
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <p className="font-bold">
+                              {lang === 'pl'
+                                ? 'Brak wierszy pasujących do filtrów'
+                                : lang === 'ua'
+                                  ? 'Немає рядків за обраними фільтрами'
+                                  : 'Нет строк по выбранным фильтрам'}
+                            </p>
+                            {parsedRows.length === 0 && rawMatrix && rawMatrix[0] && (
+                              <p className="max-w-md text-xs text-[#6B4C8A]">
+                                {lang === 'pl'
+                                  ? `Kolumny arkusza: ${rawMatrix[0].filter(Boolean).slice(0, 6).join(', ')}`
+                                  : `Столбцы листа: ${rawMatrix[0].filter(Boolean).slice(0, 6).join(', ')}`}
+                              </p>
+                            )}
+                          </>
+                        )}
                       </div>
                     ) : (
                       <div className="space-y-2">

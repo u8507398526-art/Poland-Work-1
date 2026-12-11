@@ -267,30 +267,79 @@ const COUNTRY_CAPITAL_HUB: Record<CountryCode, CityHubDef> = {
 export function detectCountryFromText(text: string): CountryCode | null {
   const low = text.toLowerCase();
   if (!low.trim()) return null;
-  if (/(?:чехи|чехі|czech|česk|cesk|прага|праге|praha|брно|brno|острав|ostrav|пльзен|plze)/i.test(low)) {
+  if (
+    /(?:чехи|чехі|чешск|чеськ|czech|česk|cesk|(?<![a-zа-яё])cz(?![a-zа-яё])|(?<![a-zа-яё])čr(?![a-zа-яё])|праг|praha|prague|брно|brno|острав|ostrav|пльзен|plze|млада.?болеслав|оломоуц|либерец|карловы\s*вары|ческе.?буде|czk|kč|крон)/i.test(
+      low
+    )
+  ) {
     return 'CZ';
   }
-  if (/(?:литв|lietuva|lithuan|litwa|вильнюс|вільнюс|vilnius|каунас|kaunas|клайпед|klaip)/i.test(low)) {
+  if (
+    /(?:литв|литов|lietuva|lithuan|litwa|(?<![a-zа-яё])lt(?![a-zа-яё])|вильнюс|вільнюс|vilnius|каунас|kaunas|клайпед|klaip|шяуляй|шауляй|siauliai|šiauliai|паневежис|panev|алитус|alytus|мариямполе|йонава)/i.test(
+      low
+    )
+  ) {
     return 'LT';
   }
-  if (/(?:герман|німеч|niemc|deutsch|germany|берлин|berlin|мюнхен|münchen|гамбург|hamburg)/i.test(low)) {
+  if (
+    /(?:герман|німеч|niemc|deutsch|germany|(?<![a-zа-яё])de(?![a-zа-яё])|берлин|berlin|мюнхен|münchen|гамбург|hamburg|франкфурт|frankfurt)/i.test(
+      low
+    )
+  ) {
     return 'DE';
   }
-  if (/(?:испан|іспан|hiszpan|spain|españa|мадрид|madrid|барселон|barcelon|валенс|valenc)/i.test(low)) {
+  if (
+    /(?:испан|іспан|hiszpan|spain|españa|(?<![a-zа-яё])es(?![a-zа-яё])|мадрид|madrid|барселон|barcelon|валенс|valenc)/i.test(
+      low
+    )
+  ) {
     return 'ES';
   }
-  if (/(?:франц|francj|france|париж|paris|лион|lyon|марсел|marseill)/i.test(low)) {
+  if (
+    /(?:франц|francj|france|(?<![a-zа-яё])fr(?![a-zа-яё])|париж|paris|лион|lyon|марсел|marseill)/i.test(
+      low
+    )
+  ) {
     return 'FR';
   }
-  if (/(?:польш|польщ|polsk|poland|варшав|warszaw|гданьск|gdańsk|вроцлав|wrocław|краков|krakow|познан|poznan|катовиц|katowic|лодз|łódź)/i.test(low)) {
+  if (
+    /(?:польш|польщ|polsk|poland|(?<![a-zа-яё])pl(?![a-zа-яё])|варшав|warszaw|гданьск|gdańsk|вроцлав|wrocław|краков|krakow|познан|poznan|катовиц|katowic|лодз|łódź)/i.test(
+      low
+    )
+  ) {
     return 'PL';
   }
   return null;
 }
 
+function detectCountryForSheet(sheetName: string, matrix: string[][]): CountryCode | null {
+  const fromName = detectCountryFromText(sheetName);
+  if (fromName) return fromName;
+
+  // Vote across the first 20 rows of the sheet (city names, country column, currency clues)
+  const votes: Partial<Record<CountryCode, number>> = {};
+  const sampleRows = matrix.slice(0, 20);
+  for (const row of sampleRows) {
+    const joined = row.slice(0, 12).join(' ');
+    const hit = detectCountryFromText(joined);
+    if (hit) {
+      votes[hit] = (votes[hit] || 0) + 1;
+    }
+  }
+  let best: CountryCode | null = null;
+  let bestCount = 0;
+  for (const [code, count] of Object.entries(votes) as [CountryCode, number][]) {
+    if (count > bestCount) {
+      best = code;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
 /**
- * RFC-4180 compliant CSV parser supporting multiline quoted fields, escaped quotes,
- * UTF-8 BOM, and automatic comma/semicolon delimiter detection.
+ * RFC-4180 compliant CSV/TSV parser supporting multiline quoted fields, escaped quotes,
+ * UTF-8 BOM, and automatic comma/semicolon/tab delimiter detection.
  */
 export function parseCsvMatrix(text: string): string[][] {
   const clean = text.replace(/^\uFEFF/, '');
@@ -299,7 +348,13 @@ export function parseCsvMatrix(text: string): string[][] {
   const firstLine = firstLineEnd === -1 ? clean : clean.slice(0, firstLineEnd);
   const commaCount = (firstLine.match(/,/g) || []).length;
   const semiCount = (firstLine.match(/;/g) || []).length;
-  const delimiter = semiCount > commaCount ? ';' : ',';
+  const tabCount = (firstLine.match(/\t/g) || []).length;
+  const delimiter =
+    tabCount > commaCount && tabCount > semiCount
+      ? '\t'
+      : semiCount > commaCount
+        ? ';'
+        : ',';
 
   const rows: string[][] = [];
   let currentRow: string[] = [];
@@ -379,13 +434,19 @@ export async function readSpreadsheetSheets(file: File): Promise<SpreadsheetShee
     const allSheets = await readXlsxFile(file);
     const nonEmpty: SpreadsheetSheet[] = [];
     for (const s of allSheets) {
-      const matrix = convertRawSheetDataToMatrix(s.data as unknown[][]);
-      if (matrix.length >= 2) {
-        nonEmpty.push({
-          name: s.sheet || `Лист ${nonEmpty.length + 1}`,
-          matrix,
-          detectedCountry: detectCountryFromText(s.sheet || ''),
-        });
+      try {
+        const rawData = Array.isArray(s.data) ? (s.data as unknown[][]) : [];
+        const matrix = convertRawSheetDataToMatrix(rawData);
+        if (matrix.length >= 2) {
+          const sheetName = s.sheet || `Лист ${nonEmpty.length + 1}`;
+          nonEmpty.push({
+            name: sheetName,
+            matrix,
+            detectedCountry: detectCountryForSheet(sheetName, matrix),
+          });
+        }
+      } catch (err) {
+        console.warn('Skipped malformed sheet in workbook:', s.sheet, err);
       }
     }
     if (nonEmpty.length > 0) return nonEmpty;
@@ -393,11 +454,12 @@ export async function readSpreadsheetSheets(file: File): Promise<SpreadsheetShee
     // Fallback to first sheet
     const rawRows = await readSheet(file);
     const matrix = convertRawSheetDataToMatrix(rawRows as unknown[][]);
+    const baseName = file.name.replace(/\.(xlsx|xlsm)$/i, '');
     return [
       {
-        name: file.name.replace(/\.(xlsx|xlsm)$/i, ''),
+        name: baseName,
         matrix,
-        detectedCountry: detectCountryFromText(file.name),
+        detectedCountry: detectCountryForSheet(baseName, matrix),
       },
     ];
   }
@@ -405,11 +467,12 @@ export async function readSpreadsheetSheets(file: File): Promise<SpreadsheetShee
   // CSV / TSV / TXT
   const text = await file.text();
   const matrix = parseCsvMatrix(text);
+  const baseName = file.name.replace(/\.(csv|tsv|txt)$/i, '');
   return [
     {
-      name: file.name.replace(/\.(csv|tsv|txt)$/i, ''),
+      name: baseName,
       matrix,
-      detectedCountry: detectCountryFromText(file.name),
+      detectedCountry: detectCountryForSheet(baseName, matrix),
     },
   ];
 }
@@ -682,7 +745,8 @@ function resolveCityForRow(
   rawPlace: string,
   fullText: string,
   existingCities: City[],
-  preferredCountry: CountryCode | null = null
+  preferredCountry: CountryCode | null = null,
+  forcedCountry: CountryCode | null = null
 ): {
   cityId: string;
   countryCode: CountryCode;
@@ -693,7 +757,7 @@ function resolveCityForRow(
   // Clean country suffixes ("Выкроты, Польша" / "Прага, Чехия" / "Вильнюс, Литва")
   const cleanPlace = rawPlace
     .replace(/,?\s*(?:польша|польща|polska|poland)/gi, '')
-    .replace(/,?\s*(?:чехия|чехія|czechia|czech\s*republic|česko|cesko|czechy)/gi, '')
+    .replace(/,?\s*(?:чехия|чехія|чешская\s*республика|czechia|czech\s*republic|česko|cesko|czechy)/gi, '')
     .replace(/,?\s*(?:литва|lietuva|lithuania|litwa)/gi, '')
     .replace(/,?\s*(?:германия|німеччина|niemcy|germany|deutschland)/gi, '')
     .replace(/,?\s*(?:испания|іспанія|hiszpania|spain|españa)/gi, '')
@@ -705,6 +769,7 @@ function resolveCityForRow(
   const combinedHay = `${cleanPlace} ${firstLine}`.toLowerCase();
 
   const rowCountry: CountryCode =
+    forcedCountry ||
     detectCountryFromText(rawPlace) ||
     preferredCountry ||
     detectCountryFromText(firstLine) ||
@@ -712,12 +777,14 @@ function resolveCityForRow(
 
   const cleanPlaceLower = cleanPlace.toLowerCase();
 
-  // 1. Direct match against existing cities in DB (preferring matching country first)
-  const prioritizedExisting = [
-    ...existingCities.filter((c) => (c.countryCode || 'PL') === rowCountry),
-    ...existingCities.filter((c) => (c.countryCode || 'PL') !== rowCountry),
-  ];
-  for (const c of prioritizedExisting) {
+  // 1. Direct match against existing cities in DB (strictly matching forcedCountry when forced)
+  const candidateExisting = forcedCountry
+    ? existingCities.filter((c) => (c.countryCode || 'PL') === forcedCountry)
+    : [
+        ...existingCities.filter((c) => (c.countryCode || 'PL') === rowCountry),
+        ...existingCities.filter((c) => (c.countryCode || 'PL') !== rowCountry),
+      ];
+  for (const c of candidateExisting) {
     const names = [c.name.ru, c.name.ua, c.name.pl].map((n) => n.toLowerCase());
     if (names.some((n) => n.length >= 3 && cleanPlaceLower.includes(n))) {
       return {
@@ -730,11 +797,13 @@ function resolveCityForRow(
   }
 
   // 2. Match against European hubs (handles suburbs & "20 км от Праги", "рядом с Вильнюсом", etc.)
-  const prioritizedHubs = [
-    ...EUROPEAN_HUBS.filter((h) => h.countryCode === rowCountry),
-    ...EUROPEAN_HUBS.filter((h) => h.countryCode !== rowCountry),
-  ];
-  for (const hub of prioritizedHubs) {
+  const candidateHubs = forcedCountry
+    ? EUROPEAN_HUBS.filter((h) => h.countryCode === forcedCountry)
+    : [
+        ...EUROPEAN_HUBS.filter((h) => h.countryCode === rowCountry),
+        ...EUROPEAN_HUBS.filter((h) => h.countryCode !== rowCountry),
+      ];
+  for (const hub of candidateHubs) {
     if (hub.keywords.some((kw) => combinedHay.includes(kw))) {
       const inDb = existingCities.find((c) => c.id === hub.id);
       if (inDb) {
@@ -868,6 +937,69 @@ const COUNTRY_FALLBACK_TITLE: Record<CountryCode, string> = {
   FR: 'Вакансия во Франции',
 };
 
+const HEADER_KEYWORDS = [
+  'product',
+  'название вакансии',
+  'вакансия',
+  'вакансія',
+  'должность',
+  'позиция',
+  'профессия',
+  'название',
+  'назва',
+  'stanowisko',
+  'title',
+  'полное описание',
+  'описание',
+  'опис',
+  'description',
+  'условия',
+  'место работы',
+  'місце роботи',
+  'город',
+  'місто',
+  'локация',
+  'локація',
+  'miasto',
+  'city',
+  'ставка',
+  'зарплата',
+  'оплата',
+  'актуально',
+  'статус',
+  'название компании',
+  'компания',
+  'b2b',
+  'возраст',
+  'гражданств',
+  'жилье',
+  'жильё',
+];
+
+function findHeaderRowIndex(matrix: string[][]): number {
+  const maxScan = Math.min(matrix.length - 1, 12);
+  let bestIdx = 0;
+  let bestScore = -1;
+
+  for (let r = 0; r < maxScan; r += 1) {
+    const row = matrix[r];
+    if (!row) continue;
+    let score = 0;
+    for (const cell of row) {
+      const h = normalizeHeader(cell || '');
+      if (!h || h.length > 60) continue;
+      if (HEADER_KEYWORDS.some((kw) => h === kw || h.includes(kw))) {
+        score += 1;
+      }
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = r;
+    }
+  }
+  return bestScore >= 2 ? bestIdx : 0;
+}
+
 export function mapMatrixToImportedVacancies(
   matrix: string[][],
   options: {
@@ -877,30 +1009,129 @@ export function mapMatrixToImportedVacancies(
     existingVacancies: Vacancy[];
     defaultStatus: VacancyStatus;
     sheetName?: string;
+    forcedCountry?: CountryCode | null;
   }
 ): ParsedImportedVacancy[] {
   if (matrix.length < 2) return [];
 
-  const rawHeaders = matrix[0].map((cell) => normalizeHeader(cell || ''));
+  const headerRowIdx = findHeaderRowIndex(matrix);
+  if (headerRowIdx >= matrix.length - 1) return [];
 
-  const colId = findColIndex(rawHeaders, ['id', '№']);
-  const colTitle = findColIndex(rawHeaders, ['product', 'название вакансии', 'должность', 'вакансия', 'title']);
-  const colCompany = findColIndex(rawHeaders, ['название компании', 'компания', 'завод', 'company']);
-  const colActual = findColIndex(rawHeaders, ['актуально', 'статус', 'status']);
-  const colUrgent = findColIndex(rawHeaders, ['не срочно', 'срочно', 'срочность', 'urgent']);
-  const colPlace = findColIndex(rawHeaders, ['место работы', 'город', 'локация', 'city']);
-  const colArrival = findColIndex(rawHeaders, ['выход на работу', 'дата заезда', 'приезд', 'заезд']);
-  const colHours = findColIndex(rawHeaders, ['часов', 'часы', 'график']);
-  const colContract = findColIndex(rawHeaders, ['тип договора', 'договор', 'umowa']);
-  const colAudience = findColIndex(rawHeaders, ['мужчины/женщины/пары', 'пол', 'кандидаты', 'кого']);
-  const colSpots = findColIndex(rawHeaders, ['кол-во мест', 'количество мест', 'мест', 'spots']);
-  const colAge = findColIndex(rawHeaders, ['возраст', 'вік', 'wiek']);
-  const colHousingType = findColIndex(rawHeaders, ['на своём жилье', 'на своем жилье', 'жилье', 'жильё']);
-  const colCouplesHousing = findColIndex(rawHeaders, ['жилье для пар', 'жильё для пар', 'для пар']);
-  const colHousingPrice = findColIndex(rawHeaders, ['цена жилья', 'стоимость жилья']);
-  const colB2B = findColIndex(rawHeaders, ['b2b', 'комиссия', 'ставка агентства']);
-  const colCitizenships = findColIndex(rawHeaders, ['принимаемые гражданства', 'гражданств', 'национальност']);
-  const colFullDesc = findColIndex(rawHeaders, ['полное описание', 'описание', 'description']);
+  const rawHeaders = matrix[headerRowIdx].map((cell) => normalizeHeader(cell || ''));
+
+  const colId = findColIndex(rawHeaders, ['id', '№', 'номер', 'код']);
+  let colTitle = findColIndex(rawHeaders, [
+    'product',
+    'название вакансии',
+    'назва вакансії',
+    'вакансия',
+    'вакансія',
+    'должность',
+    'посада',
+    'позиция',
+    'профессия',
+    'специальность',
+    'название',
+    'назва',
+    'stanowisko',
+    'oferta',
+    'title',
+    'position',
+    'job',
+    'работа',
+  ]);
+  const colCompany = findColIndex(rawHeaders, ['название компании', 'компания', 'компанія', 'завод', 'предприятие', 'company', 'firma']);
+  const colActual = findColIndex(rawHeaders, ['актуально', 'актуальність', 'статус', 'status', 'набор', 'набір']);
+  const colUrgent = findColIndex(rawHeaders, ['не срочно', 'срочно', 'срочность', 'терміново', 'urgent', 'pilne']);
+  const colCountry = findColIndex(rawHeaders, ['страна', 'країна', 'kraj', 'country']);
+  const colPlace = findColIndex(rawHeaders, [
+    'место работы',
+    'місце роботи',
+    'город',
+    'місто',
+    'локация',
+    'локація',
+    'регион',
+    'регіон',
+    'адрес',
+    'miejsce',
+    'miasto',
+    'city',
+    'location',
+    'město',
+  ]);
+  const colSalary = findColIndex(rawHeaders, [
+    'ставка нетто',
+    'ставка',
+    'зарплата',
+    'оплата',
+    'зп',
+    'з/п',
+    'доход',
+    'stawka',
+    'wynagrodzenie',
+    'salary',
+    'rate',
+  ]);
+  const colArrival = findColIndex(rawHeaders, ['выход на работу', 'дата заезда', 'дата приезда', 'приезд', 'заезд', 'заїзд', 'старт']);
+  const colHours = findColIndex(rawHeaders, ['часов', 'годин', 'часы', 'график', 'графік', 'смен', 'godzin']);
+  const colContract = findColIndex(rawHeaders, ['тип договора', 'договор', 'договір', 'оформление', 'umowa', 'contract']);
+  const colAudience = findColIndex(rawHeaders, ['мужчины/женщины/пары', 'пол', 'стать', 'кандидаты', 'кого', 'для кого', 'gender']);
+  const colSpots = findColIndex(rawHeaders, ['кол-во мест', 'количество мест', 'кількість місць', 'мест', 'місць', 'spots', 'miejsc']);
+  const colAge = findColIndex(rawHeaders, ['возраст', 'вік', 'wiek', 'age']);
+  const colHousingType = findColIndex(rawHeaders, ['на своём жилье', 'на своем жилье', 'жилье', 'жильё', 'житло', 'проживание', 'проживання', 'housing']);
+  const colCouplesHousing = findColIndex(rawHeaders, ['жилье для пар', 'жильё для пар', 'житло для пар', 'для пар']);
+  const colHousingPrice = findColIndex(rawHeaders, ['цена жилья', 'стоимость жилья', 'вартість житла', 'оплата жилья']);
+  const colB2B = findColIndex(rawHeaders, ['b2b', 'комиссия', 'комісія', 'ставка агентства', 'бонус рекрутера', 'вознаграждение']);
+  const colCitizenships = findColIndex(rawHeaders, ['принимаемые гражданства', 'гражданств', 'громадянств', 'национальност', 'документ', 'obywatel']);
+  let colFullDesc = findColIndex(rawHeaders, [
+    'полное описание',
+    'повний опис',
+    'описание',
+    'опис',
+    'условия работы',
+    'условия',
+    'умови',
+    'требования',
+    'информация',
+    'інформація',
+    'детали',
+    'текст',
+    'комментарий',
+    'opis',
+    'description',
+    'details',
+  ]);
+
+  // Fallback column inference if a sheet uses non-standard/empty headers so rows are never silently lost
+  if (colTitle === -1 && colFullDesc === -1) {
+    const sampleData = matrix.slice(headerRowIdx + 1, headerRowIdx + 15);
+    const colCount = Math.max(rawHeaders.length, ...sampleData.map((r) => r.length));
+    let longestCol = -1;
+    let longestAvg = 0;
+    let bestTitleCol = -1;
+    let bestTitleScore = 0;
+
+    for (let c = 0; c < colCount; c += 1) {
+      if (c === colId || c === colPlace || c === colCompany || c === colActual || c === colB2B) continue;
+      const vals = sampleData.map((r) => (r[c] || '').trim()).filter(Boolean);
+      if (vals.length === 0) continue;
+      const avgLen = vals.reduce((sum, v) => sum + v.length, 0) / vals.length;
+      const nonNumericRatio = vals.filter((v) => /[a-zа-яёіїєґ]/i.test(v)).length / vals.length;
+      if (nonNumericRatio < 0.5) continue;
+      if (avgLen > longestAvg) {
+        longestAvg = avgLen;
+        longestCol = c;
+      }
+      if (avgLen >= 6 && avgLen <= 90 && vals.length > bestTitleScore) {
+        bestTitleScore = vals.length;
+        bestTitleCol = c;
+      }
+    }
+    if (bestTitleCol !== -1) colTitle = bestTitleCol;
+    if (longestCol !== -1 && longestCol !== colTitle) colFullDesc = longestCol;
+    else if (colTitle === -1 && longestCol !== -1) colFullDesc = longestCol;
+  }
 
   const existingKeys = new Set(
     options.existingVacancies.map(
@@ -908,23 +1139,33 @@ export function mapMatrixToImportedVacancies(
     )
   );
 
+  const sheetCountry =
+    options.forcedCountry || detectCountryForSheet(options.sheetName || '', matrix);
+
   const results: ParsedImportedVacancy[] = [];
   const nowIso = new Date().toISOString();
   const baseTs = Date.now();
 
-  for (let rowIdx = 1; rowIdx < matrix.length; rowIdx += 1) {
+  for (let rowIdx = headerRowIdx + 1; rowIdx < matrix.length; rowIdx += 1) {
     const row = matrix[rowIdx];
     const get = (idx: number) => (idx >= 0 && idx < row.length ? (row[idx] || '').trim() : '');
 
     const rawTitle = get(colTitle);
     const fullRaw = get(colFullDesc);
+    const rawPlaceCell = get(colPlace);
+    const rawCountryCell = get(colCountry);
+    const rawSalaryCell = get(colSalary);
+
+    // Skip truly empty / divider / summary rows
     if (!rawTitle && !fullRaw) continue;
+    // Skip repeated header rows inside the sheet
+    if (rawTitle && normalizeHeader(rawTitle) === rawHeaders[colTitle]) continue;
 
     const sourceRowId = get(colId) || String(rowIdx);
     const rawCompany = get(colCompany);
     const rawActual = get(colActual);
     const rawUrgent = get(colUrgent);
-    const rawPlace = get(colPlace);
+    const rawPlace = [rawPlaceCell, rawCountryCell].filter(Boolean).join(', ');
     const rawArrival = get(colArrival);
     const rawHours = get(colHours);
     const rawContract = get(colContract);
@@ -937,17 +1178,34 @@ export function mapMatrixToImportedVacancies(
     const rawB2B = get(colB2B);
     const rawCitizenships = get(colCitizenships);
 
-    const isActual = !/не\s*актуальн|архив|закрыт|stop|стоп/i.test(rawActual);
+    const isActual = !/не\s*актуальн|архив|закрыт|stop|стоп|пауза/i.test(rawActual);
     const isUrgent =
       /^срочно$/i.test(rawUrgent) ||
       (/\bсрочно\b/i.test(rawUrgent) && !/не\s*срочно/i.test(rawUrgent));
 
-    const sheetCountry = detectCountryFromText(options.sheetName || '');
-    const cityResolution = resolveCityForRow(rawPlace, fullRaw, options.existingCities, sheetCountry);
+    const cityResolution = resolveCityForRow(
+      rawPlace,
+      fullRaw,
+      options.existingCities,
+      sheetCountry,
+      options.forcedCountry || null
+    );
     const categoryId = detectCategoryId(rawTitle, fullRaw, options.categories);
 
     // Format clean public title (if town differs from hub city, append town for clarity)
-    let publicTitleRu = rawTitle || COUNTRY_FALLBACK_TITLE[cityResolution.countryCode] || 'Вакансия в Европе';
+    const fallbackFirstLineTitle =
+      !rawTitle && fullRaw
+        ? fullRaw
+            .split(/\r?\n/)[0]
+            .replace(/^[^\p{L}\p{N}]+/u, '')
+            .trim()
+            .slice(0, 90)
+        : '';
+    let publicTitleRu =
+      rawTitle ||
+      fallbackFirstLineTitle ||
+      COUNTRY_FALLBACK_TITLE[cityResolution.countryCode] ||
+      'Вакансия в Европе';
     if (
       cityResolution.exactTownName &&
       !publicTitleRu.toLowerCase().includes(cityResolution.exactTownName.toLowerCase()) &&
@@ -1034,7 +1292,13 @@ export function mapMatrixToImportedVacancies(
     const { codes: acceptedCitizenships, other: acceptedCitizenshipOther } =
       parseCitizenships(rawCitizenships);
 
-    const salaryRu = extractSalaryLine(fullRaw, cityResolution.countryCode);
+    const salarySourceText = rawSalaryCell
+      ? `Оплата:\n${rawSalaryCell}\n${fullRaw}`
+      : fullRaw;
+    let salaryRu = extractSalaryLine(salarySourceText, cityResolution.countryCode);
+    if (salaryRu === 'По договорённости' && rawSalaryCell) {
+      salaryRu = rawSalaryCell.replace(/\s+/g, ' ').trim().slice(0, 90);
+    }
     const localizedSalary = buildLocalizedSalary(salaryRu);
 
     const shortRu = buildShortSummary(
@@ -1049,7 +1313,7 @@ export function mapMatrixToImportedVacancies(
     );
     const cleanPublicFull = sanitizePublicDescription(fullRaw || shortRu);
 
-    const vacancyId = `vac-imp-${baseTs}-${rowIdx}`;
+    const vacancyId = `vac-imp-${cityResolution.countryCode.toLowerCase()}-${baseTs}-${rowIdx}`;
     const maxAgeLimit = parseMaxAge(rawAge, fullRaw);
     const agencyClean = options.agencyTag.trim() || 'ITeria';
 

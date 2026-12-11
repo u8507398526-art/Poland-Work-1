@@ -253,6 +253,8 @@ export default function App() {
 
   // 2. Public config Firestore listener (cities, categories, direct agency contacts)
   const contactsMigratedRef = useRef(false);
+  const citiesMigratedRef = useRef(false);
+  const cloudCitiesNeedSyncRef = useRef(false);
   useEffect(() => {
     const unsub = subscribePublicConfig((config) => {
       if (!config) return;
@@ -262,9 +264,18 @@ export default function App() {
         config.contacts?.telegram === '@polandwork_hr' ||
         config.contacts?.telegram === '@lilowork_hr';
       const resolvedContacts = isLegacyPlaceholder ? DEFAULT_CONTACTS : config.contacts || DEFAULT_CONTACTS;
+      const ensuredCities = config.cities.length > 0 ? ensureEuropeanCities(config.cities) : [];
+      if (config.cities.length > 0) {
+        const hadNorway = config.cities.some((c) => (c.countryCode as string) === 'NO');
+        const missingCz = !config.cities.some((c) => c.countryCode === 'CZ');
+        const missingLt = !config.cities.some((c) => c.countryCode === 'LT');
+        if (hadNorway || missingCz || missingLt) {
+          cloudCitiesNeedSyncRef.current = true;
+        }
+      }
       setDb((prev) => ({
         ...prev,
-        cities: config.cities.length > 0 ? ensureEuropeanCities(config.cities) : prev.cities,
+        cities: ensuredCities.length > 0 ? ensuredCities : prev.cities,
         categories: config.categories.length > 0 ? config.categories : prev.categories,
         contacts: resolvedContacts,
       }));
@@ -272,13 +283,27 @@ export default function App() {
     return () => unsub();
   }, []);
 
-  // One-time auto-sync real Poland Work contacts to Firestore if admin opens while legacy seed is stored
+  // One-time auto-sync real contacts and CZ/LT cities to Firestore when admin opens CRM
   useEffect(() => {
-    if (!authReady || !isAdmin || contactsMigratedRef.current) return;
+    if (!authReady || !isAdmin || !hasCloudConfigRef.current) return;
+
+    if (cloudCitiesNeedSyncRef.current && !citiesMigratedRef.current) {
+      citiesMigratedRef.current = true;
+      cloudCitiesNeedSyncRef.current = false;
+      savePublicConfigToCloud({
+        cities: db.cities,
+        categories: db.categories,
+        contacts: db.contacts,
+      }).catch(() => {
+        // Non-blocking sync
+      });
+      return;
+    }
+
     if (
+      !contactsMigratedRef.current &&
       db.contacts.phone === DEFAULT_CONTACTS.phone &&
-      db.contacts.whatsapp === DEFAULT_CONTACTS.whatsapp &&
-      hasCloudConfigRef.current
+      db.contacts.whatsapp === DEFAULT_CONTACTS.whatsapp
     ) {
       contactsMigratedRef.current = true;
       savePublicConfigToCloud({
