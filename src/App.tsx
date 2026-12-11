@@ -126,8 +126,65 @@ function syncVacancyUrlParam(vacancyId: string | null) {
   }
 }
 
+const PUBLIC_VACANCIES_CACHE_KEY = 'helpwork_cached_vacancies_v1';
+const PUBLIC_CITIES_CACHE_KEY = 'helpwork_cached_cities_v1';
+const PUBLIC_CATEGORIES_CACHE_KEY = 'helpwork_cached_categories_v1';
+
+function loadCachedPublicVacancies(): Vacancy[] {
+  try {
+    const raw = localStorage.getItem(PUBLIC_VACANCIES_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(
+      (item): item is Vacancy =>
+        Boolean(item && typeof item === 'object' && typeof item.id === 'string' && item.title && item.status === 'active')
+    );
+  } catch {
+    return [];
+  }
+}
+
+function loadCachedPublicCities(): City[] {
+  try {
+    const raw = localStorage.getItem(PUBLIC_CITIES_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return [];
+    return ensureEuropeanCities(parsed as City[]);
+  } catch {
+    return [];
+  }
+}
+
+function loadCachedPublicCategories(): Category[] {
+  try {
+    const raw = localStorage.getItem(PUBLIC_CATEGORIES_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed) || parsed.length === 0) return [];
+    return parsed as Category[];
+  } catch {
+    return [];
+  }
+}
+
 export default function App() {
-  const [db, setDb] = useState<AppDatabase>(() => createSeedDatabase());
+  const [db, setDb] = useState<AppDatabase>(() => {
+    const seed = createSeedDatabase();
+    const cachedVacancies = loadCachedPublicVacancies();
+    const cachedCities = loadCachedPublicCities();
+    const cachedCategories = loadCachedPublicCategories();
+    return {
+      ...seed,
+      cities: cachedCities.length > 0 ? cachedCities : seed.cities,
+      categories: cachedCategories.length > 0 ? cachedCategories : seed.categories,
+      vacancies: cachedVacancies,
+    };
+  });
+  const [vacanciesLoaded, setVacanciesLoaded] = useState<boolean>(
+    () => loadCachedPublicVacancies().length > 0
+  );
   const [lang, setLang] = useState<Language>(() => {
     const saved = localStorage.getItem('polandwork_lang');
     return saved === 'ua' || saved === 'pl' || saved === 'ru' ? saved : 'ru';
@@ -279,6 +336,16 @@ export default function App() {
         categories: config.categories.length > 0 ? config.categories : prev.categories,
         contacts: resolvedContacts,
       }));
+      try {
+        if (ensuredCities.length > 0) {
+          localStorage.setItem(PUBLIC_CITIES_CACHE_KEY, JSON.stringify(ensuredCities));
+        }
+        if (config.categories.length > 0) {
+          localStorage.setItem(PUBLIC_CATEGORIES_CACHE_KEY, JSON.stringify(config.categories));
+        }
+      } catch {
+        // Ignore storage quota or private mode errors
+      }
     });
     return () => unsub();
   }, []);
@@ -316,16 +383,21 @@ export default function App() {
     }
   }, [authReady, isAdmin, db.contacts, db.cities, db.categories]);
 
-  // 3. Vacancies Firestore listener (active only for visitors, all for verified admin)
+  // 3. Vacancies Firestore listener (starts immediately for public active vacancies; expands to all when verified admin)
+  const useAdminVacanciesQuery = authReady && isAdmin;
   useEffect(() => {
-    if (!authReady) return;
-    const unsub = subscribeVacancies(isAdmin, (vacancies) => {
-      if (vacancies.length > 0 || hasCloudConfigRef.current || isAdmin) {
-        setDb((prev) => ({ ...prev, vacancies }));
+    const unsub = subscribeVacancies(useAdminVacanciesQuery, (vacancies) => {
+      setDb((prev) => ({ ...prev, vacancies }));
+      setVacanciesLoaded(true);
+      try {
+        const activeOnly = vacancies.filter((v) => v.status === 'active');
+        localStorage.setItem(PUBLIC_VACANCIES_CACHE_KEY, JSON.stringify(activeOnly));
+      } catch {
+        // Ignore storage quota or private mode errors
       }
     });
     return () => unsub();
-  }, [authReady, isAdmin]);
+  }, [useAdminVacanciesQuery]);
 
   // 4. Admin-only listeners & automatic one-time cloud seed when admin signs in
   useEffect(() => {
@@ -1311,7 +1383,7 @@ export default function App() {
             <section className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
               <div className="glass-panel rounded-2xl px-5 py-4">
                 <div className="font-mono text-2xl font-extrabold text-[#9333EA] tabular-nums">
-                  {activeVacancies.length}
+                  {!vacanciesLoaded && activeVacancies.length === 0 ? '…' : activeVacancies.length}
                 </div>
                 <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
                   {dict.hero.statActive}
@@ -1353,7 +1425,9 @@ export default function App() {
                   <p className="mt-1 text-sm font-semibold text-[#3B1F60]">
                     {dict.filters.foundCount}:{' '}
                     <strong className="font-mono text-[#7E22CE] tabular-nums">
-                      {filteredVacancies.length}
+                      {!vacanciesLoaded && activeVacancies.length === 0
+                        ? '…'
+                        : filteredVacancies.length}
                     </strong>
                   </p>
                 </div>
@@ -1729,7 +1803,31 @@ export default function App() {
               </div>
 
               {/* Floating Vacancy Grid */}
-              {filteredVacancies.length === 0 ? (
+              {!vacanciesLoaded && activeVacancies.length === 0 ? (
+                <div className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <div
+                      key={idx}
+                      className="vacancy-card-surface animate-pulse rounded-3xl p-6"
+                    >
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="h-5 w-24 rounded-full bg-purple-900/10" />
+                        <div className="h-6 w-28 rounded-xl bg-purple-900/10" />
+                      </div>
+                      <div className="mt-4 h-6 w-4/5 rounded-lg bg-purple-900/15" />
+                      <div className="mt-2 h-4 w-2/5 rounded-lg bg-amber-900/10" />
+                      <div className="mt-5 space-y-2">
+                        <div className="h-3.5 w-full rounded bg-amber-900/10" />
+                        <div className="h-3.5 w-5/6 rounded bg-amber-900/10" />
+                      </div>
+                      <div className="mt-6 flex gap-2">
+                        <div className="h-10 flex-1 rounded-xl bg-purple-900/10" />
+                        <div className="h-10 flex-1 rounded-xl bg-purple-600/20" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : filteredVacancies.length === 0 ? (
                 <div className="vacancy-card-surface mt-8 flex flex-col items-center rounded-3xl px-6 py-14 text-center">
                   <h3 className="text-lg font-extrabold text-[#2E1065]">
                     {dict.filters.emptyTitle}
