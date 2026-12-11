@@ -14,6 +14,7 @@ import {
   Loader2,
   Lock,
   MapPin,
+  Pencil,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -93,6 +94,9 @@ export function VacancyBulkImportModal({
   const [previewKey, setPreviewKey] = useState<string | null>(null);
 
   const [importing, setImporting] = useState(false);
+  const [updatingChanged, setUpdatingChanged] = useState(false);
+  const [showChangedList, setShowChangedList] = useState(false);
+  const [updatedBySyncIds, setUpdatedBySyncIds] = useState<Set<string>>(new Set());
   const [archivingClosed, setArchivingClosed] = useState(false);
   const [showClosedList, setShowClosedList] = useState(false);
   const [archivedBySyncIds, setArchivedBySyncIds] = useState<Set<string>>(new Set());
@@ -157,7 +161,7 @@ export function VacancyBulkImportModal({
     return { total, actual, duplicates };
   }, [parsedRows]);
 
-  // Smart reconciliation against existing active CRM vacancies for this partner agency
+  // Smart reconciliation against existing CRM vacancies for this partner agency
   const reconciliation = useMemo(() => {
     const agencyClean = agencyTag.trim().toLowerCase();
     const newActualRows = parsedRows.filter(
@@ -165,18 +169,26 @@ export function VacancyBulkImportModal({
     );
     const alreadyInCrmActual = parsedRows.filter((r) => r.isActual && r.isDuplicate).length;
 
-    if (!agencyClean || parsedRows.length === 0) {
+    type ChangedEntry = {
+      existing: Vacancy;
+      parsed: ParsedImportedVacancy;
+      changes: string[];
+      salaryDiff?: string;
+      restoredFromArchive: boolean;
+    };
+
+    if (parsedRows.length === 0) {
       return {
         agencyActiveCount: 0,
         newActualRows,
         alreadyInCrmActual,
+        changedEntries: [] as ChangedEntry[],
         closedVacancies: [] as Vacancy[],
       };
     }
 
-    const agencyActive = existingVacancies.filter((v) => {
-      if (v.status !== 'active') return false;
-      if (archivedBySyncIds.has(v.id)) return false;
+    const belongsToAgency = (v: Vacancy) => {
+      if (!agencyClean) return false;
       const pNote = vacancyNotes[v.id];
       if (!pNote) return false;
       const factoryLow = (pNote.factoryName || '').toLowerCase();
@@ -185,6 +197,119 @@ export function VacancyBulkImportModal({
         factoryLow.includes(agencyClean) ||
         noteLow.includes(`агентство: ${agencyClean}`)
       );
+    };
+
+    const existingByTitleCity = new Map<string, Vacancy>();
+    const existingAgencyByTitle = new Map<string, Vacancy>();
+    existingVacancies.forEach((v) => {
+      const tLow = v.title.ru.trim().toLowerCase();
+      existingByTitleCity.set(`${tLow}|${v.cityId}`, v);
+      if (belongsToAgency(v) && !existingAgencyByTitle.has(tLow)) {
+        existingAgencyByTitle.set(tLow, v);
+      }
+    });
+
+    const normCitizenships = (arr?: string[]) => [...(arr || [])].sort().join(',');
+
+    const changedEntries: ChangedEntry[] = [];
+    const seenMatchedIds = new Set<string>();
+
+    for (const parsed of parsedRows) {
+      if (!parsed.isActual) continue;
+      const tLow = parsed.vacancy.title.ru.trim().toLowerCase();
+      const existing =
+        existingByTitleCity.get(`${tLow}|${parsed.vacancy.cityId}`) ||
+        existingAgencyByTitle.get(tLow);
+
+      if (!existing || seenMatchedIds.has(existing.id) || updatedBySyncIds.has(existing.id)) {
+        continue;
+      }
+      seenMatchedIds.add(existing.id);
+
+      const changes: string[] = [];
+      let salaryDiff: string | undefined;
+      const restoredFromArchive = existing.status !== 'active';
+
+      if (restoredFromArchive) {
+        changes.push(
+          lang === 'pl'
+            ? 'wróciła z archiwum'
+            : lang === 'ua'
+              ? 'повернулася з архіву'
+              : 'вернулась из архива'
+        );
+      }
+
+      if (existing.salary.ru.trim() !== parsed.vacancy.salary.ru.trim()) {
+        changes.push(lang === 'pl' ? 'stawka' : 'ставка');
+        salaryDiff = `${existing.salary.ru} → ${parsed.vacancy.salary.ru}`;
+      }
+
+      if ((existing.spotsLeft ?? null) !== (parsed.vacancy.spotsLeft ?? null)) {
+        changes.push(lang === 'pl' ? 'miejsca' : lang === 'ua' ? 'місця' : 'места');
+      }
+
+      if ((existing.nextArrivalDate || '') !== (parsed.vacancy.nextArrivalDate || '')) {
+        changes.push(lang === 'pl' ? 'przyjazd' : lang === 'ua' ? 'заїзд' : 'заезд');
+      }
+
+      if (existing.tags.includes('urgent') !== parsed.vacancy.tags.includes('urgent')) {
+        changes.push(lang === 'pl' ? 'pilność' : lang === 'ua' ? 'терміновість' : 'срочность');
+      }
+
+      if (
+        normCitizenships(existing.acceptedCitizenships) !==
+          normCitizenships(parsed.vacancy.acceptedCitizenships) ||
+        (existing.acceptedCitizenshipOther || '').trim() !==
+          (parsed.vacancy.acceptedCitizenshipOther || '').trim()
+      ) {
+        changes.push(
+          lang === 'pl' ? 'obywatelstwa' : lang === 'ua' ? 'громадянства' : 'гражданства'
+        );
+      }
+
+      if (existing.fullDescription.ru.trim() !== parsed.vacancy.fullDescription.ru.trim()) {
+        changes.push(lang === 'pl' ? 'opis' : lang === 'ua' ? 'опис' : 'описание');
+      }
+
+      const existingNote = vacancyNotes[existing.id];
+      if (existingNote) {
+        const noteChanged =
+          (existingNote.note || '').trim() !== parsed.privateNote.note.trim() ||
+          (existingNote.factoryName || '').trim() !== parsed.privateNote.factoryName.trim() ||
+          (existingNote.maxAgeLimit ?? null) !== (parsed.privateNote.maxAgeLimit ?? null);
+        if (noteChanged) {
+          changes.push(
+            lang === 'pl' ? 'B2B / notatka' : lang === 'ua' ? 'B2B / нотатка' : 'B2B / заметка'
+          );
+        }
+      }
+
+      if (changes.length > 0) {
+        changedEntries.push({
+          existing,
+          parsed,
+          changes,
+          salaryDiff,
+          restoredFromArchive,
+        });
+      }
+    }
+
+    if (!agencyClean) {
+      return {
+        agencyActiveCount: 0,
+        newActualRows,
+        alreadyInCrmActual,
+        changedEntries,
+        closedVacancies: [] as Vacancy[],
+      };
+    }
+
+    const agencyActive = existingVacancies.filter((v) => {
+      if (v.status !== 'active') return false;
+      if (archivedBySyncIds.has(v.id)) return false;
+      return belongsToAgency(v);
     });
 
     const actualKeySet = new Set<string>();
@@ -205,9 +330,19 @@ export function VacancyBulkImportModal({
       agencyActiveCount: agencyActive.length,
       newActualRows,
       alreadyInCrmActual,
+      changedEntries,
       closedVacancies,
     };
-  }, [agencyTag, parsedRows, existingVacancies, vacancyNotes, importedKeys, archivedBySyncIds]);
+  }, [
+    agencyTag,
+    parsedRows,
+    existingVacancies,
+    vacancyNotes,
+    importedKeys,
+    archivedBySyncIds,
+    updatedBySyncIds,
+    lang,
+  ]);
 
   const handleSelectAllNew = () => {
     const keys = reconciliation.newActualRows.map((r) => r.rowKey);
@@ -215,6 +350,84 @@ export function VacancyBulkImportModal({
     if (reconciliation.newActualRows[0]) {
       setPreviewKey(reconciliation.newActualRows[0].rowKey);
     }
+  };
+
+  const handleUpdateChangedVacancies = async () => {
+    if (reconciliation.changedEntries.length === 0 || updatingChanged || importing) return;
+    setUpdatingChanged(true);
+
+    const availableCityIds = new Set(cities.map((c) => c.id));
+    const fallbackCityId =
+      cities.find((c) => c.id === 'warszawa')?.id ||
+      cities.find((c) => (c.countryCode || 'PL') === 'PL')?.id ||
+      cities[0]?.id ||
+      'warszawa';
+
+    // Ensure any newly referenced Polish hubs exist before saving updated vacancies
+    const hubsToAddMap = new Map<string, City>();
+    for (const entry of reconciliation.changedEntries) {
+      const sug = entry.parsed.suggestedNewCity;
+      if (sug && !availableCityIds.has(sug.id) && !hubsToAddMap.has(sug.id)) {
+        if (cities.length + hubsToAddMap.size < MAX_FIRESTORE_CITIES) {
+          hubsToAddMap.set(sug.id, sug);
+        }
+      }
+    }
+    if (hubsToAddMap.size > 0) {
+      const newHubs = Array.from(hubsToAddMap.values());
+      try {
+        await onSaveCities([...cities, ...newHubs]);
+        newHubs.forEach((c) => availableCityIds.add(c.id));
+      } catch (err) {
+        console.error('Failed to auto-add Polish hub cities during update:', err);
+      }
+    }
+
+    const updatedIds: string[] = [];
+    const nowIso = new Date().toISOString();
+
+    for (const entry of reconciliation.changedEntries) {
+      const safeCityId = availableCityIds.has(entry.parsed.vacancy.cityId)
+        ? entry.parsed.vacancy.cityId
+        : availableCityIds.has(entry.existing.cityId)
+          ? entry.existing.cityId
+          : fallbackCityId;
+
+      // Preserve existing.id and existing.createdAt so direct links & Firestore update rules stay intact
+      const updatedVacancy: Vacancy = {
+        ...entry.parsed.vacancy,
+        id: entry.existing.id,
+        createdAt: entry.existing.createdAt,
+        updatedAt: nowIso,
+        status: 'active',
+        cityId: safeCityId,
+      };
+
+      try {
+        await onSaveVacancy(updatedVacancy, entry.parsed.privateNote, { silent: true });
+        updatedIds.push(entry.existing.id);
+      } catch (err) {
+        console.error('Failed to update changed vacancy:', entry.existing.id, err);
+      }
+    }
+
+    if (updatedIds.length > 0) {
+      setUpdatedBySyncIds((prev) => {
+        const next = new Set(prev);
+        updatedIds.forEach((id) => next.add(id));
+        return next;
+      });
+      onShowToast(
+        lang === 'pl'
+          ? `Zaktualizowano ofert: ${updatedIds.length}`
+          : lang === 'ua'
+            ? `Оновлено вакансій: ${updatedIds.length}`
+            : `Обновлено вакансий: ${updatedIds.length}`
+      );
+    }
+
+    setUpdatingChanged(false);
+    setShowChangedList(false);
   };
 
   const handleArchiveClosedVacancies = async () => {
@@ -266,6 +479,8 @@ export function VacancyBulkImportModal({
       setRawMatrix(matrix);
       setSelectedKeys(new Set());
       setImportedKeys(new Set());
+      setUpdatedBySyncIds(new Set());
+      setShowChangedList(false);
       setArchivedBySyncIds(new Set());
       setShowClosedList(false);
       setPreviewKey(null);
@@ -464,7 +679,7 @@ export function VacancyBulkImportModal({
   };
 
   const handleClose = () => {
-    if (importing) return;
+    if (importing || updatingChanged || archivingClosed) return;
     onClose();
   };
 
@@ -811,8 +1026,10 @@ export function VacancyBulkImportModal({
                     </div>
                   </div>
 
-                  {/* Smart Table Reconciliation Strip (compares uploaded file vs active agency vacancies in CRM) */}
-                  {(reconciliation.agencyActiveCount > 0 || reconciliation.newActualRows.length > 0) && (
+                  {/* Smart Table Reconciliation Strip (compares uploaded file vs CRM vacancies) */}
+                  {(reconciliation.agencyActiveCount > 0 ||
+                    reconciliation.newActualRows.length > 0 ||
+                    reconciliation.changedEntries.length > 0) && (
                     <div className="rounded-2xl border border-purple-300/80 bg-[#F8F1FF]/90 p-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -830,6 +1047,12 @@ export function VacancyBulkImportModal({
                             ✨ {lang === 'pl' ? 'Nowe' : lang === 'ua' ? 'Нові' : 'Новые'}:{' '}
                             <strong className="font-mono">{reconciliation.newActualRows.length}</strong>
                           </span>
+                          {reconciliation.changedEntries.length > 0 && (
+                            <span className="rounded-lg border border-amber-400 bg-amber-50 px-2 py-0.5 font-extrabold text-amber-950">
+                              ✏️ {lang === 'pl' ? 'Zmienione' : lang === 'ua' ? 'Оновилися' : 'Обновились'}:{' '}
+                              <strong className="font-mono">{reconciliation.changedEntries.length}</strong>
+                            </span>
+                          )}
                           <span className="rounded-lg border border-purple-200 bg-white px-2 py-0.5 font-bold text-[#5B3E82]">
                             ✓ {lang === 'pl' ? 'Już w CRM' : lang === 'ua' ? 'Уже в CRM' : 'Уже в CRM'}:{' '}
                             <strong className="font-mono">{reconciliation.alreadyInCrmActual}</strong>
@@ -846,7 +1069,7 @@ export function VacancyBulkImportModal({
                           {reconciliation.newActualRows.length > 0 && (
                             <button
                               type="button"
-                              disabled={importing}
+                              disabled={importing || updatingChanged}
                               onClick={handleSelectAllNew}
                               className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/70 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
                             >
@@ -859,6 +1082,48 @@ export function VacancyBulkImportModal({
                                     : `Выбрать все новые (${reconciliation.newActualRows.length})`}
                               </span>
                             </button>
+                          )}
+
+                          {reconciliation.changedEntries.length > 0 && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setShowChangedList((prev) => !prev)}
+                                className="inline-flex items-center gap-1 rounded-xl border border-amber-400/70 bg-white px-2.5 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-50"
+                              >
+                                <span>
+                                  {lang === 'pl'
+                                    ? 'Co się zmieniło'
+                                    : lang === 'ua'
+                                      ? 'Що змінилося'
+                                      : 'Что изменилось'}
+                                </span>
+                                {showChangedList ? (
+                                  <ChevronUp className="h-3 w-3" />
+                                ) : (
+                                  <ChevronDown className="h-3 w-3" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={updatingChanged || importing || archivingClosed}
+                                onClick={() => void handleUpdateChangedVacancies()}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-600 px-3 py-1 text-[11px] font-extrabold text-white shadow-xs hover:bg-amber-700 disabled:opacity-60"
+                              >
+                                {updatingChanged ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Pencil className="h-3 w-3" />
+                                )}
+                                <span>
+                                  {lang === 'pl'
+                                    ? `Aktualizuj zmienione (${reconciliation.changedEntries.length})`
+                                    : lang === 'ua'
+                                      ? `Оновити змінені (${reconciliation.changedEntries.length})`
+                                      : `Обновить изменившиеся (${reconciliation.changedEntries.length})`}
+                                </span>
+                              </button>
+                            </>
                           )}
 
                           {reconciliation.closedVacancies.length > 0 && onArchiveVacancy && (
@@ -879,7 +1144,7 @@ export function VacancyBulkImportModal({
                               </button>
                               <button
                                 type="button"
-                                disabled={archivingClosed || importing}
+                                disabled={archivingClosed || importing || updatingChanged}
                                 onClick={() => void handleArchiveClosedVacancies()}
                                 className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1 text-[11px] font-extrabold text-white shadow-xs hover:bg-rose-700 disabled:opacity-60"
                               >
@@ -900,6 +1165,50 @@ export function VacancyBulkImportModal({
                           )}
                         </div>
                       </div>
+
+                      {showChangedList && reconciliation.changedEntries.length > 0 && (
+                        <div className="mt-2.5 max-h-40 overflow-y-auto rounded-xl border border-amber-300 bg-white/95 p-2.5 text-xs">
+                          <p className="mb-1.5 text-[11px] font-bold text-amber-900">
+                            {lang === 'pl'
+                              ? 'W tych ofertach z CRM zmieniły się warunki w nowym pliku (zaktualizują się bez tworzenia duplikatów i z zachowaniem linków):'
+                              : lang === 'ua'
+                                ? 'У цих вакансіях із CRM змінилися умови в новому файлі (оновляться без дублів і зі збереженням посилань):'
+                                : 'В этих вакансиях из CRM изменились условия в новом файле (обновятся без дублей и с сохранением ссылок):'}
+                          </p>
+                          <div className="space-y-1.5">
+                            {reconciliation.changedEntries.map((entry) => (
+                              <button
+                                key={entry.existing.id}
+                                type="button"
+                                onClick={() => setPreviewKey(entry.parsed.rowKey)}
+                                className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200/80 bg-amber-50/70 px-2.5 py-1.5 text-left hover:bg-amber-100/70"
+                              >
+                                <span className="font-bold text-[#2E1065]">
+                                  {entry.existing.title.ru}
+                                  <span className="ml-1.5 font-normal text-[#6B4C8A]">
+                                    ({entry.parsed.resolvedCityLabel})
+                                  </span>
+                                </span>
+                                <span className="flex flex-wrap items-center gap-1">
+                                  {entry.salaryDiff && (
+                                    <span className="rounded-md bg-white px-1.5 py-0.5 font-mono text-[10px] font-bold text-emerald-800 border border-emerald-200">
+                                      {entry.salaryDiff}
+                                    </span>
+                                  )}
+                                  {entry.changes.map((chg) => (
+                                    <span
+                                      key={chg}
+                                      className="rounded-md bg-amber-200/80 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-950"
+                                    >
+                                      {chg}
+                                    </span>
+                                  ))}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
 
                       {showClosedList && reconciliation.closedVacancies.length > 0 && (
                         <div className="mt-2.5 max-h-32 overflow-y-auto rounded-xl border border-rose-200 bg-white/90 p-2.5 text-xs">

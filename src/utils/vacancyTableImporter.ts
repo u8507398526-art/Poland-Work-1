@@ -45,12 +45,12 @@ const POLISH_HUBS: PolishHubDef[] = [
   {
     id: 'warszawa',
     city: { id: 'warszawa', countryCode: 'PL', name: { ru: 'Варшава', ua: 'Варшава', pl: 'Warszawa' } },
-    keywords: ['варшав', 'warszaw', 'легионов', 'legionow', 'вышкув', 'wyszk', 'карчев', 'karczew', 'отрембус', 'otrębus', 'орембус', 'кобыльк', 'kobyłk', 'духниц', 'duchnic', 'чемне', 'ciemne', 'радзымин', 'radzymin', 'натолин', 'natolin', 'насьельск', 'nasielsk', 'косево', 'kosewo', 'мшчонов', 'mszczon', 'жабья', 'żabia', 'здуново', 'zdunowo', 'модлин', 'modlin', 'закром', 'закроч', 'zakrocz', 'радзейовиц', 'radziejowic', 'вильга', 'wilga', 'рава-мазовец', 'скерневиц', 'соколув', 'мазовецк'],
+    keywords: ['варшав', 'warszaw', 'легионов', 'legionow', 'вышкув', 'wyszk', 'карчев', 'karczew', 'отрембус', 'otrębus', 'орембус', 'кобыльк', 'kobyłk', 'духниц', 'duchnic', 'чемне', 'ciemne', 'радзымин', 'radzymin', 'натолин', 'natolin', 'насьельск', 'nasielsk', 'косево', 'kosewo', 'мшчонов', 'mszczon', 'жабья', 'żabia', 'здуново', 'zdunowo', 'модлин', 'modlin', 'закром', 'закроч', 'zakrocz', 'радзейовиц', 'radziejowic', 'вильга', 'wilga', 'рава-мазовец', 'скерневиц', 'соколув', 'мазовецк', 'гродзиск', 'grodzisk', 'прушкув', 'pruszków', 'pruszkow'],
   },
   {
     id: 'gdansk',
     city: { id: 'gdansk', countryCode: 'PL', name: { ru: 'Гданьск', ua: 'Гданськ', pl: 'Gdańsk' } },
-    keywords: ['гданьск', 'gdańsk', 'gdansk', 'гдыня', 'гдыни', 'gdyni', 'нестепов', 'niestępow', 'говидлин', 'gowidlin', 'новый двор гданьск', 'реково', 'реково гурн', 'дзержонжн', 'жуково', 'żukow', 'бендзешин', 'będziszyn', 'прущ', 'pruszcz', 'болшево', 'bolszew', 'непоцоловиц', 'бродница гурн', 'эльблонг', 'орнета'],
+    keywords: ['гданьск', 'gdańsk', 'gdansk', 'гдыня', 'гдыни', 'gdyni', 'нестепов', 'niestępow', 'говидлин', 'gowidlin', 'новый двор гданьск', 'реково', 'реково гурн', 'дзержонжн', 'жуково', 'żukow', 'бендзешин', 'będziszyn', 'прущ', 'pruszcz', 'болшево', 'bolszew', 'непоцоловиц', 'бродница гурн', 'эльблонг', 'орнета', 'ковале', 'kowale'],
   },
   {
     id: 'wroclaw',
@@ -60,7 +60,7 @@ const POLISH_HUBS: PolishHubDef[] = [
   {
     id: 'katowice',
     city: { id: 'katowice', countryCode: 'PL', name: { ru: 'Катовице', ua: 'Катовіце', pl: 'Katowice' } },
-    keywords: ['катовиц', 'катовіц', 'katowic', 'гродкув', 'семьяновиц', 'семяновиц', 'бельско-бял', 'жоры', 'хелмек', 'хожув', 'мястечко-слёнск', 'голишув', 'голешув', 'цешин'],
+    keywords: ['катовиц', 'катовіц', 'katowic', 'гродкув', 'семьяновиц', 'семяновиц', 'бельско-бял', 'жоры', 'хелмек', 'хожув', 'мястечко-слёнск', 'голишув', 'голешув', 'цешин', 'сосновец', 'sosnowiec'],
   },
   {
     id: 'krakow',
@@ -70,12 +70,12 @@ const POLISH_HUBS: PolishHubDef[] = [
   {
     id: 'lodz',
     city: { id: 'lodz', countryCode: 'PL', name: { ru: 'Лодзь', ua: 'Лодзь', pl: 'Łódź' } },
-    keywords: ['лодз', 'łódź', 'lodz', 'згеж', 'zgierz', 'стрыкув', 'stryków', 'чижеминек', 'валовиц', 'серадз', 'колушки', 'прикона', 'вола быковск', 'воля быковск', 'пётркув', 'петркув', 'радомско'],
+    keywords: ['лодз', 'łódź', 'lodz', 'згеж', 'zgierz', 'стрыкув', 'stryków', 'чижеминек', 'валовиц', 'серадз', 'колушки', 'прикона', 'вола быковск', 'воля быковск', 'пётркув', 'петркув', 'радомско', 'смолице', 'smolice', 'константынув', 'konstantynów'],
   },
   {
     id: 'poznan',
     city: { id: 'poznan', countryCode: 'PL', name: { ru: 'Познань', ua: 'Познань', pl: 'Poznań' } },
-    keywords: ['познан', 'poznań', 'poznan', 'глухово', 'калиш', 'седлец', 'слубиц', 'витница', 'гожув'],
+    keywords: ['познан', 'poznań', 'poznan', 'глухово', 'калиш', 'седлец', 'слубиц', 'витница', 'гожув', 'непрушево', 'niepruszewo'],
   },
   {
     id: 'bydgoszcz',
@@ -85,7 +85,7 @@ const POLISH_HUBS: PolishHubDef[] = [
   {
     id: 'szczecin',
     city: { id: 'szczecin', countryCode: 'PL', name: { ru: 'Щецин', ua: 'Щецин', pl: 'Szczecin' } },
-    keywords: ['щецин', 'szczecin', 'полице', 'пыжиц', 'лобез', 'старгард'],
+    keywords: ['щецин', 'szczecin', 'полице', 'пыжиц', 'лобез', 'старгард', 'карлино', 'karlino', 'колобжег', 'kołobrzeg'],
   },
   {
     id: 'rzeszow',
@@ -316,6 +316,8 @@ function extractSalaryLine(fullText: string): string {
   const candidateLines = payIdx >= 0 ? lines.slice(payIdx + 1, payIdx + 6) : lines.slice(0, 8);
 
   const rateValues: number[] = [];
+  let sawHourlyNetto = false;
+  let sawHourlyBrutto = false;
   let firstRateLine = '';
   let monthlyLine = '';
 
@@ -345,6 +347,8 @@ function extractSalaryLine(fullText: string): string {
     ).map((m) => m[1]);
     if (rateMatches.length > 0 && /(?:zł|зл|pln)/i.test(clean)) {
       if (!firstRateLine) firstRateLine = clean;
+      if (/нетто|netto/i.test(clean)) sawHourlyNetto = true;
+      if (/брутто|brutto/i.test(clean)) sawHourlyBrutto = true;
       for (const n of rateMatches) {
         const val = parseFloat(n.replace(',', '.'));
         if (val >= 18 && val <= 65) {
@@ -358,17 +362,25 @@ function extractSalaryLine(fullText: string): string {
     const min = Math.min(...rateValues);
     const max = Math.max(...rateValues);
     const fmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0$/, '').replace('.', ','));
+    const taxLabel = sawHourlyBrutto && !sawHourlyNetto ? 'брутто' : 'нетто';
     if (max > min + 0.4) {
-      return `${fmt(min)}–${fmt(max)} зл/час нетто`;
+      return `${fmt(min)}–${fmt(max)} зл/час ${taxLabel}`;
     }
-    return `${fmt(min)} зл/час нетто`;
+    return `${fmt(min)} зл/час ${taxLabel}`;
   }
 
   if (monthlyLine) {
     return monthlyLine
-      .replace(/PLN/gi, 'зл')
-      .replace(/брутто\/месяц/gi, 'зл/мес брутто')
-      .replace(/зл\s+зл/gi, 'зл')
+      .replace(/^(?:стабильная|базовая|средняя)?\s*(?:ставка|зарплата|оплата)\s*[:\-–—]\s*/i, '')
+      .replace(/\s*[—–-]\s*(?:базовая|стабильная)\s+ставка.*$/i, '')
+      .replace(/PLN|zł/gi, 'зл')
+      .replace(/брутто\s*\/\s*месяц/gi, '/мес брутто')
+      .replace(/нетто\s*\/\s*месяц/gi, '/мес нетто')
+      .replace(/зл\s*\/\s*месяц/gi, 'зл/мес')
+      .replace(/зл\s+\/мес/gi, 'зл/мес')
+      .replace(/(?:зл\s+){2,}/gi, 'зл ')
+      .replace(/\s+/g, ' ')
+      .trim()
       .slice(0, 90);
   }
 
