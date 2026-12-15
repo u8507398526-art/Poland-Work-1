@@ -338,6 +338,7 @@ const COUNTRY_FLAGS: Record<string, string> = {
   PL: '🇵🇱',
   CZ: '🇨🇿',
   LT: '🇱🇹',
+  BE: '🇧🇪',
   DE: '🇩🇪',
   ES: '🇪🇸',
   FR: '🇫🇷',
@@ -483,6 +484,7 @@ export function CandidatesTab({
   const [leadSourceFilter, setLeadSourceFilter] = useState('');
   const [expiringOnly, setExpiringOnly] = useState(false);
   const [followUpTodayOnly, setFollowUpTodayOnly] = useState(false);
+  const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'city_asc'>('newest');
   const [spotsDecrementedIds, setSpotsDecrementedIds] = useState<Record<string, boolean>>({});
 
@@ -936,6 +938,7 @@ export function CandidatesTab({
           const dRem = getExpiryInfo(c.nextCallDate).daysRemaining;
           if (dRem === null || dRem > 0) return false;
         }
+        if (duplicatesOnly && getOtherDuplicates(c).length === 0) return false;
 
         if (q) {
           const hay = [
@@ -987,6 +990,8 @@ export function CandidatesTab({
     leadSourceFilter,
     expiringOnly,
     followUpTodayOnly,
+    duplicatesOnly,
+    duplicatesByPhoneTail,
     sortMode,
     cities,
     lang,
@@ -1000,6 +1005,12 @@ export function CandidatesTab({
         return dRem !== null && dRem <= 0;
       }).length,
     [candidates]
+  );
+
+  const duplicateCandidatesCount = useMemo(
+    () => candidates.filter((c) => getOtherDuplicates(c).length > 0).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [candidates, duplicatesByPhoneTail]
   );
 
   const resetAllFilters = () => {
@@ -1019,6 +1030,7 @@ export function CandidatesTab({
     setLeadSourceFilter('');
     setExpiringOnly(false);
     setFollowUpTodayOnly(false);
+    setDuplicatesOnly(false);
     setSortMode('newest');
   };
 
@@ -1348,6 +1360,34 @@ export function CandidatesTab({
               <CalendarClock className="h-4 w-4" />
               <span>{ct.expiringOnly}</span>
             </button>
+
+            {(duplicateCandidatesCount > 0 || duplicatesOnly) && (
+              <button
+                type="button"
+                onClick={() => setDuplicatesOnly((prev) => !prev)}
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                  duplicatesOnly
+                    ? 'border-amber-600 bg-amber-600 text-white shadow-sm'
+                    : 'border-amber-500/80 bg-amber-100/90 text-amber-950 hover:bg-amber-200/80'
+                }`}
+              >
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span>
+                  {lang === 'pl'
+                    ? 'Ponowne'
+                    : lang === 'ua'
+                      ? 'Повторні'
+                      : 'Повторные'}
+                </span>
+                <span
+                  className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                    duplicatesOnly ? 'bg-white/25 text-white' : 'bg-amber-700 text-white'
+                  }`}
+                >
+                  {duplicateCandidatesCount}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -1861,6 +1901,17 @@ export function CandidatesTab({
             const waHref = buildWhatsAppLink(c.phone);
             const tgHref = buildTelegramLink(c.telegramUsername, c.phone);
             const viberHref = buildViberLink(c.phone);
+            const otherDups = getOtherDuplicates(c);
+            const pastRiskTags = Array.from(
+              new Set(
+                otherDups.flatMap((d) =>
+                  (d.reputationTags || []).filter((t) =>
+                    ['no_show', 'left_early', 'no_answer'].includes(t)
+                  )
+                )
+              )
+            );
+            const pastNotePreview = otherDups.find((d) => d.recruiterNotes?.trim())?.recruiterNotes?.trim() || '';
 
             return (
               <div
@@ -1874,7 +1925,13 @@ export function CandidatesTab({
                     setSelectedId(c.id);
                   }
                 }}
-                className="glass-panel group cursor-pointer rounded-2xl p-5 transition-all hover:border-[#C084FC]"
+                className={`glass-panel group cursor-pointer rounded-2xl p-5 transition-all hover:border-[#C084FC] ${
+                  pastRiskTags.length > 0
+                    ? 'border-rose-400/80 ring-1 ring-rose-300/60'
+                    : otherDups.length > 0
+                      ? 'border-amber-400/75'
+                      : ''
+                }`}
               >
                 <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-start">
                   <div className="min-w-0 flex-1 space-y-2">
@@ -1899,16 +1956,25 @@ export function CandidatesTab({
                       >
                         {dict.candidateStatuses[c.status]}
                       </span>
-                      {getOtherDuplicates(c).length > 0 && (
+                      {otherDups.length > 0 && (
                         <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/80 bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-950">
                           <AlertTriangle className="h-3 w-3 shrink-0" />
                           {lang === 'pl'
-                            ? `Ponowne zgłoszenie (×${getOtherDuplicates(c).length + 1})`
+                            ? `Numer już w bazie (×${otherDups.length + 1})`
                             : lang === 'ua'
-                              ? `Повторна заявка (×${getOtherDuplicates(c).length + 1})`
-                              : `Повторная заявка (×${getOtherDuplicates(c).length + 1})`}
+                              ? `Номер вже є в базі (×${otherDups.length + 1})`
+                              : `Номер уже есть в базе (×${otherDups.length + 1})`}
                         </span>
                       )}
+                      {pastRiskTags.map((riskTag) => (
+                        <span
+                          key={`past-${riskTag}`}
+                          className="inline-flex items-center gap-1 rounded-md border border-rose-500 bg-rose-600 px-2 py-0.5 text-[11px] font-extrabold text-white shadow-xs"
+                        >
+                          {lang === 'pl' ? 'Wcześniej:' : lang === 'ua' ? 'Раніше:' : 'Ранее:'}{' '}
+                          {getReputationLabel(riskTag, lang)}
+                        </span>
+                      ))}
                       {(c.reputationTags || []).map((tag) => (
                         <span
                           key={tag}
@@ -2025,6 +2091,30 @@ export function CandidatesTab({
                       <p className="line-clamp-1 rounded-lg bg-[#F8F4FF] px-3 py-1.5 text-xs text-[#5B3E82]">
                         <strong className="text-[#7E22CE]">Note:</strong> {c.recruiterNotes}
                       </p>
+                    )}
+
+                    {otherDups.length > 0 && (pastNotePreview || otherDups[0]) && (
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-amber-400/70 bg-amber-50/90 px-3 py-1.5 text-[11px] text-amber-950">
+                        <strong className="font-extrabold">
+                          {lang === 'pl'
+                            ? 'Historia numeru:'
+                            : lang === 'ua'
+                              ? 'З минулої заявки:'
+                              : 'Из прошлой заявки:'}
+                        </strong>
+                        <span>
+                          {formatShortDate(otherDups[0].createdAt, lang)} ·{' '}
+                          {dict.candidateStatuses[otherDups[0].status]}
+                          {otherDups[0].vacancyTitleSnapshot
+                            ? ` (${otherDups[0].vacancyTitleSnapshot})`
+                            : ''}
+                        </span>
+                        {pastNotePreview && (
+                          <span className="line-clamp-1 font-semibold text-[#5B3E82]">
+                            — «{pastNotePreview}»
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
 
@@ -2163,48 +2253,65 @@ export function CandidatesTab({
                       </span>
                     </div>
                     <div className="space-y-1.5">
-                      {selectedCandidateDuplicates.map((dup) => (
-                        <div
-                          key={dup.id}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/90 bg-[#FAF0D7]/90 px-3 py-2 text-xs"
-                        >
-                          <div className="min-w-0 flex-1 space-y-0.5">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-extrabold text-[#2E1065]">{dup.fullName}</span>
-                              <span className="font-mono text-[11px] text-[#6B4C8A] tabular-nums">
-                                {formatShortDate(dup.createdAt, lang)}
-                              </span>
-                              <span
-                                className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${STATUS_STYLES[dup.status]}`}
-                              >
-                                {dict.candidateStatuses[dup.status]}
-                              </span>
-                              {(dup.reputationTags || []).map((tag) => (
-                                <span
-                                  key={tag}
-                                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${REPUTATION_TAG_STYLES[tag].badge}`}
-                                >
-                                  {getReputationLabel(tag, lang)}
-                                </span>
-                              ))}
-                            </div>
-                            {(dup.vacancyTitleSnapshot || dup.recruiterNotes) && (
-                              <p className="line-clamp-1 text-[11px] text-[#5B3E82]">
-                                {dup.vacancyTitleSnapshot}
-                                {dup.vacancyTitleSnapshot && dup.recruiterNotes ? ' · ' : ''}
-                                {dup.recruiterNotes}
-                              </p>
-                            )}
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedId(dup.id)}
-                            className="shrink-0 rounded-lg border border-purple-300 bg-[#F3E8FF] px-2.5 py-1 text-[11px] font-extrabold text-[#6B21A8] hover:bg-[#E9D5FF]"
+                      {selectedCandidateDuplicates.map((dup) => {
+                        const latestLog = dup.contactLogs?.[0];
+                        return (
+                          <div
+                            key={dup.id}
+                            className="flex flex-wrap items-start justify-between gap-2 rounded-xl border border-amber-300/90 bg-[#FAF0D7]/90 px-3 py-2.5 text-xs"
                           >
-                            {lang === 'pl' ? 'Otwórz' : lang === 'ua' ? 'Відкрити' : 'Открыть'}
-                          </button>
-                        </div>
-                      ))}
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-extrabold text-[#2E1065]">{dup.fullName}</span>
+                                <span className="font-mono text-[11px] text-[#6B4C8A] tabular-nums">
+                                  {formatShortDate(dup.createdAt, lang)}
+                                </span>
+                                <span
+                                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${STATUS_STYLES[dup.status]}`}
+                                >
+                                  {dict.candidateStatuses[dup.status]}
+                                </span>
+                                {(dup.reputationTags || []).map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className={`rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${REPUTATION_TAG_STYLES[tag].badge}`}
+                                  >
+                                    {getReputationLabel(tag, lang)}
+                                  </span>
+                                ))}
+                              </div>
+                              {dup.vacancyTitleSnapshot && (
+                                <p className="text-[11px] font-semibold text-[#4A2B73]">
+                                  {dup.vacancyTitleSnapshot}
+                                </p>
+                              )}
+                              {dup.recruiterNotes && (
+                                <p className="line-clamp-3 rounded-lg bg-white/80 px-2 py-1 text-[11px] text-[#2E1065]">
+                                  <strong className="text-[#7E22CE]">
+                                    {lang === 'pl' ? 'Notatka:' : lang === 'ua' ? 'Нотатка:' : 'Заметка:'}
+                                  </strong>{' '}
+                                  {dup.recruiterNotes}
+                                </p>
+                              )}
+                              {latestLog && (
+                                <p className="line-clamp-2 text-[11px] text-[#5B3E82]">
+                                  <span className="font-mono text-[10px] text-[#6B4C8A]">
+                                    [{formatShortDate(latestLog.date, lang)}]
+                                  </span>{' '}
+                                  {latestLog.text}
+                                </p>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedId(dup.id)}
+                              className="shrink-0 rounded-lg border border-purple-300 bg-[#F3E8FF] px-2.5 py-1 text-[11px] font-extrabold text-[#6B21A8] hover:bg-[#E9D5FF]"
+                            >
+                              {lang === 'pl' ? 'Otwórz' : lang === 'ua' ? 'Відкрити' : 'Открыть'}
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -3649,13 +3756,29 @@ export function CandidatesTab({
                       {manualPhoneDuplicates.slice(0, 3).map((dup) => (
                         <div
                           key={dup.id}
-                          className="flex items-center justify-between gap-2 rounded-lg border border-amber-300 bg-[#FAF0D7] px-2.5 py-1.5"
+                          className="flex items-start justify-between gap-2 rounded-lg border border-amber-300 bg-[#FAF0D7] px-2.5 py-2"
                         >
-                          <div className="min-w-0 truncate font-semibold text-[#2E1065]">
-                            {dup.fullName} · {dict.candidateStatuses[dup.status]} ·{' '}
-                            <span className="font-mono text-[11px] text-[#6B4C8A]">
-                              {formatShortDate(dup.createdAt, lang)}
-                            </span>
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex flex-wrap items-center gap-1.5 font-semibold text-[#2E1065]">
+                              <span>{dup.fullName}</span>
+                              <span>· {dict.candidateStatuses[dup.status]} ·</span>
+                              <span className="font-mono text-[11px] text-[#6B4C8A]">
+                                {formatShortDate(dup.createdAt, lang)}
+                              </span>
+                              {(dup.reputationTags || []).map((tag) => (
+                                <span
+                                  key={tag}
+                                  className={`rounded border px-1.5 py-0.2 text-[10px] font-extrabold ${REPUTATION_TAG_STYLES[tag].badge}`}
+                                >
+                                  {getReputationLabel(tag, lang)}
+                                </span>
+                              ))}
+                            </div>
+                            {dup.recruiterNotes && (
+                              <p className="line-clamp-2 text-[11px] text-[#5B3E82]">
+                                {dup.recruiterNotes}
+                              </p>
+                            )}
                           </div>
                           <button
                             type="button"

@@ -18,6 +18,8 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
+  Send,
+  Share2,
   Sparkles,
   Stethoscope,
   Trash2,
@@ -173,6 +175,12 @@ export function VacanciesTab({
   const [inlineNoteDraft, setInlineNoteDraft] = useState('');
   const [inlineMaxAgeDraft, setInlineMaxAgeDraft] = useState('');
 
+  // Personal vacancy collection builder state (share 1 link with 2–5 picked jobs)
+  const [pickedVacancyIds, setPickedVacancyIds] = useState<string[]>([]);
+  const [pickedForName, setPickedForName] = useState('');
+  const [copiedPickLink, setCopiedPickLink] = useState(false);
+  const [copiedPickMsg, setCopiedPickMsg] = useState(false);
+
   // Editor modal state
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -241,6 +249,126 @@ export function VacanciesTab({
     });
     return map;
   }, [vacancies]);
+
+  const pickedVacancies = useMemo(
+    () =>
+      pickedVacancyIds
+        .map((id) => vacancies.find((v) => v.id === id && v.status === 'active'))
+        .filter((v): v is Vacancy => Boolean(v)),
+    [pickedVacancyIds, vacancies]
+  );
+
+  const togglePickVacancy = (vacancyId: string) => {
+    setPickedVacancyIds((prev) => {
+      if (prev.includes(vacancyId)) {
+        return prev.filter((id) => id !== vacancyId);
+      }
+      if (prev.length >= 10) {
+        onShowToast(
+          lang === 'pl'
+            ? 'Maksymalnie 10 ofert w jednej spersonalizowanej liście'
+            : lang === 'ua'
+              ? 'Максимум 10 вакансій в одній персональній підбірці'
+              : 'Максимум 10 вакансий в одной персональной подборке'
+        );
+        return prev;
+      }
+      return [...prev, vacancyId];
+    });
+  };
+
+  const buildPersonalPickUrl = () => {
+    const ids = pickedVacancies.map((v) => v.id);
+    if (typeof window === 'undefined') return `?pick=${ids.join(',')}`;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('vacancy');
+    url.searchParams.set('pick', ids.join(','));
+    const cleanName = pickedForName.trim().slice(0, 40);
+    if (cleanName) {
+      url.searchParams.set('for', cleanName);
+    } else {
+      url.searchParams.delete('for');
+    }
+    url.hash = '';
+    return url.toString();
+  };
+
+  const handleCopyPersonalPickLink = async () => {
+    if (pickedVacancies.length === 0) return;
+    const url = buildPersonalPickUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedPickLink(true);
+    setTimeout(() => setCopiedPickLink(false), 2000);
+    onShowToast(
+      lang === 'pl'
+        ? `Skopiowano link do listy (${pickedVacancies.length} ofert)`
+        : lang === 'ua'
+          ? `Посилання підбірки скопійовано (${pickedVacancies.length} вакансій)`
+          : `Ссылка подборки скопирована (${pickedVacancies.length} вакансий)`
+    );
+  };
+
+  const handleCopyPersonalPickMessage = async () => {
+    if (pickedVacancies.length === 0) return;
+    const url = buildPersonalPickUrl();
+    const cleanName = pickedForName.trim().slice(0, 40);
+    const greeting =
+      lang === 'pl'
+        ? cleanName
+          ? `Dzień dobry, ${cleanName}! Przygotowałam dla Ciebie spersonalizowaną listę aktualnych ofert (${pickedVacancies.length}):`
+          : `Dzień dobry! Przygotowałam spersonalizowaną listę aktualnych ofert pracy (${pickedVacancies.length}):`
+        : lang === 'ua'
+          ? cleanName
+            ? `Добрий день, ${cleanName}! Підготувала для вас персональну підбірку актуальних вакансій (${pickedVacancies.length}):`
+            : `Добрий день! Підготувала для вас персональну підбірку актуальних вакансій (${pickedVacancies.length}):`
+          : cleanName
+            ? `Здравствуйте, ${cleanName}! Подготовила для вас персональную подборку актуальных вакансий (${pickedVacancies.length}):`
+            : `Здравствуйте! Подготовила для вас персональную подборку актуальных вакансий (${pickedVacancies.length}):`;
+
+    const lines = pickedVacancies.map((v, idx) => {
+      const city = cities.find((c) => c.id === v.cityId);
+      const cInfo = getCountryByCode(getCityCountryCode(city));
+      const loc = city ? pickLocalized(city.name, lang) : pickLocalized(cInfo.name, lang);
+      return `${idx + 1}. ${pickLocalized(v.title, lang)} — ${cInfo.flag} ${loc} · ${pickLocalized(v.salary, lang)}`;
+    });
+
+    const footer =
+      lang === 'pl'
+        ? `Szczegóły, porównanie warunków i szybka aplikacja pod jednym linkiem:\n${url}`
+        : lang === 'ua'
+          ? `Деталі, порівняння умов і швидкий відгук за одним посиланням:\n${url}`
+          : `Посмотреть подробности, сравнить условия и откликнуться можно по одной ссылке:\n${url}`;
+
+    const fullMsg = [greeting, '', ...lines, '', footer].join('\n');
+    try {
+      await navigator.clipboard.writeText(fullMsg);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = fullMsg;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedPickMsg(true);
+    setTimeout(() => setCopiedPickMsg(false), 2000);
+    onShowToast(
+      lang === 'pl'
+        ? 'Skopiowano wiadomość z listą i linkiem!'
+        : lang === 'ua'
+          ? 'Повідомлення з підбіркою і посиланням скопійовано!'
+          : 'Сообщение с подборкой и ссылкой скопировано!'
+    );
+  };
 
   const factoryOptions = useMemo(() => {
     const counts = new Map<string, number>();
@@ -1062,6 +1190,123 @@ export function VacanciesTab({
         </div>
       </div>
 
+      {/* Sticky Personal Collection Builder Bar */}
+      {pickedVacancies.length > 0 && (
+        <div className="sticky top-16 z-30 space-y-2.5 rounded-2xl border-2 border-[#9333EA] bg-[#F3E8FF]/95 p-3.5 shadow-lg shadow-purple-900/15 backdrop-blur-md sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#9333EA] text-white">
+                <Share2 className="h-3.5 w-3.5" />
+              </span>
+              <div className="text-xs sm:text-sm">
+                <span className="font-extrabold text-[#2E1065]">
+                  {lang === 'pl'
+                    ? `Spersonalizowana lista dla kandydata: ${pickedVacancies.length}`
+                    : lang === 'ua'
+                      ? `Персональна підбірка для кандидата: ${pickedVacancies.length}`
+                      : `Персональная подборка для кандидата: ${pickedVacancies.length}`}
+                </span>
+                <span className="ml-2 hidden text-xs font-medium text-[#5B3E82] md:inline">
+                  {lang === 'pl'
+                    ? 'Kandydat zobaczy tylko te oferty pod jednym linkiem'
+                    : lang === 'ua'
+                      ? 'Кандидат побачить лише ці варіанти за одним посиланням'
+                      : 'Кандидат увидит только эти варианты по одной ссылке'}
+                </span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPickedVacancyIds([]);
+                setPickedForName('');
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-purple-300 bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#6B21A8] hover:bg-rose-50 hover:text-rose-700"
+            >
+              <X className="h-3 w-3" />
+              <span>{lang === 'pl' ? 'Wyczyść' : lang === 'ua' ? 'Очистити' : 'Сбросить'}</span>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {pickedVacancies.map((pv) => (
+              <span
+                key={pv.id}
+                className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-purple-300 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#2E1065]"
+              >
+                <span className="truncate">{pickLocalized(pv.title, lang)}</span>
+                <button
+                  type="button"
+                  onClick={() => togglePickVacancy(pv.id)}
+                  aria-label="Remove from selection"
+                  className="shrink-0 text-[#7E22CE] hover:text-rose-700"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <input
+              type="text"
+              maxLength={40}
+              value={pickedForName}
+              onChange={(e) => setPickedForName(e.target.value)}
+              placeholder={
+                lang === 'pl'
+                  ? 'Imię kandydata (opcjonalnie, np. Ołeksandr)'
+                  : lang === 'ua'
+                    ? 'Ім’я кандидата (необов’язково, напр. Олександр)'
+                    : 'Имя кандидата (необязательно, напр. Александр)'
+              }
+              className="min-h-[38px] flex-1 rounded-xl border border-purple-300 bg-[#FAF0D7] px-3 py-1.5 text-xs font-semibold text-[#2E1065] placeholder:text-[#6B4C8A]/80 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+            />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleCopyPersonalPickLink}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+              >
+                {copiedPickLink ? (
+                  <Check className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <Link2 className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>
+                  {lang === 'pl'
+                    ? 'Kopiuj link listy'
+                    : lang === 'ua'
+                      ? 'Скопіювати посилання'
+                      : 'Скопировать ссылку'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleCopyPersonalPickMessage}
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-500/70 bg-emerald-50 px-3.5 py-1.5 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100 whitespace-nowrap"
+              >
+                {copiedPickMsg ? (
+                  <Check className="h-3.5 w-3.5 shrink-0" />
+                ) : (
+                  <Send className="h-3.5 w-3.5 shrink-0" />
+                )}
+                <span>
+                  {lang === 'pl'
+                    ? 'Kopiuj wiadomość (TG / Viber)'
+                    : lang === 'ua'
+                      ? 'Повідомлення (TG / Viber)'
+                      : 'Сообщение (TG / Viber)'}
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Vacancy List */}
       <div className="space-y-3">
         {filteredVacancies.map((v) => {
@@ -1070,17 +1315,57 @@ export function VacanciesTab({
           const pNote = vacancyNotes[v.id];
           const isEditingInlineNote = inlineNoteVacancyId === v.id;
           const activeNumber = activeVacancyNumberMap[v.id];
+          const isPickedForClient = pickedVacancyIds.includes(v.id);
 
           return (
             <div
               key={v.id}
-              className={`glass-panel rounded-2xl p-4 sm:px-5 sm:py-4 transition-opacity ${
+              className={`glass-panel rounded-2xl p-4 sm:px-5 sm:py-4 transition-all ${
                 v.status === 'archived' ? 'opacity-75' : ''
+              } ${
+                isPickedForClient ? 'border-[#9333EA] ring-2 ring-purple-400/40' : ''
               }`}
             >
               <div className="flex flex-col gap-2.5">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-xs text-[#6B4C8A]">
+                    {v.status === 'active' && (
+                      <button
+                        type="button"
+                        onClick={() => togglePickVacancy(v.id)}
+                        title={
+                          lang === 'pl'
+                            ? 'Dodaj do spersonalizowanej listy dla kandydata'
+                            : lang === 'ua'
+                              ? 'Додати в персональну підбірку для кандидата'
+                              : 'Добавить в персональную подборку для кандидата'
+                        }
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                          isPickedForClient
+                            ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                            : 'border-purple-300/80 bg-white/95 text-[#6B21A8] hover:border-[#9333EA] hover:bg-[#F3E8FF]'
+                        }`}
+                      >
+                        {isPickedForClient ? (
+                          <Check className="h-3 w-3 shrink-0" />
+                        ) : (
+                          <Plus className="h-3 w-3 shrink-0" />
+                        )}
+                        <span>
+                          {isPickedForClient
+                            ? lang === 'pl'
+                              ? 'Na liście'
+                              : lang === 'ua'
+                                ? 'У підбірці'
+                                : 'В подборке'
+                            : lang === 'pl'
+                              ? 'Do listy'
+                              : lang === 'ua'
+                                ? 'У підбірку'
+                                : 'В подборку'}
+                        </span>
+                      </button>
+                    )}
                     {v.status === 'active' && activeNumber !== undefined && (
                       <span className="rounded-md border border-purple-300/90 bg-[#F3E8FF] px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#6B21A8] tabular-nums">
                         № {activeNumber}

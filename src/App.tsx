@@ -19,6 +19,7 @@ import {
   MessageCircle,
   Phone,
   RotateCcw,
+  Scale,
   Search,
   Send,
   Sparkles,
@@ -28,6 +29,7 @@ import {
 import { auth } from './firebase';
 import { AuroraBackground } from './components/AuroraBackground';
 import { FloatingVacancyCard } from './components/FloatingVacancyCard';
+import { VacancyCompareModal } from './components/VacancyCompareModal';
 import { VacancyDetailModal } from './components/VacancyDetailModal';
 import { ApplicationModal } from './components/ApplicationModal';
 import { QuickJobQuizModal, type QuizPrefill } from './components/QuickJobQuizModal';
@@ -229,6 +231,34 @@ export default function App() {
   const [applyModalOpen, setApplyModalOpen] = useState(false);
   const [applyVacancy, setApplyVacancy] = useState<Vacancy | null>(null);
   const [applyFavoritesMode, setApplyFavoritesMode] = useState(false);
+  const [applyPickMode, setApplyPickMode] = useState(false);
+  const [compareSource, setCompareSource] = useState<'favorites' | 'pick' | null>(null);
+  const [personalPickIds, setPersonalPickIds] = useState<string[]>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('pick') || '';
+      if (!raw.trim()) return [];
+      return Array.from(
+        new Set(
+          raw
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        )
+      ).slice(0, 10);
+    } catch {
+      return [];
+    }
+  });
+  const [personalPickFor, setPersonalPickFor] = useState<string>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return (params.get('for') || '').trim().slice(0, 40);
+    } catch {
+      return '';
+    }
+  });
+  const pickScrollHandledRef = useRef(false);
   const [favoriteVacancyIds, setFavoriteVacancyIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem('helpwork_favorite_vacancies');
@@ -326,7 +356,8 @@ export default function App() {
         const hadNorway = config.cities.some((c) => (c.countryCode as string) === 'NO');
         const missingCz = !config.cities.some((c) => c.countryCode === 'CZ');
         const missingLt = !config.cities.some((c) => c.countryCode === 'LT');
-        if (hadNorway || missingCz || missingLt) {
+        const missingBe = !config.cities.some((c) => c.countryCode === 'BE');
+        if (hadNorway || missingCz || missingLt || missingBe) {
           cloudCitiesNeedSyncRef.current = true;
         }
       }
@@ -595,7 +626,7 @@ export default function App() {
   }, [activeVacancies, db.cities, lang]);
 
   const countryActiveCounts = useMemo(() => {
-    const counts: Record<CountryCode, number> = { PL: 0, CZ: 0, LT: 0, DE: 0, ES: 0, FR: 0 };
+    const counts: Record<CountryCode, number> = { PL: 0, CZ: 0, LT: 0, BE: 0, DE: 0, ES: 0, FR: 0 };
     activeVacancies.forEach((v) => {
       const city = db.cities.find((c) => c.id === v.cityId);
       const code = getCityCountryCode(city);
@@ -636,7 +667,44 @@ export default function App() {
     }
   };
 
+  const isPersonalPickActive = personalPickIds.length > 0;
+
+  const personalPickVacancies = useMemo(
+    () =>
+      personalPickIds
+        .map((id) => activeVacancies.find((v) => v.id === id))
+        .filter((v): v is Vacancy => Boolean(v)),
+    [personalPickIds, activeVacancies]
+  );
+
+  // Auto-scroll smoothly to personal selection on first load when opened via ?pick=...
+  useEffect(() => {
+    if (!isPersonalPickActive || pickScrollHandledRef.current || !vacanciesLoaded) return;
+    pickScrollHandledRef.current = true;
+    window.setTimeout(() => {
+      const el = document.getElementById('vacancies');
+      el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 120);
+  }, [isPersonalPickActive, vacanciesLoaded]);
+
+  const clearPersonalPick = () => {
+    setPersonalPickIds([]);
+    setPersonalPickFor('');
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('pick');
+      url.searchParams.delete('for');
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // Ignore restricted history API
+    }
+  };
+
   const filteredVacancies = useMemo(() => {
+    if (isPersonalPickActive) {
+      return personalPickVacancies;
+    }
+
     const q = searchQuery.trim().toLowerCase();
     const numericQuery = q.replace(/^[#№\s]+/, '');
     const isPureNumber = /^\d+$/.test(numericQuery);
@@ -720,6 +788,8 @@ export default function App() {
 
     return matched;
   }, [
+    isPersonalPickActive,
+    personalPickVacancies,
     activeVacancies,
     activeVacancyNumberMap,
     searchQuery,
@@ -858,6 +928,7 @@ export default function App() {
 
   const openApplication = (vacancy: Vacancy | null, prefill: QuizPrefill | null = null) => {
     setApplyFavoritesMode(false);
+    setApplyPickMode(false);
     setApplyQuizPrefill(prefill);
     setApplyVacancy(vacancy);
     setApplyModalOpen(true);
@@ -866,7 +937,16 @@ export default function App() {
   const openFavoritesApplication = () => {
     setApplyQuizPrefill(null);
     setApplyVacancy(null);
+    setApplyPickMode(false);
     setApplyFavoritesMode(true);
+    setApplyModalOpen(true);
+  };
+
+  const openPersonalPickApplication = () => {
+    setApplyQuizPrefill(null);
+    setApplyVacancy(null);
+    setApplyFavoritesMode(false);
+    setApplyPickMode(true);
     setApplyModalOpen(true);
   };
 
@@ -1417,6 +1497,93 @@ export default function App() {
 
             {/* Vacancies Showcase & Filter Console */}
             <section id="vacancies" className="mt-14 scroll-mt-20">
+              {isPersonalPickActive ? (
+                <div className="rounded-3xl border-2 border-[#9333EA] bg-gradient-to-br from-[#F3E8FF]/95 via-[#FAF0D7]/95 to-[#F3E8FF]/95 p-5 shadow-xl shadow-purple-900/15 sm:p-6">
+                  <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+                    <div className="space-y-1.5">
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-purple-400/70 bg-white/90 px-2.5 py-1 text-[11px] font-extrabold text-[#6B21A8]">
+                        <Sparkles className="h-3.5 w-3.5 text-[#9333EA]" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Spersonalizowana lista od rekrutera'
+                            : lang === 'ua'
+                              ? 'Персональна підбірка від рекрутера'
+                              : 'Персональная подборка от рекрутера'}
+                        </span>
+                      </span>
+                      <h2 className="text-2xl font-extrabold tracking-tight text-[#2E1065] sm:text-3xl">
+                        {personalPickFor
+                          ? lang === 'pl'
+                            ? `Oferty wybrane dla: ${personalPickFor}`
+                            : lang === 'ua'
+                              ? `Вакансії для вас, ${personalPickFor}`
+                              : `Вакансии для вас, ${personalPickFor}`
+                          : lang === 'pl'
+                            ? 'Twoja indywidualna lista ofert'
+                            : lang === 'ua'
+                              ? 'Ваша персональна підбірка вакансій'
+                              : 'Ваша персональная подборка вакансий'}
+                      </h2>
+                      <p className="text-sm font-semibold text-[#4A2B73]">
+                        {lang === 'pl'
+                          ? `Wybraliśmy ${personalPickVacancies.length} dopasowane oferty — porównaj warunki i wybierz najlepszą.`
+                          : lang === 'ua'
+                            ? `Підібрали для вас ${personalPickVacancies.length} актуальних варіантів — порівняйте умови та оберіть найкращий.`
+                            : `Подобрали для вас ${personalPickVacancies.length} актуальных вариантов — сравните условия и выберите лучший.`}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {personalPickVacancies.length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => setCompareSource('pick')}
+                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-purple-400/80 bg-white/95 px-4 py-2 text-xs font-extrabold text-[#6B21A8] shadow-xs transition-colors hover:bg-[#F3E8FF] whitespace-nowrap"
+                        >
+                          <Scale className="h-4 w-4 text-[#9333EA]" />
+                          <span>
+                            {lang === 'pl'
+                              ? 'Porównaj warunki'
+                              : lang === 'ua'
+                                ? 'Порівняти умови'
+                                : 'Сравнить условия'}
+                          </span>
+                        </button>
+                      )}
+                      {personalPickVacancies.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={openPersonalPickApplication}
+                          className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+                        >
+                          <span>
+                            {lang === 'pl'
+                              ? 'Aplikuj na wybrane'
+                              : lang === 'ua'
+                                ? 'Відгукнутися на підбірку'
+                                : 'Откликнуться на подборку'}
+                          </span>
+                          <ArrowUpRight className="h-4 w-4 shrink-0" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={clearPersonalPick}
+                        className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2 text-xs font-bold text-[#3B1F60] transition-colors hover:bg-[#F3E8FF] whitespace-nowrap"
+                      >
+                        <span>
+                          {lang === 'pl'
+                            ? `Wszystkie oferty (${activeVacancies.length})`
+                            : lang === 'ua'
+                              ? `Усі вакансії сайту (${activeVacancies.length})`
+                              : `Все вакансии сайта (${activeVacancies.length})`}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <>
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div className="paper-ink-shadow">
                   <h2 className="text-2xl font-extrabold tracking-tight text-[#2E1065] sm:text-3xl">
@@ -1724,6 +1891,23 @@ export default function App() {
                         </span>
                       )}
                     </button>
+
+                    {favoriteVacancies.length >= 2 && (
+                      <button
+                        type="button"
+                        onClick={() => setCompareSource('favorites')}
+                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border border-purple-400/80 bg-[#F3E8FF] px-3 py-1 text-xs font-extrabold text-[#6B21A8] transition-all hover:bg-[#E9D5FF] whitespace-nowrap"
+                      >
+                        <Scale className="h-3.5 w-3.5 text-[#9333EA]" />
+                        <span>
+                          {lang === 'pl'
+                            ? `Porównaj (${Math.min(4, favoriteVacancies.length)})`
+                            : lang === 'ua'
+                              ? `Порівняти (${Math.min(4, favoriteVacancies.length)})`
+                              : `Сравнить (${Math.min(4, favoriteVacancies.length)})`}
+                        </span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1801,6 +1985,8 @@ export default function App() {
                   </div>
                 </div>
               </div>
+                </>
+              )}
 
               {/* Floating Vacancy Grid */}
               {!vacanciesLoaded && activeVacancies.length === 0 ? (
@@ -1836,13 +2022,27 @@ export default function App() {
                     {dict.filters.emptyDesc}
                   </p>
                   <div className="mt-6 flex flex-wrap justify-center gap-3">
-                    <button
-                      type="button"
-                      onClick={resetFilters}
-                      className="min-h-[44px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-5 py-2.5 text-sm font-bold text-[#3B1F60] hover:bg-[#F3E8FF]"
-                    >
-                      {dict.filters.resetFilters}
-                    </button>
+                    {isPersonalPickActive ? (
+                      <button
+                        type="button"
+                        onClick={clearPersonalPick}
+                        className="min-h-[44px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-5 py-2.5 text-sm font-bold text-[#3B1F60] hover:bg-[#F3E8FF]"
+                      >
+                        {lang === 'pl'
+                          ? 'Pokaż wszystkie oferty'
+                          : lang === 'ua'
+                            ? 'Показати всі вакансії сайту'
+                            : 'Показать все вакансии сайта'}
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={resetFilters}
+                        className="min-h-[44px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-5 py-2.5 text-sm font-bold text-[#3B1F60] hover:bg-[#F3E8FF]"
+                      >
+                        {dict.filters.resetFilters}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openApplication(null)}
@@ -2377,14 +2577,14 @@ export default function App() {
             </div>
           </footer>
 
-          {/* Sticky Floating Favorites Bar (1 application for all saved vacancies) */}
+          {/* Sticky Floating Favorites Bar (Compare + 1 application for all saved vacancies) */}
           <AnimatePresence>
             {favoriteVacancies.length > 0 && (
               <motion.div
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 16 }}
-                className="fixed bottom-4 left-4 z-40 flex max-w-[calc(100vw-6.5rem)] items-center gap-2 rounded-2xl border-2 border-rose-300/90 bg-[#FAF0D7]/95 px-3.5 py-2.5 shadow-xl shadow-purple-900/20 backdrop-blur-md sm:bottom-6 sm:left-6 sm:max-w-md"
+                className="fixed bottom-4 left-4 z-40 flex max-w-[calc(100vw-6rem)] flex-wrap items-center gap-2 rounded-2xl border-2 border-rose-300/90 bg-[#FAF0D7]/95 px-3.5 py-2.5 shadow-xl shadow-purple-900/20 backdrop-blur-md sm:bottom-6 sm:left-6 sm:max-w-xl"
               >
                 <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#2E1065]">
                   <Heart className="h-4 w-4 shrink-0 fill-rose-500 text-rose-600" />
@@ -2397,6 +2597,19 @@ export default function App() {
                     : <span className="font-mono text-rose-700">{favoriteVacancies.length}</span>
                   </span>
                 </div>
+
+                {favoriteVacancies.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setCompareSource('favorites')}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-purple-400/80 bg-[#F3E8FF] px-3 py-1.5 text-xs font-extrabold text-[#6B21A8] transition-colors hover:bg-[#E9D5FF] whitespace-nowrap"
+                  >
+                    <Scale className="h-3.5 w-3.5 shrink-0 text-[#9333EA]" />
+                    <span>
+                      {lang === 'pl' ? 'Porównaj' : lang === 'ua' ? 'Порівняти' : 'Сравнить'}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -2470,11 +2683,63 @@ export default function App() {
         onApplyWithPrefill={(v, prefill) => openApplication(v, prefill)}
       />
 
+      <VacancyCompareModal
+        isOpen={compareSource !== null}
+        vacancies={compareSource === 'pick' ? personalPickVacancies : favoriteVacancies}
+        cities={db.cities}
+        categories={db.categories}
+        activeNumberMap={activeVacancyNumberMap}
+        lang={lang}
+        titleOverride={
+          compareSource === 'pick'
+            ? lang === 'pl'
+              ? 'Porównanie Twojej listy ofert'
+              : lang === 'ua'
+                ? 'Порівняння вашої підбірки'
+                : 'Сравнение вашей подборки'
+            : undefined
+        }
+        onClose={() => setCompareSource(null)}
+        onOpenDetail={(v) => {
+          setCompareSource(null);
+          openDetailVacancy(v);
+        }}
+        onApplySingle={(v) => {
+          setCompareSource(null);
+          openApplication(v);
+        }}
+        onApplyAll={() => {
+          const src = compareSource;
+          setCompareSource(null);
+          if (src === 'pick') {
+            openPersonalPickApplication();
+          } else {
+            openFavoritesApplication();
+          }
+        }}
+        onRemoveVacancy={
+          compareSource === 'favorites'
+            ? (id) => {
+                removeFavoriteById(id);
+                if (favoriteVacancies.length <= 2) {
+                  setCompareSource(null);
+                }
+              }
+            : undefined
+        }
+      />
+
       <ApplicationModal
         isOpen={applyModalOpen}
         vacancy={applyVacancy}
         vacancyNumber={applyVacancy ? activeVacancyNumberMap[applyVacancy.id] : undefined}
-        favoriteVacancies={applyFavoritesMode ? favoriteVacancies : []}
+        favoriteVacancies={
+          applyFavoritesMode
+            ? favoriteVacancies
+            : applyPickMode
+              ? personalPickVacancies
+              : []
+        }
         activeVacancies={activeVacancies}
         cities={db.cities}
         activeNumberMap={activeVacancyNumberMap}
@@ -2486,13 +2751,15 @@ export default function App() {
         onClose={() => {
           setApplyModalOpen(false);
           setApplyFavoritesMode(false);
+          setApplyPickMode(false);
           setApplyQuizPrefill(null);
         }}
-        onRemoveFavoriteVacancy={removeFavoriteById}
-        onClearFavorites={clearFavorites}
+        onRemoveFavoriteVacancy={applyFavoritesMode ? removeFavoriteById : undefined}
+        onClearFavorites={applyFavoritesMode ? clearFavorites : undefined}
         onOpenVacancyDetail={(v) => {
           setApplyModalOpen(false);
           setApplyFavoritesMode(false);
+          setApplyPickMode(false);
           setApplyQuizPrefill(null);
           openDetailVacancy(v);
         }}

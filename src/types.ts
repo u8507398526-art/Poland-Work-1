@@ -6,7 +6,7 @@ export interface LocalizedText {
   ru: string;
 }
 
-export type CountryCode = 'PL' | 'CZ' | 'LT' | 'DE' | 'ES' | 'FR';
+export type CountryCode = 'PL' | 'CZ' | 'LT' | 'BE' | 'DE' | 'ES' | 'FR';
 
 export type CitizenshipCode = 'PL' | 'UA' | 'BY' | 'MD' | 'GE' | 'OTHER';
 

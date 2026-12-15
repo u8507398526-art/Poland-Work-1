@@ -251,17 +251,43 @@ const CZECH_LITHUANIA_EU_HUBS: CityHubDef[] = [
     city: { id: 'fr-marseille', countryCode: 'FR', name: { ru: 'Марсель', ua: 'Марсель', pl: 'Marsylia' } },
     keywords: ['марсел', 'marseill', 'marsyl'],
   },
+  // Belgium
+  {
+    id: 'be-brussels',
+    countryCode: 'BE',
+    city: { id: 'be-brussels', countryCode: 'BE', name: { ru: 'Брюссель', ua: 'Брюссель', pl: 'Bruksela' } },
+    keywords: ['брюссел', 'brussel', 'bruxell', 'bruksel', 'лёвен', 'левен', 'leuven', 'шарлеруа', 'charleroi', 'льеж', 'льєж', 'liège', 'liege', 'намур', 'namur', 'монс', 'mons', 'завентем', 'zaventem', 'ватерлоо', 'waterloo', 'хасселт', 'hasselt'],
+  },
+  {
+    id: 'be-antwerp',
+    countryCode: 'BE',
+    city: { id: 'be-antwerp', countryCode: 'BE', name: { ru: 'Антверпен', ua: 'Антверпен', pl: 'Antwerpia' } },
+    keywords: ['антверпен', 'antwerp', 'мехелен', 'mechelen', 'тюрнхаут', 'turnhout', 'гел', 'geel', 'синт-никлас', 'sint-niklaas', 'мол', 'mol'],
+  },
+  {
+    id: 'be-ghent',
+    countryCode: 'BE',
+    city: { id: 'be-ghent', countryCode: 'BE', name: { ru: 'Гент', ua: 'Гент', pl: 'Gandawa' } },
+    keywords: ['гент', 'gent', 'ghent', 'gandaw', 'алст', 'aalst', 'локерен', 'lokeren', 'дендермонде', 'dendermonde', 'кортрейк', 'kortrijk', 'руселаре', 'roeselare'],
+  },
+  {
+    id: 'be-bruges',
+    countryCode: 'BE',
+    city: { id: 'be-bruges', countryCode: 'BE', name: { ru: 'Брюгге', ua: 'Брюгге', pl: 'Brugia' } },
+    keywords: ['брюгге', 'brugge', 'bruges', 'brugi', 'остенде', 'остенд', 'oostende', 'ostend', 'зебрюгге', 'zeebrugge', 'кнокке', 'knokke'],
+  },
 ];
 
 const EUROPEAN_HUBS: CityHubDef[] = [...POLISH_HUBS, ...CZECH_LITHUANIA_EU_HUBS];
 
 const COUNTRY_CAPITAL_HUB: Record<CountryCode, CityHubDef> = {
   PL: POLISH_HUBS[0],
-  CZ: CZECH_LITHUANIA_EU_HUBS[0],
-  LT: CZECH_LITHUANIA_EU_HUBS[4],
-  DE: CZECH_LITHUANIA_EU_HUBS[7],
-  ES: CZECH_LITHUANIA_EU_HUBS[11],
-  FR: CZECH_LITHUANIA_EU_HUBS[14],
+  CZ: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'cz-prague')!,
+  LT: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'lt-vilnius')!,
+  BE: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'be-brussels')!,
+  DE: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'de-berlin')!,
+  ES: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'es-madrid')!,
+  FR: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'fr-paris')!,
 };
 
 export function detectCountryFromText(text: string): CountryCode | null {
@@ -280,6 +306,13 @@ export function detectCountryFromText(text: string): CountryCode | null {
     )
   ) {
     return 'LT';
+  }
+  if (
+    /(?:бельг|belgi|belgium|(?<![a-zа-яё])be(?![a-zа-яё])|брюссел|brussel|bruxell|bruksel|антверпен|antwerp|гент|ghent|(?<![a-zа-яё])gent(?![a-zа-яё])|брюгге|brugge|bruges|льеж|liège|liege|шарлеруа|charleroi|лёвен|leuven|мехелен|mechelen|остенде|oostende)/i.test(
+      low
+    )
+  ) {
+    return 'BE';
   }
   if (
     /(?:герман|німеч|niemc|deutsch|germany|(?<![a-zа-яё])de(?![a-zа-яё])|берлин|berlin|мюнхен|münchen|гамбург|hamburg|франкфурт|frankfurt)/i.test(
@@ -639,7 +672,7 @@ function extractSalaryLine(fullText: string, countryCode: CountryCode = 'PL'): s
     }
 
     // 2. Euro hourly rate (4..60 EUR)
-    if (hasEur || (['LT', 'DE', 'ES', 'FR'].includes(countryCode) && !hasPln && !hasCzk && /в час|\/час|\/год|\/h\b|нетто|брутто|netto|brutto/i.test(clean))) {
+    if (hasEur || (['LT', 'BE', 'DE', 'ES', 'FR'].includes(countryCode) && !hasPln && !hasCzk && /в час|\/час|\/год|\/h\b|нетто|брутто|netto|brutto/i.test(clean))) {
       const eurMatches = Array.from(
         clean.matchAll(/(?<![.,\d+%])(\d{1,2}(?:[.,]\d{1,2})?)(?=\s*(?:[-–—]|eur|€|евро|євро|нетто|брутто|netto|brutto|в час|\/час|\/год|\/h))/gi)
       ).map((m) => m[1]);
@@ -759,6 +792,7 @@ function resolveCityForRow(
     .replace(/,?\s*(?:польша|польща|polska|poland)/gi, '')
     .replace(/,?\s*(?:чехия|чехія|чешская\s*республика|czechia|czech\s*republic|česko|cesko|czechy)/gi, '')
     .replace(/,?\s*(?:литва|lietuva|lithuania|litwa)/gi, '')
+    .replace(/,?\s*(?:бельгия|бельгія|belgia|belgium|belgique|belgië)/gi, '')
     .replace(/,?\s*(?:германия|німеччина|niemcy|germany|deutschland)/gi, '')
     .replace(/,?\s*(?:испания|іспанія|hiszpania|spain|españa)/gi, '')
     .replace(/,?\s*(?:франция|франція|francja|france)/gi, '')
@@ -932,6 +966,7 @@ const COUNTRY_FALLBACK_TITLE: Record<CountryCode, string> = {
   PL: 'Вакансия в Польше',
   CZ: 'Вакансия в Чехии',
   LT: 'Вакансия в Литве',
+  BE: 'Вакансия в Бельгии',
   DE: 'Вакансия в Германии',
   ES: 'Вакансия в Испании',
   FR: 'Вакансия во Франции',

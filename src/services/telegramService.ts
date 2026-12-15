@@ -54,6 +54,7 @@ const TG_COUNTRY_NAMES: Record<string, string> = {
   PL: '🇵🇱 Польша',
   CZ: '🇨🇿 Чехия',
   LT: '🇱🇹 Литва',
+  BE: '🇧🇪 Бельгия',
   DE: '🇩🇪 Германия',
   ES: '🇪🇸 Испания',
   FR: '🇫🇷 Франция',

@@ -32,6 +32,11 @@ export const EUROPEAN_COUNTRIES: CountryInfo[] = [
     name: { ru: 'Литва', ua: 'Литва', pl: 'Litwa' },
   },
   {
+    code: 'BE',
+    flag: '🇧🇪',
+    name: { ru: 'Бельгия', ua: 'Бельгія', pl: 'Belgia' },
+  },
+  {
     code: 'DE',
     flag: '🇩🇪',
     name: { ru: 'Германия', ua: 'Німеччина', pl: 'Niemcy' },
@@ -77,6 +82,11 @@ export const DEFAULT_CZECH_LITHUANIA_CITIES: City[] = [
   { id: 'lt-vilnius', countryCode: 'LT', name: { ru: 'Вильнюс', ua: 'Вільнюс', pl: 'Wilno' } },
   { id: 'lt-kaunas', countryCode: 'LT', name: { ru: 'Каунас', ua: 'Каунас', pl: 'Kowno' } },
   { id: 'lt-klaipeda', countryCode: 'LT', name: { ru: 'Клайпеда', ua: 'Клайпеда', pl: 'Kłajpeda' } },
+  // Belgium
+  { id: 'be-brussels', countryCode: 'BE', name: { ru: 'Брюссель', ua: 'Брюссель', pl: 'Bruksela' } },
+  { id: 'be-antwerp', countryCode: 'BE', name: { ru: 'Антверпен', ua: 'Антверпен', pl: 'Antwerpia' } },
+  { id: 'be-ghent', countryCode: 'BE', name: { ru: 'Гент', ua: 'Гент', pl: 'Gandawa' } },
+  { id: 'be-bruges', countryCode: 'BE', name: { ru: 'Брюгге', ua: 'Брюгге', pl: 'Brugia' } },
 ];
 
 export const DEFAULT_EUROPEAN_EXTRA_CITIES: City[] = [
@@ -125,12 +135,14 @@ export function ensureEuropeanCities(cities: City[]): City[] {
     return result;
   }
 
-  // Always ensure core Czechia and Lithuania hub cities are present for existing databases
+  // Always ensure core Czechia, Lithuania, and Belgium hub cities are present for existing databases
   const hasCz = result.some((c) => c.countryCode === 'CZ');
   const hasLt = result.some((c) => c.countryCode === 'LT');
+  const hasBe = result.some((c) => c.countryCode === 'BE');
   for (const extra of DEFAULT_CZECH_LITHUANIA_CITIES) {
     if (extra.countryCode === 'CZ' && hasCz) continue;
     if (extra.countryCode === 'LT' && hasLt) continue;
+    if (extra.countryCode === 'BE' && hasBe) continue;
     if (!existingIds.has(extra.id) && result.length < 60) {
       result.push(extra);
       existingIds.add(extra.id);
