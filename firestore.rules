@@ -219,7 +219,7 @@ service cloud.firestore {
     function isValidPublicConfig(data) {
       return data.keys().hasAll(['cities', 'categories', 'contacts', 'updatedAt']) &&
         data.keys().hasOnly(['cities', 'categories', 'contacts', 'updatedAt']) &&
-        data.cities is list && data.cities.size() <= 60 &&
+        data.cities is list && data.cities.size() <= 120 &&
         (data.cities.size() == 0 || data.cities[0] is map) &&
         data.categories is list && data.categories.size() <= 40 &&
         (data.categories.size() == 0 || data.categories[0] is map) &&

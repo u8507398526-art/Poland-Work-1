@@ -995,7 +995,7 @@ export async function savePublicConfigToCloud(config: {
 }): Promise<void> {
   const path = 'public_config/agency';
   const payload = {
-    cities: config.cities.slice(0, 60).map((c) => ({
+    cities: config.cities.slice(0, 120).map((c) => ({
       id: sanitizeId(c.id, 'city').slice(0, 64),
       name: sanitizeLocalized(c.name, 80),
       countryCode:

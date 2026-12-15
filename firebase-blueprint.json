@@ -87,7 +87,7 @@
       "description": "Public agency configuration: Polish cities, job categories, and direct contact links.",
       "type": "object",
       "properties": {
-        "cities": { "type": "array", "description": "Up to 60 Polish cities with UA/PL/RU names" },
+        "cities": { "type": "array", "description": "Up to 120 European cities with UA/PL/RU names" },
         "categories": { "type": "array", "description": "Up to 40 job categories with UA/PL/RU names" },
         "contacts": { "type": "object", "description": "Agency direct contacts: phone, telegram, whatsapp, viber, workingHours" },
         "updatedAt": { "type": "string", "maxLength": 64 }

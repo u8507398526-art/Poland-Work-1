@@ -127,7 +127,7 @@ export function ensureEuropeanCities(cities: City[]): City[] {
   const hasNonPolish = result.some((c) => c.countryCode && c.countryCode !== 'PL');
   if (!hasNonPolish) {
     for (const extra of DEFAULT_EUROPEAN_EXTRA_CITIES) {
-      if (!existingIds.has(extra.id) && result.length < 60) {
+      if (!existingIds.has(extra.id) && result.length < 120) {
         result.push(extra);
         existingIds.add(extra.id);
       }
@@ -143,7 +143,7 @@ export function ensureEuropeanCities(cities: City[]): City[] {
     if (extra.countryCode === 'CZ' && hasCz) continue;
     if (extra.countryCode === 'LT' && hasLt) continue;
     if (extra.countryCode === 'BE' && hasBe) continue;
-    if (!existingIds.has(extra.id) && result.length < 60) {
+    if (!existingIds.has(extra.id) && result.length < 120) {
       result.push(extra);
       existingIds.add(extra.id);
     }

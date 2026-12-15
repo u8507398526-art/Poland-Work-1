@@ -49,6 +49,7 @@ import {
   VacancyWorkHours,
 } from '../../types';
 import {
+  DEFAULT_CITIES,
   EUROPEAN_COUNTRIES,
   getCityCountryCode,
   getCountryByCode,
@@ -489,7 +490,9 @@ export function VacanciesTab({
 
   const editorCitiesForCountry = useMemo(() => {
     const list = cities.filter((c) => getCityCountryCode(c) === editorCountryCode);
-    return list.length > 0 ? list : cities;
+    if (list.length > 0) return list;
+    const fallbackDefaults = DEFAULT_CITIES.filter((c) => c.countryCode === editorCountryCode);
+    return fallbackDefaults.length > 0 ? fallbackDefaults : cities;
   }, [cities, editorCountryCode]);
 
   const handleEditorCountryChange = (nextCountry: CountryCode) => {
@@ -497,6 +500,11 @@ export function VacanciesTab({
     const matchingCities = cities.filter((c) => getCityCountryCode(c) === nextCountry);
     if (matchingCities.length > 0) {
       setCityId(matchingCities[0].id);
+    } else {
+      const fallbackDefaults = DEFAULT_CITIES.filter((c) => c.countryCode === nextCountry);
+      if (fallbackDefaults.length > 0) {
+        setCityId(fallbackDefaults[0].id);
+      }
     }
   };
 
@@ -892,6 +900,13 @@ export function VacanciesTab({
       parsedSpots !== null && Number.isFinite(parsedSpots) && parsedSpots >= 0
         ? Math.min(500, parsedSpots)
         : null;
+
+    if (cityId && !cities.some((c) => c.id === cityId)) {
+      const fallbackCity = DEFAULT_CITIES.find((c) => c.id === cityId);
+      if (fallbackCity) {
+        await onSaveCities([...cities, fallbackCity]);
+      }
+    }
 
     onSaveVacancy(
       {
