@@ -57,7 +57,6 @@ import {
   getCountryByCode,
 } from './services/storageService';
 import {
-  checkIsAdminUser,
   createCandidateInCloud,
   deleteCandidateFromCloud,
   deleteCandidatePayoutFromCloud,
@@ -82,6 +81,7 @@ import {
   subscribeVacancies,
   subscribeVacancyNotes,
   updateCandidateInCloud,
+  verifyAdminAccess,
 } from './services/firebaseService';
 import {
   buildTelegramLink,
@@ -196,6 +196,8 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [checkingAdmin, setCheckingAdmin] = useState(false);
+  const [adminAuthError, setAdminAuthError] = useState('');
   const [vacancyNotes, setVacancyNotes] = useState<Record<string, VacancyPrivateNote>>({});
   const [agencies, setAgencies] = useState<PartnerAgency[]>([]);
   const [payouts, setPayouts] = useState<CandidatePayout[]>([]);
@@ -228,7 +230,59 @@ export default function App() {
   const [detailVacancy, setDetailVacancy] = useState<Vacancy | null>(null);
   const [quizModalOpen, setQuizModalOpen] = useState(false);
   const [applyQuizPrefill, setApplyQuizPrefill] = useState<QuizPrefill | null>(null);
-  const [applyModalOpen, setApplyModalOpen] = useState(false);
+  const [initialFormCountries, setInitialFormCountries] = useState<CountryCode[]>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const raw = params.get('country') || '';
+      if (!raw.trim()) return [];
+      const allowed = new Set<string>(EUROPEAN_COUNTRIES.map((c) => c.code));
+      return Array.from(
+        new Set(
+          raw
+            .toUpperCase()
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s): s is CountryCode => allowed.has(s))
+        )
+      );
+    } catch {
+      return [];
+    }
+  });
+  const [directFormMode, setDirectFormMode] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const flag = params.get('apply') || params.get('form') || params.get('anketa');
+      const hash = (window.location.hash || '').toLowerCase();
+      return (
+        flag === '1' ||
+        flag === 'true' ||
+        flag === 'yes' ||
+        hash === '#apply' ||
+        hash === '#anketa' ||
+        hash === '#form'
+      );
+    } catch {
+      return false;
+    }
+  });
+  const [applyModalOpen, setApplyModalOpen] = useState<boolean>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const flag = params.get('apply') || params.get('form') || params.get('anketa');
+      const hash = (window.location.hash || '').toLowerCase();
+      return (
+        flag === '1' ||
+        flag === 'true' ||
+        flag === 'yes' ||
+        hash === '#apply' ||
+        hash === '#anketa' ||
+        hash === '#form'
+      );
+    } catch {
+      return false;
+    }
+  });
   const [applyVacancy, setApplyVacancy] = useState<Vacancy | null>(null);
   const [applyFavoritesMode, setApplyFavoritesMode] = useState(false);
   const [applyPickMode, setApplyPickMode] = useState(false);
@@ -308,6 +362,42 @@ export default function App() {
     document.documentElement.lang = lang === 'ua' ? 'uk' : lang;
   }, [lang]);
 
+  const runAdminVerification = async (user: User | null): Promise<boolean> => {
+    if (!user) {
+      setIsAdmin(false);
+      setAdminAuthError('');
+      setCheckingAdmin(false);
+      return false;
+    }
+    setCheckingAdmin(true);
+    setAdminAuthError('');
+    const result = await verifyAdminAccess(user);
+    setIsAdmin(result.isAdmin);
+    if (!result.isAdmin) {
+      if (result.reason === 'quota') {
+        setAdminAuthError(
+          lang === 'pl'
+            ? 'Przekroczono dzienny limit zapytań bazy Firestore. Spróbuj ponownie jutro.'
+            : lang === 'ua'
+              ? 'Перевищено денний ліміт запитів бази Firestore. Спробуйте пізніше.'
+              : 'Превышен дневной лимит запросов базы Firestore. Лимит обновляется ежедневно.'
+        );
+      } else if (result.reason === 'network') {
+        setAdminAuthError(
+          lang === 'pl'
+            ? 'Błąd połączenia z bazą danych. Sprawdź internet i kliknij «Sprawdź dostęp ponownie».'
+            : lang === 'ua'
+              ? 'Помилка зʼєднання з базою даних. Перевірте інтернет і натисніть «Перевірити доступ ще раз».'
+              : 'Ошибка соединения с базой данных. Проверьте интернет и нажмите «Проверить доступ ещё раз».'
+        );
+      } else {
+        setAdminAuthError('');
+      }
+    }
+    setCheckingAdmin(false);
+    return result.isAdmin;
+  };
+
   // 1. Firebase Auth listener
   useEffect(() => {
     let active = true;
@@ -315,11 +405,22 @@ export default function App() {
       if (!active) return;
       setCurrentUser(user);
       if (user) {
-        const verifiedAdmin = await checkIsAdminUser(user.uid, user.email, user.emailVerified);
+        setCheckingAdmin(true);
+        const result = await verifyAdminAccess(user);
         if (!active) return;
-        setIsAdmin(verifiedAdmin);
+        setIsAdmin(result.isAdmin);
+        setAdminAuthError(
+          !result.isAdmin && result.reason === 'quota'
+            ? 'Превышен дневной лимит запросов базы Firestore.'
+            : !result.isAdmin && result.reason === 'network'
+              ? 'Временная ошибка соединения с базой данных. Нажмите «Проверить доступ ещё раз».'
+              : ''
+        );
+        setCheckingAdmin(false);
       } else {
         setIsAdmin(false);
+        setAdminAuthError('');
+        setCheckingAdmin(false);
         setIsAdminView(false);
       }
       setAuthReady(true);
@@ -330,13 +431,37 @@ export default function App() {
     };
   }, []);
 
+  // Direct ?admin=1 or #admin shortcut
+  useEffect(() => {
+    if (!authReady) return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const wantAdmin =
+        params.get('admin') === '1' ||
+        params.get('admin') === 'true' ||
+        window.location.hash.toLowerCase() === '#admin';
+      if (!wantAdmin) return;
+      if (isAdmin) {
+        setIsAdminView(true);
+      } else {
+        setAdminLoginOpen(true);
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.delete('admin');
+      if (url.hash.toLowerCase() === '#admin') url.hash = '';
+      window.history.replaceState({}, '', url.toString());
+    } catch {
+      // ignore
+    }
+  }, [authReady, isAdmin]);
+
   // Auto-enter Admin CRM once verified inside login modal
   useEffect(() => {
-    if (adminLoginOpen && isAdmin) {
+    if (adminLoginOpen && isAdmin && !checkingAdmin) {
       setAdminLoginOpen(false);
       setIsAdminView(true);
     }
-  }, [adminLoginOpen, isAdmin]);
+  }, [adminLoginOpen, isAdmin, checkingAdmin]);
 
   // 2. Public config Firestore listener (cities, categories, direct agency contacts)
   const contactsMigratedRef = useRef(false);
@@ -377,6 +502,8 @@ export default function App() {
       } catch {
         // Ignore storage quota or private mode errors
       }
+    }, (err) => {
+      console.error('Public config Firestore listener error:', err);
     });
     return () => unsub();
   }, []);
@@ -426,6 +553,9 @@ export default function App() {
       } catch {
         // Ignore storage quota or private mode errors
       }
+    }, (err) => {
+      console.error('Vacancies Firestore listener error:', err);
+      setVacanciesLoaded(true);
     });
     return () => unsub();
   }, [useAdminVacanciesQuery]);
@@ -441,44 +571,66 @@ export default function App() {
       });
     }
 
-    const unsubCandidates = subscribeCandidates((candidates) => {
-      setDb((prev) => ({ ...prev, candidates }));
-    });
+    const handleAdminSubError = (label: string) => (err: unknown) => {
+      console.error(`Admin Firestore listener error (${label}):`, err);
+    };
 
-    const unsubTelegram = subscribePrivateTelegram((telegram) => {
-      setDb((prev) => ({
-        ...prev,
-        adminConfig: { ...prev.adminConfig, telegram },
-      }));
-      if (currentUser) {
-        currentUser
-          .getIdToken()
-          .then((token) => syncTelegramConfigToServer(token, telegram))
-          .catch(() => {
-            // Non-blocking preview server sync
-          });
-      }
-    });
+    const unsubCandidates = subscribeCandidates(
+      (candidates) => {
+        setDb((prev) => ({ ...prev, candidates }));
+      },
+      handleAdminSubError('candidates')
+    );
 
-    const unsubVacancyNotes = subscribeVacancyNotes((notes) => {
-      setVacancyNotes(notes);
-    });
+    const unsubTelegram = subscribePrivateTelegram(
+      (telegram) => {
+        setDb((prev) => ({
+          ...prev,
+          adminConfig: { ...prev.adminConfig, telegram },
+        }));
+        if (currentUser) {
+          currentUser
+            .getIdToken()
+            .then((token) => syncTelegramConfigToServer(token, telegram))
+            .catch(() => {
+              // Non-blocking preview server sync
+            });
+        }
+      },
+      handleAdminSubError('private_config/telegram')
+    );
 
-    const unsubAgencies = subscribePartnerAgencies((list) => {
-      setAgencies(list);
-    });
+    const unsubVacancyNotes = subscribeVacancyNotes(
+      (notes) => {
+        setVacancyNotes(notes);
+      },
+      handleAdminSubError('vacancy_notes')
+    );
 
-    const unsubPayouts = subscribeCandidatePayouts((list) => {
-      setPayouts(list);
-    });
+    const unsubAgencies = subscribePartnerAgencies(
+      (list) => {
+        setAgencies(list);
+      },
+      handleAdminSubError('partner_agencies')
+    );
 
-    const unsubTemplates = subscribePrivateMessageTemplates((list) => {
-      if (list && list.length > 0) {
-        setMessageTemplates(list);
-      } else {
-        setMessageTemplates(getDefaultMessageTemplates(lang));
-      }
-    });
+    const unsubPayouts = subscribeCandidatePayouts(
+      (list) => {
+        setPayouts(list);
+      },
+      handleAdminSubError('candidate_payouts')
+    );
+
+    const unsubTemplates = subscribePrivateMessageTemplates(
+      (list) => {
+        if (list && list.length > 0) {
+          setMessageTemplates(list);
+        } else {
+          setMessageTemplates(getDefaultMessageTemplates(lang));
+        }
+      },
+      handleAdminSubError('private_config/templates')
+    );
 
     return () => {
       unsubCandidates();
@@ -1261,6 +1413,16 @@ export default function App() {
           currencyRates={currencyRates}
           onSaveCurrencyRates={handleSaveCurrencyRates}
           onExitToSite={() => setIsAdminView(false)}
+          onPreviewDirectForm={(countryCode) => {
+            setInitialFormCountries(countryCode ? [countryCode] : []);
+            setApplyVacancy(null);
+            setApplyFavoritesMode(false);
+            setApplyPickMode(false);
+            setApplyQuizPrefill(null);
+            setIsAdminView(false);
+            setDirectFormMode(true);
+            setApplyModalOpen(true);
+          }}
           onLogout={handleLogout}
           onSaveVacancy={handleSaveVacancy}
           onSaveVacancyNote={handleSaveVacancyNote}
@@ -1357,8 +1519,18 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Zone 3: Single Primary Action */}
-              <div className="shrink-0">
+              {/* Zone 3: Primary Action (+ quick CRM return button for already-signed-in admin) */}
+              <div className="flex items-center gap-2 shrink-0">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setIsAdminView(true)}
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-purple-400/70 bg-[#F3E8FF] px-3 py-2 text-xs font-extrabold text-[#4C1D95] transition-colors hover:bg-[#E9D5FF] whitespace-nowrap shrink-0"
+                  >
+                    <Lock className="h-3.5 w-3.5 text-[#9333EA]" />
+                    <span>CRM</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => openApplication(null)}
@@ -2745,19 +2917,41 @@ export default function App() {
         activeNumberMap={activeVacancyNumberMap}
         categories={db.categories}
         lang={lang}
+        onChangeLang={setLang}
+        directFormMode={directFormMode}
+        initialCountries={initialFormCountries}
         quizPrefill={applyQuizPrefill}
         defaultLeadSource={leadTracking.leadSource}
         defaultReferredBy={leadTracking.referredBy}
         onClose={() => {
           setApplyModalOpen(false);
+          setDirectFormMode(false);
           setApplyFavoritesMode(false);
           setApplyPickMode(false);
           setApplyQuizPrefill(null);
+          try {
+            const url = new URL(window.location.href);
+            if (
+              url.searchParams.has('apply') ||
+              url.searchParams.has('form') ||
+              url.searchParams.has('anketa') ||
+              url.searchParams.has('country')
+            ) {
+              url.searchParams.delete('apply');
+              url.searchParams.delete('form');
+              url.searchParams.delete('anketa');
+              url.searchParams.delete('country');
+              window.history.replaceState({}, '', url.toString());
+            }
+          } catch {
+            // Ignore restricted iframe history API errors
+          }
         }}
         onRemoveFavoriteVacancy={applyFavoritesMode ? removeFavoriteById : undefined}
         onClearFavorites={applyFavoritesMode ? clearFavorites : undefined}
         onOpenVacancyDetail={(v) => {
           setApplyModalOpen(false);
+          setDirectFormMode(false);
           setApplyFavoritesMode(false);
           setApplyPickMode(false);
           setApplyQuizPrefill(null);
@@ -2779,12 +2973,13 @@ export default function App() {
         lang={lang}
         currentUser={currentUser}
         isAdmin={isAdmin}
+        checkingAdmin={checkingAdmin}
+        adminAuthError={adminAuthError}
         onClose={() => setAdminLoginOpen(false)}
+        onRetryAdminCheck={() => runAdminVerification(auth.currentUser)}
         onAuthenticated={() => {
-          if (isAdmin) {
-            setAdminLoginOpen(false);
-            setIsAdminView(true);
-          }
+          setAdminLoginOpen(false);
+          setIsAdminView(true);
         }}
       />
 

@@ -534,7 +534,7 @@ export const translations: Record<Language, TranslationDict> = {
       titleApply: 'Отклик на вакансию',
       titleReserve: 'Анкета кандидата в базу',
       reserveHint:
-        'Заполняйте анкету, указывайте город — вышлю вам все актуальные вакансии на сегодняшний день. Если вам нужны вакансии вблизи Варшавы или в другом регионе, напишите об этом — скину все актуальные вакансии в данном регионе.',
+        'Заполняйте анкету, выбирайте страну (Польша, Чехия, Литва, Бельгия, Германия и др.) и указывайте город — вышлю вам все актуальные вакансии на сегодняшний день.',
       selectedVacancy: 'Выбранная вакансия',
       fullName: 'Имя и фамилия',
       fullNamePlaceholder: 'Например: Александр Коваленко',
@@ -960,7 +960,7 @@ export const translations: Record<Language, TranslationDict> = {
       titleApply: 'Відгук на вакансію',
       titleReserve: 'Анкета кандидата в базу',
       reserveHint:
-        'Заповнюйте анкету, вказуйте місто — надішлю вам усі актуальні вакансії на сьогодні. Якщо вам потрібні вакансії поблизу Варшави або в іншому регіоні, напишіть про це — скину всі актуальні вакансії в цьому регіоні.',
+        'Заповнюйте анкету, обирайте країну (Польща, Чехія, Литва, Бельгія, Німеччина та ін.) і вказуйте місто — надішлю вам усі актуальні вакансії на сьогодні.',
       selectedVacancy: 'Обрана вакансія',
       fullName: 'Ім’я та прізвище',
       fullNamePlaceholder: 'Наприклад: Олександр Коваленко',
@@ -1386,7 +1386,7 @@ export const translations: Record<Language, TranslationDict> = {
       titleApply: 'Aplikacja na ofertę',
       titleReserve: 'Zgłoszenie kandydata do bazy',
       reserveHint:
-        'Wypełnij ankietę i podaj miasto — wyślę Ci wszystkie aktualne oferty na dziś. Jeśli potrzebujesz ofert w okolicach Warszawy lub w innym regionie, napisz o tym — prześlę wszystkie aktualne propozycje w tym regionie.',
+        'Wypełnij ankietę, wybierz kraj (Polska, Czechy, Litwa, Belgia, Niemcy i inne) oraz podaj miasto — wyślę Ci wszystkie aktualne oferty na dziś.',
       selectedVacancy: 'Wybrana oferta',
       fullName: 'Imię i nazwisko',
       fullNamePlaceholder: 'Np. Aleksander Kowalenko',

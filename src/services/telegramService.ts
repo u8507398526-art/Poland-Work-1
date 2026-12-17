@@ -111,15 +111,19 @@ function buildCandidateTelegramLabels(
     : '';
 
   let relocationLabel = '';
+  const countriesList = (candidate.preferredCountries || [])
+    .map((cc) => TG_COUNTRY_NAMES[cc] || cc)
+    .join(', ');
   if (candidate.relocationReadiness === 'local_only') {
-    relocationLabel = 'Только свой город';
+    relocationLabel = countriesList ? `Только свой город (${countriesList})` : 'Только свой город';
   } else if (candidate.relocationReadiness === 'poland_wide') {
-    relocationLabel = 'Готов к переезду по Польше';
+    relocationLabel = countriesList
+      ? `Готов к переезду (${countriesList})`
+      : 'Готов к переезду по Польше';
   } else if (candidate.relocationReadiness === 'eu_wide') {
-    const countries = (candidate.preferredCountries || [])
-      .map((cc) => TG_COUNTRY_NAMES[cc] || cc)
-      .join(', ');
-    relocationLabel = countries ? `Другие страны ЕС (${countries})` : 'Другие страны ЕС';
+    relocationLabel = countriesList ? `Страны работы: ${countriesList}` : 'Другие страны ЕС';
+  } else if (countriesList) {
+    relocationLabel = `Страны работы: ${countriesList}`;
   }
 
   const condParts: string[] = [];

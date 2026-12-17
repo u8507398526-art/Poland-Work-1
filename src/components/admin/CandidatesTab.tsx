@@ -403,14 +403,18 @@ function formatRelocationLabel(
   preferredCountries: Candidate['preferredCountries'],
   lang: Language
 ): string {
-  if (!val) return '';
+  const flags = (preferredCountries || []).map((cc) => COUNTRY_FLAGS[cc] || cc).join(' ');
+  if (!val) return flags;
   if (val === 'local_only') {
-    return lang === 'ua' ? 'Лише своє місто' : lang === 'pl' ? 'Tylko swoje miasto' : 'Только свой город';
+    const base =
+      lang === 'ua' ? 'Лише своє місто' : lang === 'pl' ? 'Tylko swoje miasto' : 'Только свой город';
+    return flags ? `${base} (${flags})` : base;
   }
   if (val === 'poland_wide') {
-    return lang === 'ua' ? 'Переїзд по Польщі' : lang === 'pl' ? 'Przeprowadzka w PL' : 'Переезд по Польше';
+    const base =
+      lang === 'ua' ? 'Переїзд по Польщі' : lang === 'pl' ? 'Przeprowadzka w PL' : 'Переезд по Польше';
+    return flags && (preferredCountries || []).some((cc) => cc !== 'PL') ? `${base} (${flags})` : base;
   }
-  const flags = (preferredCountries || []).map((cc) => COUNTRY_FLAGS[cc] || cc).join(' ');
   const base = lang === 'ua' ? 'Країни ЄС' : lang === 'pl' ? 'Kraje UE' : 'Страны ЕС';
   return flags ? `${base} (${flags})` : base;
 }

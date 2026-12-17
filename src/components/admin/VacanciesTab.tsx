@@ -60,6 +60,7 @@ import {
   formatAcceptedCitizenships,
 } from '../../utils/citizenship';
 import { formatDayMonth, formatSpotsLeft } from '../../utils/dateUtils';
+import { getPublicSiteBaseUrl } from '../../utils/leadSource';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
 import { matchCandidatesForVacancy, ReserveMatchModal } from './ReserveMatchModal';
 import { SocialPostModal } from './SocialPostModal';
@@ -280,15 +281,11 @@ export function VacanciesTab({
 
   const buildPersonalPickUrl = () => {
     const ids = pickedVacancies.map((v) => v.id);
-    if (typeof window === 'undefined') return `?pick=${ids.join(',')}`;
-    const url = new URL(window.location.href);
-    url.searchParams.delete('vacancy');
+    const url = new URL(getPublicSiteBaseUrl());
     url.searchParams.set('pick', ids.join(','));
     const cleanName = pickedForName.trim().slice(0, 40);
     if (cleanName) {
       url.searchParams.set('for', cleanName);
-    } else {
-      url.searchParams.delete('for');
     }
     url.hash = '';
     return url.toString();

@@ -267,6 +267,63 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
   };
 }
 
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'u8507398526@gmail.com';
+
+export interface AdminVerifyResult {
+  isAdmin: boolean;
+  reason: 'verified' | 'unverified_email' | 'denied' | 'quota' | 'network';
+  errorMessage?: string;
+}
+
+export async function verifyAdminAccess(
+  user: {
+    uid: string;
+    email: string | null;
+    emailVerified: boolean;
+    getIdToken: (forceRefresh?: boolean) => Promise<string>;
+  } | null
+): Promise<AdminVerifyResult> {
+  if (!user || !user.uid) {
+    return { isAdmin: false, reason: 'denied' };
+  }
+  if (!user.emailVerified) {
+    return { isAdmin: false, reason: 'unverified_email' };
+  }
+
+  const probe = async () => {
+    await getDoc(doc(firestoreDb, 'private_config', 'telegram'));
+  };
+
+  try {
+    await user.getIdToken(false);
+    await probe();
+    return { isAdmin: true, reason: 'verified' };
+  } catch (firstErr) {
+    // Retry once after forcing a fresh ID token (handles post-popup token propagation race)
+    try {
+      await user.getIdToken(true);
+      await new Promise((resolve) => window.setTimeout(resolve, 350));
+      await probe();
+      return { isAdmin: true, reason: 'verified' };
+    } catch (retryErr) {
+      const msg =
+        retryErr instanceof Error
+          ? retryErr.message
+          : firstErr instanceof Error
+            ? firstErr.message
+            : String(retryErr);
+      const lower = msg.toLowerCase();
+      if (lower.includes('quota') || lower.includes('resource-exhausted')) {
+        return { isAdmin: false, reason: 'quota', errorMessage: msg };
+      }
+      if (lower.includes('permission') || lower.includes('insufficient')) {
+        return { isAdmin: false, reason: 'denied', errorMessage: msg };
+      }
+      return { isAdmin: false, reason: 'network', errorMessage: msg };
+    }
+  }
+}
+
 export async function checkIsAdminUser(
   uid: string | undefined,
   _email: string | null | undefined,

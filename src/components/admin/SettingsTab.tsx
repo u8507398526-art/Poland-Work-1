@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Coins,
@@ -35,7 +35,13 @@ import {
   storageService,
 } from '../../services/storageService';
 import { sendTestTelegramMessage } from '../../services/telegramService';
-import { buildTrackingUrl, LEAD_CHANNELS } from '../../utils/leadSource';
+import {
+  buildDirectFormUrl,
+  buildTrackingUrl,
+  getPublicSiteBaseUrl,
+  LEAD_CHANNELS,
+  savePublicSiteBaseUrl,
+} from '../../utils/leadSource';
 import { getDefaultMessageTemplates } from '../../utils/messageTemplates';
 import { CurrencyRates } from '../SalaryCalculatorAndFaq';
 
@@ -52,6 +58,7 @@ interface SettingsTabProps {
   onSaveCategories: (categories: Category[]) => void;
   onImportDatabase: (newDb: AppDatabase) => void;
   onResetDemo: () => void;
+  onPreviewDirectForm?: (countryCode?: CountryCode) => void;
   onShowToast: (msg: string) => void;
 }
 
@@ -68,6 +75,7 @@ export function SettingsTab({
   onSaveCategories,
   onImportDatabase,
   onResetDemo,
+  onPreviewDirectForm,
   onShowToast,
 }: SettingsTabProps) {
   const dict = translations[lang];
@@ -186,6 +194,9 @@ export function SettingsTab({
   const [confirmReset, setConfirmReset] = useState(false);
 
   // UTM / Tracking links generator state
+  const [publicSiteUrl, setPublicSiteUrl] = useState<string>(() => getPublicSiteBaseUrl());
+  const [utmOpenForm, setUtmOpenForm] = useState(true);
+  const [utmCountry, setUtmCountry] = useState<'' | CountryCode>('');
   const [utmVacancyId, setUtmVacancyId] = useState('');
   const [utmRefName, setUtmRefName] = useState('');
   const [utmCustomChannel, setUtmCustomChannel] = useState('');
@@ -199,10 +210,29 @@ export function SettingsTab({
     setTemplatesDraft(messageTemplates);
   }, [messageTemplates]);
 
+  const resolvedPublicBase = useMemo(() => {
+    const trimmed = publicSiteUrl.trim();
+    if (!trimmed) return getPublicSiteBaseUrl();
+    try {
+      const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+      return new URL(normalized).origin;
+    } catch {
+      return getPublicSiteBaseUrl();
+    }
+  }, [publicSiteUrl]);
+
   const handleCopyTrackingLink = async (code: string) => {
     const clean = code.trim();
-    if (!clean) return;
-    const url = buildTrackingUrl(clean, utmRefName.trim() || undefined, utmVacancyId || undefined);
+    const url = buildTrackingUrl(
+      clean,
+      utmRefName.trim() || undefined,
+      utmOpenForm ? undefined : utmVacancyId || undefined,
+      {
+        openForm: utmOpenForm,
+        country: utmOpenForm && utmCountry ? utmCountry : undefined,
+        baseUrl: resolvedPublicBase,
+      }
+    );
     try {
       await navigator.clipboard.writeText(url);
     } catch {
@@ -213,7 +243,8 @@ export function SettingsTab({
       document.execCommand('copy');
       document.body.removeChild(area);
     }
-    setCopiedUtmCode(clean);
+    const toastKey = clean || '__universal__';
+    setCopiedUtmCode(toastKey);
     onShowToast(
       lang === 'pl'
         ? 'Link skopiowany'
@@ -221,7 +252,7 @@ export function SettingsTab({
           ? 'Посилання скопійовано'
           : 'Ссылка скопирована'
     );
-    window.setTimeout(() => setCopiedUtmCode((prev) => (prev === clean ? null : prev)), 2000);
+    window.setTimeout(() => setCopiedUtmCode((prev) => (prev === toastKey ? null : prev)), 2000);
   };
 
   const handleAddTemplate = () => {
@@ -872,36 +903,189 @@ export function SettingsTab({
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
-            <label className="mb-1 block text-xs font-bold text-[#2E1065]">
-              {lang === 'pl'
-                ? 'Opcjonalnie: konkretna oferta'
-                : lang === 'ua'
-                  ? 'Необовʼязково: конкретна вакансія'
-                  : 'Необязательно: конкретная вакансия'}
-            </label>
-            <select
-              value={utmVacancyId}
-              onChange={(e) => setUtmVacancyId(e.target.value)}
-              className={inputBase}
-            >
-              <option value="">
+        {/* Universal Direct Application Form Link (works anywhere, no platform lock) */}
+        <div className="mt-4 rounded-2xl border border-purple-300/90 bg-[#F3E8FF]/80 p-4">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="min-w-0 flex-1">
+              <div className="text-xs font-extrabold uppercase tracking-wide text-[#7E22CE]">
                 {lang === 'pl'
-                  ? '— Główna strona (wszystkie oferty) —'
+                  ? 'Uniwersalny link prosto do ankiety (działa wszędzie)'
                   : lang === 'ua'
-                    ? '— Головна сторінка (усі вакансії) —'
-                    : '— Главная страница (все вакансии) —'}
-              </option>
-              {db.vacancies
-                .filter((v) => v.status === 'active')
-                .map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {pickLocalized(v.title, lang)}
+                    ? 'Універсальне посилання одразу на анкету (працює всюди)'
+                    : 'Универсальная прямая ссылка на анкету (работает везде)'}
+              </div>
+              <p className="mt-0.5 text-xs font-medium text-[#5B3E82]">
+                {lang === 'pl'
+                  ? 'Wklej w Facebooku, Viberze, Telegramie, WhatsAppie lub SMS — od razu otworzy się czysta ankieta.'
+                  : lang === 'ua'
+                    ? 'Вставляйте у Facebook, Viber, Telegram, WhatsApp чи SMS — одразу відкриється анкета.'
+                    : 'Можно отправлять куда угодно (Facebook, Viber, Telegram, WhatsApp, SMS) — сразу откроется анкета.'}
+              </p>
+              <div className="mt-2 truncate rounded-xl border border-purple-200 bg-white/90 px-3 py-2 font-mono text-xs font-semibold text-[#2E1065]">
+                {buildDirectFormUrl(
+                  '',
+                  utmOpenForm && utmCountry ? utmCountry : undefined,
+                  utmRefName.trim() || undefined,
+                  resolvedPublicBase
+                )}
+              </div>
+            </div>
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => void handleCopyTrackingLink('')}
+                className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+              >
+                {copiedUtmCode === '__universal__' ? (
+                  <Check className="h-4 w-4 text-emerald-200" />
+                ) : (
+                  <Copy className="h-4 w-4" />
+                )}
+                <span>
+                  {copiedUtmCode === '__universal__'
+                    ? lang === 'pl'
+                      ? 'Skopiowano!'
+                      : lang === 'ua'
+                        ? 'Скопійовано!'
+                        : 'Скопировано!'
+                    : lang === 'pl'
+                      ? 'Kopiuj link'
+                      : lang === 'ua'
+                        ? 'Скопіювати посилання'
+                        : 'Копировать ссылку'}
+                </span>
+              </button>
+              {onPreviewDirectForm && (
+                <button
+                  type="button"
+                  onClick={() => onPreviewDirectForm(utmOpenForm && utmCountry ? utmCountry : undefined)}
+                  className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-purple-300 bg-white/95 px-3.5 py-2 text-xs font-extrabold text-[#6B21A8] hover:bg-[#FAF0D7]"
+                >
+                  <span>
+                    {lang === 'pl'
+                      ? 'Podgląd ankiety'
+                      : lang === 'ua'
+                        ? 'Перевірити анкету'
+                        : 'Проверить анкету'}
+                  </span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-col gap-1.5 border-t border-purple-200/80 pt-3 sm:flex-row sm:items-center">
+            <label className="text-[11px] font-bold text-[#5B3E82] whitespace-nowrap">
+              {lang === 'pl'
+                ? 'Adres Twojej strony:'
+                : lang === 'ua'
+                  ? 'Адреса вашого сайту:'
+                  : 'Адрес вашего рабочего сайта:'}
+            </label>
+            <input
+              type="url"
+              value={publicSiteUrl}
+              onChange={(e) => setPublicSiteUrl(e.target.value)}
+              onBlur={() => setPublicSiteUrl(savePublicSiteBaseUrl(publicSiteUrl))}
+              placeholder="https://poland-work-1-puot.vercel.app"
+              className="w-full rounded-lg border border-purple-200 bg-white/85 px-2.5 py-1.5 font-mono text-xs text-[#2E1065] focus:border-[#9333EA] focus:outline-none sm:max-w-sm"
+            />
+          </div>
+        </div>
+
+        {/* Target Destination Toggle: Direct Application Form vs Main Catalog */}
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setUtmOpenForm(true)}
+            className={`min-h-[38px] rounded-xl border px-3.5 py-2 text-xs font-extrabold transition-colors ${
+              utmOpenForm
+                ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:bg-[#F3E8FF]'
+            }`}
+          >
+            {lang === 'pl'
+              ? '📝 Otwieraj od razu ankietę'
+              : lang === 'ua'
+                ? '📝 Відкривати одразу анкету'
+                : '📝 Сразу открывать анкету'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setUtmOpenForm(false)}
+            className={`min-h-[38px] rounded-xl border px-3.5 py-2 text-xs font-extrabold transition-colors ${
+              !utmOpenForm
+                ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:bg-[#F3E8FF]'
+            }`}
+          >
+            {lang === 'pl'
+              ? '📋 Otwieraj stronę z ofertami'
+              : lang === 'ua'
+                ? '📋 Відкривати сайт з вакансіями'
+                : '📋 Открывать сайт с вакансиями'}
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {utmOpenForm ? (
+            <div>
+              <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                {lang === 'pl'
+                  ? 'Opcjonalnie: wstępnie zaznaczony kraj w ankiecie'
+                  : lang === 'ua'
+                    ? 'Необовʼязково: країна одразу обрана в анкеті'
+                    : 'Необязательно: заранее отметить страну в анкете'}
+              </label>
+              <select
+                value={utmCountry}
+                onChange={(e) => setUtmCountry(e.target.value as '' | CountryCode)}
+                className={inputBase}
+              >
+                <option value="">
+                  {lang === 'pl'
+                    ? '— Dowolny kraj (kandydat wybierze sam) —'
+                    : lang === 'ua'
+                      ? '— Будь-яка країна (кандидат обере сам) —'
+                      : '— Любая страна (кандидат выберет сам) —'}
+                </option>
+                {EUROPEAN_COUNTRIES.map((country) => (
+                  <option key={country.code} value={country.code}>
+                    {country.flag} {pickLocalized(country.name, lang)}
                   </option>
                 ))}
-            </select>
-          </div>
+              </select>
+            </div>
+          ) : (
+            <div>
+              <label className="mb-1 block text-xs font-bold text-[#2E1065]">
+                {lang === 'pl'
+                  ? 'Opcjonalnie: konkretna oferta'
+                  : lang === 'ua'
+                    ? 'Необовʼязково: конкретна вакансія'
+                    : 'Необязательно: конкретная вакансия'}
+              </label>
+              <select
+                value={utmVacancyId}
+                onChange={(e) => setUtmVacancyId(e.target.value)}
+                className={inputBase}
+              >
+                <option value="">
+                  {lang === 'pl'
+                    ? '— Główna strona (wszystkie oferty) —'
+                    : lang === 'ua'
+                      ? '— Головна сторінка (усі вакансії) —'
+                      : '— Главная страница (все вакансии) —'}
+                </option>
+                {db.vacancies
+                  .filter((v) => v.status === 'active')
+                  .map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {pickLocalized(v.title, lang)}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
 
           <div>
             <label className="mb-1 block text-xs font-bold text-[#2E1065]">
@@ -933,7 +1117,12 @@ export function SettingsTab({
             const url = buildTrackingUrl(
               ch.code,
               utmRefName.trim() || undefined,
-              utmVacancyId || undefined
+              utmOpenForm ? undefined : utmVacancyId || undefined,
+              {
+                openForm: utmOpenForm,
+                country: utmOpenForm && utmCountry ? utmCountry : undefined,
+                baseUrl: resolvedPublicBase,
+              }
             );
             const copied = copiedUtmCode === ch.code;
             return (

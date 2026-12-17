@@ -124,6 +124,9 @@ interface ApplicationModalProps {
   onClearFavorites?: () => void;
   onOpenVacancyDetail?: (vacancy: Vacancy) => void;
   onOpenRodo?: () => void;
+  onChangeLang?: (lang: Language) => void;
+  directFormMode?: boolean;
+  initialCountries?: CountryCode[];
   quizPrefill?: QuizPrefill | null;
   defaultLeadSource?: string;
   defaultReferredBy?: string;
@@ -325,6 +328,9 @@ export function ApplicationModal({
   onClearFavorites,
   onOpenVacancyDetail,
   onOpenRodo,
+  onChangeLang,
+  directFormMode = false,
+  initialCountries,
   quizPrefill,
   defaultLeadSource,
   defaultReferredBy,
@@ -478,6 +484,19 @@ export function ApplicationModal({
     } else {
       setDraftRestored(false);
       setReferredBy(defaultReferredBy || '');
+      if (initialCountries && initialCountries.length > 0) {
+        setPreferredCountries(initialCountries);
+        if (initialCountries.some((c) => c !== 'PL')) {
+          setRelocationReadiness('eu_wide');
+        }
+      } else if (vacancy) {
+        const vacCity = cities.find((c) => c.id === vacancy.cityId);
+        const vacCountry = getCityCountryCode(vacCity);
+        setPreferredCountries([vacCountry]);
+        if (vacCountry !== 'PL') {
+          setRelocationReadiness('eu_wide');
+        }
+      }
       if (vacancy) {
         setSelectedCategoryIds(vacancy.categoryId ? [vacancy.categoryId] : []);
       } else if (favoriteVacancies.length > 0) {
@@ -662,10 +681,8 @@ export function ApplicationModal({
         if (submittedProfile.categoryIds.includes(v.categoryId)) score += 35;
 
         const allowedCountries: CountryCode[] =
-          submittedProfile.relocationReadiness === 'eu_wide'
-            ? submittedProfile.preferredCountries.length > 0
-              ? submittedProfile.preferredCountries
-              : ['PL', 'DE']
+          submittedProfile.preferredCountries.length > 0
+            ? submittedProfile.preferredCountries
             : ['PL'];
         if (allowedCountries.includes(vCountryCode)) score += 18;
         else score -= 45;
@@ -765,10 +782,17 @@ export function ApplicationModal({
 
   const togglePreferredCountry = (code: CountryCode) => {
     setPreferredCountries((prev) => {
-      if (prev.includes(code)) {
-        return prev.length > 1 ? prev.filter((c) => c !== code) : prev;
+      const next = prev.includes(code)
+        ? prev.length > 1
+          ? prev.filter((c) => c !== code)
+          : prev
+        : [...prev, code];
+      if (next.some((c) => c !== 'PL')) {
+        setRelocationReadiness('eu_wide');
+      } else if (relocationReadiness === 'eu_wide') {
+        setRelocationReadiness('poland_wide');
       }
-      return [...prev, code];
+      return next;
     });
   };
 
@@ -825,18 +849,17 @@ export function ApplicationModal({
 
       const finalCategoryIds = selectedCategoryIds.slice(0, 10);
       const finalCountries: CountryCode[] =
-        relocationReadiness === 'eu_wide'
-          ? preferredCountries.length > 0
-            ? preferredCountries
-            : ['PL', 'DE']
-          : ['PL'];
+        preferredCountries.length > 0 ? preferredCountries : ['PL'];
+      const finalRelocation: RelocationReadiness = finalCountries.some((c) => c !== 'PL')
+        ? 'eu_wide'
+        : relocationReadiness;
 
       const profileSnapshot: SubmittedMatchProfile = {
         categoryIds: finalCategoryIds,
         currentCity: currentCity.trim(),
         applicantType,
         citizenship,
-        relocationReadiness,
+        relocationReadiness: finalRelocation,
         preferredCountries: finalCountries,
         currentLocation,
         nightShiftsOk,
@@ -873,7 +896,7 @@ export function ApplicationModal({
         applicantType,
         citizenship,
         citizenshipOther: citizenship === 'OTHER' ? citizenshipOther.trim().slice(0, 80) : '',
-        relocationReadiness,
+        relocationReadiness: finalRelocation,
         preferredCountries: finalCountries,
         currentLocation,
         startUrgency,
@@ -931,7 +954,7 @@ export function ApplicationModal({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            onClick={onClose}
+            onClick={directFormMode ? undefined : onClose}
             className="fixed inset-0 bg-[#2E1065]/45 backdrop-blur-sm"
           />
 
@@ -940,12 +963,24 @@ export function ApplicationModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.97 }}
             transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
-            className="glass-panel-strong relative z-10 flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl"
+            className={`glass-panel-strong relative z-10 flex w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl ${
+              directFormMode ? 'max-h-[96vh]' : 'max-h-[92vh]'
+            }`}
           >
             {/* Header */}
-            <div className="flex items-start justify-between gap-4 border-b border-purple-200/80 px-6 py-5">
-              <div>
-                <h2 className="text-xl font-extrabold tracking-tight text-[#2E1065]">
+            <div className="flex items-start justify-between gap-3 border-b border-purple-200/80 px-5 py-4 sm:px-6 sm:py-5">
+              <div className="min-w-0">
+                {directFormMode && (
+                  <div className="mb-1 text-[11px] font-extrabold uppercase tracking-wider text-[#9333EA]">
+                    Help Work ·{' '}
+                    {lang === 'pl'
+                      ? 'Szybka ankieta kandydata'
+                      : lang === 'ua'
+                        ? 'Швидка анкета кандидата'
+                        : 'Быстрая анкета кандидата'}
+                  </div>
+                )}
+                <h2 className="text-lg font-extrabold tracking-tight text-[#2E1065] sm:text-xl">
                   {vacancy
                     ? dict.form.titleApply
                     : isMultiFavoritesMode
@@ -964,14 +999,51 @@ export function ApplicationModal({
                   </p>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label={dict.vacancy.close}
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065]"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {directFormMode && onChangeLang && (
+                  <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 p-0.5">
+                    {(['ua', 'pl', 'ru'] as Language[]).map((code) => (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => onChangeLang(code)}
+                        className={`rounded-lg px-2 py-1 text-[11px] font-bold uppercase transition-colors ${
+                          lang === code
+                            ? 'bg-[#9333EA] text-white'
+                            : 'text-[#6B4C8A] hover:text-[#2E1065]'
+                        }`}
+                      >
+                        {code}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {directFormMode ? (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-2.5 py-1.5 text-xs font-bold text-[#4A2B73] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065]"
+                  >
+                    <span className="hidden sm:inline">
+                      {lang === 'pl'
+                        ? 'Wszystkie oferty'
+                        : lang === 'ua'
+                          ? 'Усі вакансії'
+                          : 'Все вакансии'}
+                    </span>
+                    <X className="h-4 w-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label={dict.vacancy.close}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065]"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                )}
+              </div>
             </div>
 
             {submitted ? (
@@ -1377,6 +1449,45 @@ export function ApplicationModal({
                     </div>
                   </div>
 
+                  {/* Always-visible Target Countries Selector right at the top of the form */}
+                  <div className="rounded-2xl border border-purple-300/80 bg-[#F3E8FF]/60 p-3.5">
+                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="text-xs font-extrabold text-[#2E1065]">
+                        {lang === 'pl'
+                          ? 'W jakich krajach szukasz pracy?'
+                          : lang === 'ua'
+                            ? 'У яких країнах шукаєте роботу?'
+                            : 'В каких странах ищете работу?'}
+                      </span>
+                      <span className="text-[11px] font-medium text-[#6B4C8A]">
+                        {lang === 'pl'
+                          ? 'Można wybrać kilka'
+                          : lang === 'ua'
+                            ? 'Можна обрати кілька'
+                            : 'Можно выбрать несколько'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {EUROPEAN_COUNTRIES.map((country) => {
+                        const active = preferredCountries.includes(country.code);
+                        return (
+                          <button
+                            key={country.code}
+                            type="button"
+                            onClick={() => togglePreferredCountry(country.code)}
+                            className={`min-h-[36px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
+                              active
+                                ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7] hover:bg-white'
+                            }`}
+                          >
+                            {country.flag} {pickLocalized(country.name, lang)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   {/* 1. Who is looking for work (Man / Woman / Couple / 2 people) */}
                   <div>
                     <span className="mb-2 block text-xs font-bold text-[#2E1065]">
@@ -1521,7 +1632,7 @@ export function ApplicationModal({
                               type="button"
                               onClick={() => {
                                 setRelocationReadiness(rel);
-                                if (rel === 'eu_wide' && preferredCountries.length <= 1) {
+                                if (rel === 'eu_wide' && preferredCountries.every((c) => c === 'PL')) {
                                   setPreferredCountries(['PL', 'DE']);
                                 }
                               }}
@@ -1532,33 +1643,6 @@ export function ApplicationModal({
                           )
                         )}
                       </div>
-
-                      {relocationReadiness === 'eu_wide' && (
-                        <div className="mt-3 border-t border-amber-900/15 pt-3">
-                          <span className="mb-2 block text-[11px] font-bold text-[#5B3E82]">
-                            {qc.countriesLabel}
-                          </span>
-                          <div className="flex flex-wrap gap-1.5">
-                            {EUROPEAN_COUNTRIES.map((country) => {
-                              const active = preferredCountries.includes(country.code);
-                              return (
-                                <button
-                                  key={country.code}
-                                  type="button"
-                                  onClick={() => togglePreferredCountry(country.code)}
-                                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
-                                    active
-                                      ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                                      : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7]'
-                                  }`}
-                                >
-                                  {country.flag} {pickLocalized(country.name, lang)}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
                     </div>
                   </div>
 

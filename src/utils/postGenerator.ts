@@ -2,6 +2,7 @@ import { pickLocalized, translations } from '../i18n/translations';
 import { getCityCountryCode, getCountryByCode } from '../services/storageService';
 import { Category, City, CountryCode, Language, Vacancy } from '../types';
 import { formatDayMonth, formatSpotsLeft } from './dateUtils';
+import { getPublicSiteBaseUrl } from './leadSource';
 
 export type SocialPlatform = 'telegram' | 'viber' | 'facebook';
 
@@ -39,8 +40,7 @@ function buildArrivalLine(vacancy: Vacancy, lang: Language): string {
 }
 
 export function buildVacancyDirectUrl(vacancyId: string): string {
-  if (typeof window === 'undefined') return `?vacancy=${encodeURIComponent(vacancyId)}`;
-  const url = new URL(window.location.href);
+  const url = new URL(getPublicSiteBaseUrl());
   url.searchParams.set('vacancy', vacancyId);
   url.hash = '';
   return url.toString();

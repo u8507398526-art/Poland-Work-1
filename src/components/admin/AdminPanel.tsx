@@ -3,7 +3,9 @@ import {
   ArrowLeft,
   Briefcase,
   Building2,
+  Check,
   LayoutDashboard,
+  Link2,
   LogOut,
   Settings,
   Users,
@@ -17,6 +19,7 @@ import {
   CandidatePayout,
   Category,
   City,
+  CountryCode,
   Language,
   PartnerAgency,
   RecruiterMessageTemplate,
@@ -25,6 +28,7 @@ import {
   VacancyPrivateNote,
 } from '../../types';
 import { getExpiryInfo } from '../../utils/dateUtils';
+import { buildDirectFormUrl } from '../../utils/leadSource';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { DashboardTab } from './DashboardTab';
 import { VacanciesTab } from './VacanciesTab';
@@ -48,6 +52,7 @@ interface AdminPanelProps {
   currencyRates: CurrencyRates;
   onSaveCurrencyRates: (rates: CurrencyRates) => void;
   onExitToSite: () => void;
+  onPreviewDirectForm?: (countryCode?: CountryCode) => void;
   onLogout: () => void;
   onSaveVacancy: (
     vacancy: Vacancy,
@@ -96,6 +101,7 @@ export function AdminPanel({
   currencyRates,
   onSaveCurrencyRates,
   onExitToSite,
+  onPreviewDirectForm,
   onLogout,
   onSaveVacancy,
   onSaveVacancyNote,
@@ -128,6 +134,30 @@ export function AdminPanel({
   const [jumpEditVacancyId, setJumpEditVacancyId] = useState<string | null>(null);
   const [jumpAgencyFilter, setJumpAgencyFilter] = useState<string>('');
   const [autoOpenCreateVacancy, setAutoOpenCreateVacancy] = useState(false);
+  const [copiedFormLink, setCopiedFormLink] = useState(false);
+
+  const handleCopyDirectFormLink = async () => {
+    const url = buildDirectFormUrl();
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = url;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+    setCopiedFormLink(true);
+    onShowToast(
+      lang === 'pl'
+        ? `Skopiowano link do ankiety: ${url}`
+        : lang === 'ua'
+          ? `Скопійовано посилання на анкету: ${url}`
+          : `Ссылка на анкету скопирована: ${url}`
+    );
+    window.setTimeout(() => setCopiedFormLink(false), 2600);
+  };
 
   useEffect(() => {
     if (initialMatchCandidateId) {
@@ -212,6 +242,38 @@ export function AdminPanel({
                 </button>
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() => void handleCopyDirectFormLink()}
+              title={
+                lang === 'pl'
+                  ? 'Kopiuj uniwersalny link prosto do ankiety'
+                  : lang === 'ua'
+                    ? 'Скопіювати універсальне посилання одразу на анкету'
+                    : 'Скопировать универсальную ссылку сразу на анкету'
+              }
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-purple-400/60 bg-[#F3E8FF] px-3 py-1.5 text-xs font-extrabold text-[#6B21A8] transition-colors hover:bg-[#E9D5FF] whitespace-nowrap"
+            >
+              {copiedFormLink ? (
+                <Check className="h-3.5 w-3.5 text-emerald-700" />
+              ) : (
+                <Link2 className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden md:inline">
+                {copiedFormLink
+                  ? lang === 'pl'
+                    ? 'Skopiowano!'
+                    : lang === 'ua'
+                      ? 'Скопійовано!'
+                      : 'Скопировано!'
+                  : lang === 'pl'
+                    ? 'Link do ankiety'
+                    : lang === 'ua'
+                      ? 'Посилання на анкету'
+                      : 'Ссылка на анкету'}
+              </span>
+            </button>
 
             <PWAInstallButton lang={lang} compact alwaysShowGuideFallback />
 
@@ -422,6 +484,7 @@ export function AdminPanel({
               onSaveCategories={onSaveCategories}
               onImportDatabase={onImportDatabase}
               onResetDemo={onResetDemo}
+              onPreviewDirectForm={onPreviewDirectForm}
               onShowToast={onShowToast}
             />
           )}

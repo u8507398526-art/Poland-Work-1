@@ -88,15 +88,99 @@ export function getLeadSourceLabel(source: string | undefined, lang: Language): 
   return `🔗 ${code}`;
 }
 
-export function buildTrackingUrl(sourceCode: string, refName?: string, vacancyId?: string): string {
-  const base =
-    typeof window !== 'undefined' && window.location.origin && window.location.origin !== 'null'
-      ? window.location.origin
-      : 'https://poland-work-1-puot.vercel.app';
+export const DEFAULT_PUBLIC_SITE_URL = 'https://poland-work-1-puot.vercel.app';
+const PUBLIC_SITE_URL_STORAGE_KEY = 'helpwork_public_site_url_v1';
+
+export function isPrivatePreviewOrigin(origin: string): boolean {
+  try {
+    const host = new URL(origin).hostname.toLowerCase();
+    return (
+      host.startsWith('ais-dev-') ||
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '0.0.0.0'
+    );
+  } catch {
+    return true;
+  }
+}
+
+export function getPublicSiteBaseUrl(): string {
+  try {
+    if (typeof window !== 'undefined') {
+      const saved = (localStorage.getItem(PUBLIC_SITE_URL_STORAGE_KEY) || '').trim();
+      if (saved && /^https?:\/\//i.test(saved) && !isPrivatePreviewOrigin(saved)) {
+        return new URL(saved).origin;
+      }
+      if (
+        window.location.origin &&
+        window.location.origin !== 'null' &&
+        !isPrivatePreviewOrigin(window.location.origin)
+      ) {
+        return window.location.origin;
+      }
+    }
+  } catch {
+    // Fall back to default public site URL
+  }
+  return DEFAULT_PUBLIC_SITE_URL;
+}
+
+export function savePublicSiteBaseUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    try {
+      localStorage.removeItem(PUBLIC_SITE_URL_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+    return getPublicSiteBaseUrl();
+  }
+  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const origin = new URL(normalized).origin;
+    if (!isPrivatePreviewOrigin(origin)) {
+      localStorage.setItem(PUBLIC_SITE_URL_STORAGE_KEY, origin);
+      return origin;
+    }
+  } catch {
+    // ignore invalid URL
+  }
+  return getPublicSiteBaseUrl();
+}
+
+export function buildTrackingUrl(
+  sourceCode: string,
+  refName?: string,
+  vacancyId?: string,
+  options?: { openForm?: boolean; country?: string; baseUrl?: string }
+): string {
+  const base = options?.baseUrl || getPublicSiteBaseUrl();
   const url = new URL(base);
+  if (options?.openForm) {
+    url.searchParams.set('apply', '1');
+  }
   const cleanSrc = sanitizeLeadSource(sourceCode);
-  if (cleanSrc) url.searchParams.set('src', cleanSrc);
+  if (cleanSrc && cleanSrc !== 'direct') {
+    url.searchParams.set('src', cleanSrc);
+  }
+  if (options?.country && options.country.trim()) {
+    url.searchParams.set('country', options.country.trim().toUpperCase());
+  }
   if (refName && refName.trim()) url.searchParams.set('ref', refName.trim().slice(0, 60));
-  if (vacancyId && vacancyId.trim()) url.searchParams.set('vacancy', vacancyId.trim());
+  if (vacancyId && vacancyId.trim() && !options?.openForm) {
+    url.searchParams.set('vacancy', vacancyId.trim());
+  }
   return url.toString();
 }
+
+export function buildDirectFormUrl(
+  sourceCode = '',
+  country?: string,
+  refName?: string,
+  baseUrl?: string
+): string {
+  return buildTrackingUrl(sourceCode, refName, undefined, { openForm: true, country, baseUrl });
+}
+
+
