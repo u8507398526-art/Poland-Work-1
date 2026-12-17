@@ -13,6 +13,7 @@ interface AdminLoginModalProps {
   isAdmin: boolean;
   checkingAdmin?: boolean;
   adminAuthError?: string;
+  adminAuthReason?: 'verified' | 'unverified_email' | 'denied' | 'quota' | 'network' | null;
   onClose: () => void;
   onAuthenticated: () => void;
   onRetryAdminCheck?: () => Promise<boolean>;
@@ -61,6 +62,7 @@ export function AdminLoginModal({
   isAdmin,
   checkingAdmin = false,
   adminAuthError = '',
+  adminAuthReason = null,
   onClose,
   onAuthenticated,
   onRetryAdminCheck,
@@ -127,7 +129,11 @@ export function AdminLoginModal({
   };
 
   const isVerifying = Boolean(checkingAdmin || (loading && currentUser && !isAdmin));
-  const isUnauthorizedSignedIn = Boolean(currentUser && !isAdmin && !isVerifying);
+  const isQuotaError = Boolean(currentUser && !isAdmin && !isVerifying && adminAuthReason === 'quota');
+  const isNetworkError = Boolean(currentUser && !isAdmin && !isVerifying && adminAuthReason === 'network');
+  const isUnauthorizedSignedIn = Boolean(
+    currentUser && !isAdmin && !isVerifying && !isQuotaError && !isNetworkError
+  );
 
   return (
     <AnimatePresence>
@@ -172,9 +178,9 @@ export function AdminLoginModal({
               {dict.admin.loginSubtitle}
             </p>
 
-            {(error || adminAuthError) && !isVerifying && (
+            {error && !isVerifying && (
               <div className="mt-4 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold leading-relaxed text-rose-800">
-                {error || adminAuthError}
+                {error}
               </div>
             )}
 
@@ -188,6 +194,108 @@ export function AdminLoginModal({
                       ? 'Перевіряємо права адміністратора...'
                       : 'Проверяем права администратора...'}
                 </span>
+              </div>
+            ) : isQuotaError ? (
+              <div className="mt-5 space-y-4">
+                <div className="rounded-2xl border border-rose-300 bg-rose-50 p-4 text-xs text-rose-950">
+                  <div className="flex items-center gap-2 font-bold text-rose-900">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Wyczerpano dzienny limit bazy Firebase'
+                        : lang === 'ua'
+                          ? 'Денний ліміт бази Firebase вичерпано'
+                          : 'Дневной лимит базы Firebase исчерпан'}
+                    </span>
+                  </div>
+                  {currentUser?.email && (
+                    <p className="mt-1.5 font-mono text-[11px] font-bold text-rose-900">
+                      {lang === 'pl'
+                        ? 'Zalogowano jako:'
+                        : lang === 'ua'
+                          ? 'Ви увійшли як:'
+                          : 'Вы вошли как:'}{' '}
+                      {currentUser.email}
+                    </p>
+                  )}
+                  <p className="mt-1.5 leading-relaxed">
+                    {lang === 'pl'
+                      ? 'Twoje dane i oferty pracy są bezpieczne. Bezpłatny limit Firestore (50 000 odczytów dziennie) odnawia się automatycznie codziennie o 09:00 czasu polskiego. Kliknij przycisk poniżej, aby sprawdzić ponownie.'
+                      : lang === 'ua'
+                        ? 'Усі ваші вакансії та кандидати збережені — нічого не зникло. Безкоштовний ліміт Firestore (50 000 запитів на добу) оновлюється автоматично щодня о 09:00 за Польщею / 10:00 за Україною. Натисніть кнопку нижче, щоб перевірити доступ.'
+                        : 'Все ваши вакансии и кандидаты в сохранности — ничего не пропало. Бесплатный лимит Firestore (50 000 чтений в сутки) обновляется автоматически каждый день в 09:00 по Польше / 10:00 по Украине. Нажмите кнопку ниже, чтобы проверить доступ.'}
+                  </p>
+                </div>
+
+                <div className="flex flex-col gap-2.5">
+                  {onRetryAdminCheck && (
+                    <button
+                      type="button"
+                      disabled={loading}
+                      onClick={() => void handleRetryClick()}
+                      className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-60"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Sprawdź dostęp ponownie'
+                          : lang === 'ua'
+                            ? 'Перевірити доступ ще раз'
+                            : 'Проверить доступ ещё раз'}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleSwitchAccount}
+                    className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-purple-200 bg-white/80 px-5 py-2 text-xs font-bold text-[#4C1D95] transition-colors hover:bg-[#F3E8FF] disabled:opacity-60"
+                  >
+                    <LogIn className="h-3.5 w-3.5" />
+                    <span>{loading ? dict.admin.signingIn : dict.admin.switchAccount}</span>
+                  </button>
+                </div>
+              </div>
+            ) : isNetworkError ? (
+              <div className="mt-5 space-y-4">
+                <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+                  <div className="flex items-center gap-2 font-bold">
+                    <AlertTriangle className="h-4 w-4 shrink-0" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Błąd połączenia z bazą danych'
+                        : lang === 'ua'
+                          ? 'Помилка зʼєднання з базою даних'
+                          : 'Ошибка соединения с базой данных'}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 leading-relaxed">
+                    {adminAuthError ||
+                      (lang === 'pl'
+                        ? 'Sprawdź połączenie z internetem i spróbuj ponownie.'
+                        : lang === 'ua'
+                          ? 'Перевірте інтернет-зʼєднання та спробуйте ще раз.'
+                          : 'Проверьте интернет-соединение и попробуйте снова.')}
+                  </p>
+                </div>
+                {onRetryAdminCheck && (
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handleRetryClick()}
+                    className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-60"
+                  >
+                    <RefreshCw className="h-4 w-4" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Sprawdź dostęp ponownie'
+                        : lang === 'ua'
+                          ? 'Перевірити доступ ще раз'
+                          : 'Проверить доступ ещё раз'}
+                    </span>
+                  </button>
+                )}
               </div>
             ) : isUnauthorizedSignedIn ? (
               <div className="mt-5 space-y-4">

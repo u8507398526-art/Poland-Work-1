@@ -57,12 +57,15 @@ import {
   getCountryByCode,
 } from './services/storageService';
 import {
+  type AdminVerifyResult,
   createCandidateInCloud,
   deleteCandidateFromCloud,
   deleteCandidatePayoutFromCloud,
   deletePartnerAgencyFromCloud,
   deleteVacancyFromCloud,
   deleteVacancyNoteFromCloud,
+  fetchActiveVacanciesOnce,
+  fetchPublicConfigOnce,
   replaceCloudDatabase,
   saveCandidatePayoutToCloud,
   savePartnerAgencyToCloud,
@@ -131,6 +134,21 @@ function syncVacancyUrlParam(vacancyId: string | null) {
 const PUBLIC_VACANCIES_CACHE_KEY = 'helpwork_cached_vacancies_v1';
 const PUBLIC_CITIES_CACHE_KEY = 'helpwork_cached_cities_v1';
 const PUBLIC_CATEGORIES_CACHE_KEY = 'helpwork_cached_categories_v1';
+const PUBLIC_CONTACTS_CACHE_KEY = 'helpwork_cached_contacts_v1';
+const PUBLIC_VACANCIES_TS_KEY = 'helpwork_cached_vacancies_ts_v1';
+const PUBLIC_CONFIG_TS_KEY = 'helpwork_cached_config_ts_v1';
+const PUBLIC_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes — avoids burning Firestore quota on refreshes
+
+function isCacheFresh(tsKey: string): boolean {
+  try {
+    const raw = localStorage.getItem(tsKey);
+    if (!raw) return false;
+    const ts = Number(raw);
+    return Number.isFinite(ts) && Date.now() - ts < PUBLIC_CACHE_TTL_MS;
+  } catch {
+    return false;
+  }
+}
 
 function loadCachedPublicVacancies(): Vacancy[] {
   try {
@@ -171,16 +189,30 @@ function loadCachedPublicCategories(): Category[] {
   }
 }
 
+function loadCachedPublicContacts(): AgencyContacts | null {
+  try {
+    const raw = localStorage.getItem(PUBLIC_CONTACTS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AgencyContacts;
+    if (!parsed || typeof parsed.phone !== 'string') return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const [db, setDb] = useState<AppDatabase>(() => {
     const seed = createSeedDatabase();
     const cachedVacancies = loadCachedPublicVacancies();
     const cachedCities = loadCachedPublicCities();
     const cachedCategories = loadCachedPublicCategories();
+    const cachedContacts = loadCachedPublicContacts();
     return {
       ...seed,
       cities: cachedCities.length > 0 ? cachedCities : seed.cities,
       categories: cachedCategories.length > 0 ? cachedCategories : seed.categories,
+      contacts: cachedContacts || seed.contacts,
       vacancies: cachedVacancies,
     };
   });
@@ -198,6 +230,7 @@ export default function App() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [checkingAdmin, setCheckingAdmin] = useState(false);
   const [adminAuthError, setAdminAuthError] = useState('');
+  const [adminAuthReason, setAdminAuthReason] = useState<AdminVerifyResult['reason'] | null>(null);
   const [vacancyNotes, setVacancyNotes] = useState<Record<string, VacancyPrivateNote>>({});
   const [agencies, setAgencies] = useState<PartnerAgency[]>([]);
   const [payouts, setPayouts] = useState<CandidatePayout[]>([]);
@@ -366,6 +399,7 @@ export default function App() {
     if (!user) {
       setIsAdmin(false);
       setAdminAuthError('');
+      setAdminAuthReason(null);
       setCheckingAdmin(false);
       return false;
     }
@@ -373,14 +407,15 @@ export default function App() {
     setAdminAuthError('');
     const result = await verifyAdminAccess(user);
     setIsAdmin(result.isAdmin);
+    setAdminAuthReason(result.reason);
     if (!result.isAdmin) {
       if (result.reason === 'quota') {
         setAdminAuthError(
           lang === 'pl'
-            ? 'Przekroczono dzienny limit zapytań bazy Firestore. Spróbuj ponownie jutro.'
+            ? 'Przekroczono dzienny limit zapytań bazy Firestore. Limit odnawia się codziennie o 09:00.'
             : lang === 'ua'
-              ? 'Перевищено денний ліміт запитів бази Firestore. Спробуйте пізніше.'
-              : 'Превышен дневной лимит запросов базы Firestore. Лимит обновляется ежедневно.'
+              ? 'Перевищено денний ліміт запитів бази Firestore. Ліміт оновлюється щодня о 10:00.'
+              : 'Превышен дневной лимит запросов базы Firestore. Лимит обновляется ежедневно в 09:00 по Польше / 10:00 по Украине.'
         );
       } else if (result.reason === 'network') {
         setAdminAuthError(
@@ -409,6 +444,7 @@ export default function App() {
         const result = await verifyAdminAccess(user);
         if (!active) return;
         setIsAdmin(result.isAdmin);
+        setAdminAuthReason(result.reason);
         setAdminAuthError(
           !result.isAdmin && result.reason === 'quota'
             ? 'Превышен дневной лимит запросов базы Firestore.'
@@ -420,6 +456,7 @@ export default function App() {
       } else {
         setIsAdmin(false);
         setAdminAuthError('');
+        setAdminAuthReason(null);
         setCheckingAdmin(false);
         setIsAdminView(false);
       }
@@ -463,12 +500,18 @@ export default function App() {
     }
   }, [adminLoginOpen, isAdmin, checkingAdmin]);
 
-  // 2. Public config Firestore listener (cities, categories, direct agency contacts)
+  // 2. Public config loader (realtime inside CRM; cached 10-min one-time fetch for public visitors to save Firestore quota)
   const contactsMigratedRef = useRef(false);
   const citiesMigratedRef = useRef(false);
   const cloudCitiesNeedSyncRef = useRef(false);
+  const useLiveAdminMode = authReady && isAdmin && isAdminView;
+
   useEffect(() => {
-    const unsub = subscribePublicConfig((config) => {
+    const applyPublicConfig = (config: {
+      cities: City[];
+      categories: Category[];
+      contacts: AgencyContacts;
+    } | null) => {
       if (!config) return;
       hasCloudConfigRef.current = true;
       const isLegacyPlaceholder =
@@ -499,18 +542,45 @@ export default function App() {
         if (config.categories.length > 0) {
           localStorage.setItem(PUBLIC_CATEGORIES_CACHE_KEY, JSON.stringify(config.categories));
         }
+        localStorage.setItem(PUBLIC_CONTACTS_CACHE_KEY, JSON.stringify(resolvedContacts));
+        localStorage.setItem(PUBLIC_CONFIG_TS_KEY, String(Date.now()));
       } catch {
         // Ignore storage quota or private mode errors
       }
-    }, (err) => {
-      console.error('Public config Firestore listener error:', err);
-    });
-    return () => unsub();
-  }, []);
+    };
 
-  // One-time auto-sync real contacts and CZ/LT cities to Firestore when admin opens CRM
+    if (useLiveAdminMode) {
+      const unsub = subscribePublicConfig(applyPublicConfig, (err) => {
+        console.error('Public config Firestore listener error:', err);
+      });
+      return () => unsub();
+    }
+
+    // Public visitor: skip Firestore if local cache is fresh (< 10 min)
+    if (
+      isCacheFresh(PUBLIC_CONFIG_TS_KEY) &&
+      loadCachedPublicCities().length > 0 &&
+      loadCachedPublicCategories().length > 0
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    fetchPublicConfigOnce()
+      .then((config) => {
+        if (!cancelled) applyPublicConfig(config);
+      })
+      .catch((err) => {
+        console.error('Public config fetch error:', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [useLiveAdminMode]);
+
+  // One-time auto-sync real contacts and European cities to Firestore when admin opens CRM
   useEffect(() => {
-    if (!authReady || !isAdmin || !hasCloudConfigRef.current) return;
+    if (!useLiveAdminMode || !hasCloudConfigRef.current) return;
 
     if (cloudCitiesNeedSyncRef.current && !citiesMigratedRef.current) {
       citiesMigratedRef.current = true;
@@ -539,30 +609,76 @@ export default function App() {
         // Non-blocking sync
       });
     }
-  }, [authReady, isAdmin, db.contacts, db.cities, db.categories]);
+  }, [useLiveAdminMode, db.contacts, db.cities, db.categories]);
 
-  // 3. Vacancies Firestore listener (starts immediately for public active vacancies; expands to all when verified admin)
-  const useAdminVacanciesQuery = authReady && isAdmin;
+  // 3. Vacancies loader (realtime all vacancies in CRM; cached 10-min one-time fetch for public; skipped while filling direct ?apply=1 form)
   useEffect(() => {
-    const unsub = subscribeVacancies(useAdminVacanciesQuery, (vacancies) => {
-      setDb((prev) => ({ ...prev, vacancies }));
-      setVacanciesLoaded(true);
+    const cacheActiveVacancies = (vacancies: Vacancy[]) => {
       try {
         const activeOnly = vacancies.filter((v) => v.status === 'active');
         localStorage.setItem(PUBLIC_VACANCIES_CACHE_KEY, JSON.stringify(activeOnly));
+        localStorage.setItem(PUBLIC_VACANCIES_TS_KEY, String(Date.now()));
       } catch {
         // Ignore storage quota or private mode errors
       }
-    }, (err) => {
-      console.error('Vacancies Firestore listener error:', err);
-      setVacanciesLoaded(true);
-    });
-    return () => unsub();
-  }, [useAdminVacanciesQuery]);
+    };
 
-  // 4. Admin-only listeners & automatic one-time cloud seed when admin signs in
+    if (useLiveAdminMode) {
+      const unsub = subscribeVacancies(
+        true,
+        (vacancies) => {
+          setDb((prev) => ({ ...prev, vacancies }));
+          setVacanciesLoaded(true);
+          cacheActiveVacancies(vacancies);
+        },
+        (err) => {
+          console.error('Vacancies Firestore listener error:', err);
+          setVacanciesLoaded(true);
+        }
+      );
+      return () => unsub();
+    }
+
+    // If visitor opened the Direct Application Form (?apply=1) without a specific vacancy/pick link,
+    // don't download all 130+ vacancies from Firestore until they close the form and browse the catalog.
+    if (directFormMode) {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (!params.get('vacancy') && !params.get('pick')) {
+          return;
+        }
+      } catch {
+        return;
+      }
+    }
+
+    // Public visitor: serve cached active vacancies with 0 Firestore reads if fresh (< 10 min)
+    const cached = loadCachedPublicVacancies();
+    if (cached.length > 0 && isCacheFresh(PUBLIC_VACANCIES_TS_KEY)) {
+      setVacanciesLoaded(true);
+      return;
+    }
+
+    let cancelled = false;
+    fetchActiveVacanciesOnce()
+      .then((vacancies) => {
+        if (cancelled) return;
+        setDb((prev) => ({ ...prev, vacancies }));
+        setVacanciesLoaded(true);
+        cacheActiveVacancies(vacancies);
+      })
+      .catch((err) => {
+        console.error('Vacancies fetch error:', err);
+        if (!cancelled) setVacanciesLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [useLiveAdminMode, directFormMode]);
+
+  // 4. Admin-only listeners (only attached when verified admin actually enters CRM — saves hundreds of reads on public visits)
   useEffect(() => {
-    if (!authReady || !isAdmin) return;
+    if (!useLiveAdminMode) return;
 
     if (!seedAttemptedRef.current) {
       seedAttemptedRef.current = true;
@@ -640,7 +756,7 @@ export default function App() {
       unsubPayouts();
       unsubTemplates();
     };
-  }, [authReady, isAdmin, currentUser]);
+  }, [useLiveAdminMode, currentUser]);
 
   // 5. Direct Vacancy Deep Link (?vacancy=<id>)
   useEffect(() => {
@@ -2975,6 +3091,7 @@ export default function App() {
         isAdmin={isAdmin}
         checkingAdmin={checkingAdmin}
         adminAuthError={adminAuthError}
+        adminAuthReason={adminAuthReason}
         onClose={() => setAdminLoginOpen(false)}
         onRetryAdminCheck={() => runAdminVerification(auth.currentUser)}
         onAuthenticated={() => {

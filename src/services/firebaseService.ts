@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  limit,
   onSnapshot,
   query,
   setDoc,
@@ -299,6 +300,11 @@ export async function verifyAdminAccess(
     await probe();
     return { isAdmin: true, reason: 'verified' };
   } catch (firstErr) {
+    const firstMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+    const firstLower = firstMsg.toLowerCase();
+    if (firstLower.includes('quota') || firstLower.includes('resource-exhausted')) {
+      return { isAdmin: false, reason: 'quota', errorMessage: firstMsg };
+    }
     // Retry once after forcing a fresh ID token (handles post-popup token propagation race)
     try {
       await user.getIdToken(true);
@@ -368,6 +374,75 @@ export function subscribePublicConfig(
   );
 }
 
+function normalizeVacancyDoc(raw: Partial<Vacancy>): Vacancy {
+  return {
+    ...raw,
+    nextArrivalDate: raw.nextArrivalDate || '',
+    spotsLeft:
+      typeof raw.spotsLeft === 'number' && Number.isFinite(raw.spotsLeft)
+        ? raw.spotsLeft
+        : null,
+    requiresSanepid: Boolean(raw.requiresSanepid),
+    locationRequirement: ALLOWED_VAC_LOC.includes(
+      raw.locationRequirement as VacancyLocationRequirement
+    )
+      ? (raw.locationRequirement as VacancyLocationRequirement)
+      : 'accepts_abroad',
+    shiftType: ALLOWED_VAC_SHIFT.includes(raw.shiftType as VacancyShiftType)
+      ? (raw.shiftType as VacancyShiftType)
+      : 'day_and_night',
+    workHours: ALLOWED_VAC_HOURS.includes(raw.workHours as VacancyWorkHours)
+      ? (raw.workHours as VacancyWorkHours)
+      : '10_12h',
+    temperatureType: ALLOWED_VAC_TEMP.includes(
+      raw.temperatureType as VacancyTemperatureType
+    )
+      ? (raw.temperatureType as VacancyTemperatureType)
+      : 'warm',
+    polishRequirement: ALLOWED_VAC_POLISH.includes(
+      raw.polishRequirement as VacancyPolishRequirement
+    )
+      ? (raw.polishRequirement as VacancyPolishRequirement)
+      : 'none',
+    requiredDriverCategories: Array.isArray(raw.requiredDriverCategories)
+      ? raw.requiredDriverCategories.filter((c) => ALLOWED_DRIVER_CATEGORIES.includes(c))
+      : [],
+    hasPit0Bonus: Boolean(raw.hasPit0Bonus),
+    acceptedCitizenships: Array.isArray(raw.acceptedCitizenships)
+      ? raw.acceptedCitizenships.filter((c) => ALLOWED_CITIZENSHIPS.includes(c))
+      : [],
+    acceptedCitizenshipOther: raw.acceptedCitizenshipOther ?? '',
+    updatedAt: raw.updatedAt || raw.createdAt || '',
+  } as Vacancy;
+}
+
+export async function fetchPublicConfigOnce(): Promise<{
+  cities: City[];
+  categories: Category[];
+  contacts: AgencyContacts;
+} | null> {
+  const snap = await getDoc(doc(firestoreDb, 'public_config', 'agency'));
+  if (!snap.exists()) return null;
+  const data = snap.data() as {
+    cities: City[];
+    categories: Category[];
+    contacts: AgencyContacts;
+  };
+  return {
+    cities: data.cities || [],
+    categories: data.categories || [],
+    contacts: data.contacts,
+  };
+}
+
+export async function fetchActiveVacanciesOnce(): Promise<Vacancy[]> {
+  const q = query(collection(firestoreDb, 'vacancies'), where('status', '==', 'active'));
+  const snapshot = await getDocs(q);
+  return snapshot.docs
+    .map((d) => normalizeVacancyDoc(d.data() as Partial<Vacancy>))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
 export function subscribeVacancies(
   isAdmin: boolean,
   onData: (vacancies: Vacancy[]) => void,
@@ -382,48 +457,7 @@ export function subscribeVacancies(
     ref,
     (snapshot) => {
       const list = snapshot.docs
-        .map((d) => {
-          const raw = d.data() as Partial<Vacancy>;
-          return {
-            ...raw,
-            nextArrivalDate: raw.nextArrivalDate || '',
-            spotsLeft:
-              typeof raw.spotsLeft === 'number' && Number.isFinite(raw.spotsLeft)
-                ? raw.spotsLeft
-                : null,
-            requiresSanepid: Boolean(raw.requiresSanepid),
-            locationRequirement: ALLOWED_VAC_LOC.includes(
-              raw.locationRequirement as VacancyLocationRequirement
-            )
-              ? (raw.locationRequirement as VacancyLocationRequirement)
-              : 'accepts_abroad',
-            shiftType: ALLOWED_VAC_SHIFT.includes(raw.shiftType as VacancyShiftType)
-              ? (raw.shiftType as VacancyShiftType)
-              : 'day_and_night',
-            workHours: ALLOWED_VAC_HOURS.includes(raw.workHours as VacancyWorkHours)
-              ? (raw.workHours as VacancyWorkHours)
-              : '10_12h',
-            temperatureType: ALLOWED_VAC_TEMP.includes(
-              raw.temperatureType as VacancyTemperatureType
-            )
-              ? (raw.temperatureType as VacancyTemperatureType)
-              : 'warm',
-            polishRequirement: ALLOWED_VAC_POLISH.includes(
-              raw.polishRequirement as VacancyPolishRequirement
-            )
-              ? (raw.polishRequirement as VacancyPolishRequirement)
-              : 'none',
-            requiredDriverCategories: Array.isArray(raw.requiredDriverCategories)
-              ? raw.requiredDriverCategories.filter((c) => ALLOWED_DRIVER_CATEGORIES.includes(c))
-              : [],
-            hasPit0Bonus: Boolean(raw.hasPit0Bonus),
-            acceptedCitizenships: Array.isArray(raw.acceptedCitizenships)
-              ? raw.acceptedCitizenships.filter((c) => ALLOWED_CITIZENSHIPS.includes(c))
-              : [],
-            acceptedCitizenshipOther: raw.acceptedCitizenshipOther ?? '',
-            updatedAt: raw.updatedAt || raw.createdAt || '',
-          } as Vacancy;
-        })
+        .map((d) => normalizeVacancyDoc(d.data() as Partial<Vacancy>))
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
       onData(list);
     },
@@ -1100,15 +1134,20 @@ export async function savePrivateTelegramToCloud(telegram: TelegramSettings): Pr
 }
 
 export async function seedCloudDatabaseIfEmpty(): Promise<boolean> {
-  const [configSnap, telegramSnap, vacSnap, candSnap] = await Promise.all([
-    getDoc(doc(firestoreDb, 'public_config', 'agency')),
+  // Fast check: 1 read instead of scanning entire vacancies & candidates collections on every login
+  const configSnap = await getDoc(doc(firestoreDb, 'public_config', 'agency'));
+  if (configSnap.exists()) {
+    return false;
+  }
+
+  const [telegramSnap, vacSnap, candSnap] = await Promise.all([
     getDoc(doc(firestoreDb, 'private_config', 'telegram')),
-    getDocs(collection(firestoreDb, 'vacancies')),
-    getDocs(collection(firestoreDb, 'candidates')),
+    getDocs(query(collection(firestoreDb, 'vacancies'), limit(1))),
+    getDocs(query(collection(firestoreDb, 'candidates'), limit(1))),
   ]);
 
-  // If the cloud database already has config and vacancies, do not overwrite live CRM data
-  if (configSnap.exists() && !vacSnap.empty) {
+  // If vacancies already exist in cloud, do not overwrite live CRM data
+  if (!vacSnap.empty) {
     return false;
   }
 
