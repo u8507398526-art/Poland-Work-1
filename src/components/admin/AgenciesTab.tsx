@@ -38,6 +38,7 @@ import {
   buildWhatsAppLink,
   sanitizePhoneE164,
 } from '../../services/telegramService';
+import readXlsxFile from 'read-excel-file/browser';
 import {
   buildCandidateDocsMessage,
   buildTelegramShareLink,
@@ -47,15 +48,19 @@ import {
   DEFAULT_CHECKLIST_PLACEHOLDER,
   extractCompanyFromNote,
   findMatchingAgency,
+  isLikelyVacanciesSheet,
+  isLikelyVacanciesText,
   parseHandoverImportText,
   parseHandoverMatrix,
   ParsedHandoverEntry,
   pickBestHandoverSheetIndex,
 } from '../../utils/handoverTemplates';
-import {
-  readSpreadsheetSheets,
-  SpreadsheetSheet,
-} from '../../utils/vacancyTableImporter';
+
+interface HandoverSheet {
+  name: string;
+  matrix: string[][];
+  isVacancySheet: boolean;
+}
 
 interface AgenciesTabProps {
   lang: Language;
@@ -268,19 +273,28 @@ export function AgenciesTab({
   // Bulk handover import modal ("Передача кандидатов" Excel .xlsx / CSV / paste)
   const [importOpen, setImportOpen] = useState(false);
   const [importRawText, setImportRawText] = useState('');
-  const [importSheets, setImportSheets] = useState<SpreadsheetSheet[]>([]);
+  const [importSheets, setImportSheets] = useState<HandoverSheet[]>([]);
   const [activeSheetIdx, setActiveSheetIdx] = useState(0);
   const [importFileName, setImportFileName] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
 
+  const isSelectedSheetVacancies = useMemo(() => {
+    if (importSheets.length > 0) {
+      const sheet = importSheets[activeSheetIdx] || importSheets[0];
+      return Boolean(sheet?.isVacancySheet);
+    }
+    return isLikelyVacanciesText(importRawText);
+  }, [importSheets, activeSheetIdx, importRawText]);
+
   const parsedImportEntries = useMemo<ParsedHandoverEntry[]>(() => {
+    if (isSelectedSheetVacancies) return [];
     if (importSheets.length > 0) {
       const sheet = importSheets[activeSheetIdx] || importSheets[0];
       return sheet ? parseHandoverMatrix(sheet.matrix) : [];
     }
     return parseHandoverImportText(importRawText);
-  }, [importSheets, activeSheetIdx, importRawText]);
+  }, [importSheets, activeSheetIdx, importRawText, isSelectedSheetVacancies]);
 
   // Agencies mentioned in payouts that aren't in partner_agencies yet
   const uncatalogedAgencies = useMemo(() => {
@@ -481,8 +495,29 @@ export function AgenciesTab({
 
     try {
       if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xlsm')) {
-        const sheets = await readSpreadsheetSheets(file);
-        if (sheets.length === 0) {
+        const rawSheets = await readXlsxFile(file);
+        const converted: HandoverSheet[] = [];
+        for (const s of rawSheets) {
+          const rawData = Array.isArray(s.data) ? (s.data as unknown[][]) : [];
+          const matrix = rawData
+            .map((row) =>
+              (Array.isArray(row) ? row : []).map((cell) => {
+                if (cell === null || cell === undefined) return '';
+                if (cell instanceof Date) return cell.toISOString().slice(0, 10);
+                return String(cell).trim();
+              })
+            )
+            .filter((row) => row.some((c) => c.length > 0));
+          if (matrix.length > 0) {
+            const name = s.sheet || `Лист ${converted.length + 1}`;
+            converted.push({
+              name,
+              matrix,
+              isVacancySheet: isLikelyVacanciesSheet(matrix, name),
+            });
+          }
+        }
+        if (converted.length === 0) {
           setImportError(
             lang === 'pl'
               ? 'Nie znaleziono danych w pliku Excel.'
@@ -492,8 +527,8 @@ export function AgenciesTab({
           );
           return;
         }
-        const bestIdx = pickBestHandoverSheetIndex(sheets);
-        setImportSheets(sheets);
+        const bestIdx = pickBestHandoverSheetIndex(converted);
+        setImportSheets(converted);
         setActiveSheetIdx(bestIdx);
         setImportRawText('');
       } else {
@@ -506,10 +541,10 @@ export function AgenciesTab({
       console.error('Excel/CSV import failed:', err);
       setImportError(
         lang === 'pl'
-          ? 'Nie udało się odczytać pliku. Spróbuj zapisać jako .xlsx lub CSV albo wklej tabelę z Excela.'
+          ? 'Nie udało się odczytać pliku. Pobierz plik z Google Sheets jako Microsoft Excel (.xlsx) albo skopiuj i wklej zakładkę poniżej.'
           : lang === 'ua'
-            ? 'Не вдалося прочитати файл. Збережіть його як .xlsx або CSV, або просто скопіюйте таблицю з Excel і вставте нижче.'
-            : 'Не удалось прочитать файл. Сохраните его как .xlsx или CSV, либо просто скопируйте таблицу из Excel (Ctrl+C → Ctrl+V) в поле ниже.'
+            ? 'Не вдалося прочитати файл. Завантажте файл із Google Таблиці як Microsoft Excel (.xlsx) або скопіюйте вкладку «Передача кандидатів» нижче.'
+            : 'Не удалось прочитать файл. Скачайте таблицу как Microsoft Excel (.xlsx) или скопируйте вкладку «Передача кандидатов» (Ctrl+C → Ctrl+V) в поле ниже.'
       );
     }
   };
@@ -1453,15 +1488,17 @@ export function AgenciesTab({
                   <div className="space-y-1.5 rounded-2xl border border-emerald-400/70 bg-emerald-50/75 p-3">
                     <div className="text-xs font-extrabold text-emerald-950">
                       {lang === 'pl'
-                        ? 'Wybierz zakładkę (arkusz) z pliku Excel:'
+                        ? 'Wybierz zakładkę «Передача кандидатов» z pliku Excel:'
                         : lang === 'ua'
-                          ? 'Виберіть вкладку (лист) із файлу Excel:'
-                          : 'Выберите нужную вкладку (лист) из вашего файла Excel:'}
+                          ? 'Виберіть вкладку «Передача кандидатів» із файлу Excel:'
+                          : 'Выберите лист «Передача кандидатов» из вашего файла Excel:'}
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {importSheets.map((s, idx) => {
                         const active = idx === activeSheetIdx;
-                        const foundCount = parseHandoverMatrix(s.matrix).length;
+                        const foundCount = s.isVacancySheet
+                          ? 0
+                          : parseHandoverMatrix(s.matrix).length;
                         return (
                           <button
                             key={`${s.name}-${idx}`}
@@ -1469,12 +1506,26 @@ export function AgenciesTab({
                             onClick={() => setActiveSheetIdx(idx)}
                             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
                               active
-                                ? 'border-emerald-700 bg-emerald-700 text-white'
-                                : 'border-emerald-300 bg-white text-emerald-950 hover:border-emerald-600'
+                                ? s.isVacancySheet
+                                  ? 'border-amber-600 bg-amber-600 text-white'
+                                  : 'border-emerald-700 bg-emerald-700 text-white'
+                                : s.isVacancySheet
+                                  ? 'border-amber-300 bg-amber-50/90 text-amber-900 opacity-75 hover:opacity-100'
+                                  : 'border-emerald-300 bg-white text-emerald-950 hover:border-emerald-600'
                             }`}
                           >
                             <span>{s.name}</span>
-                            {foundCount > 0 && (
+                            {s.isVacancySheet ? (
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                  active
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-amber-200/80 text-amber-950'
+                                }`}
+                              >
+                                вакансии
+                              </span>
+                            ) : foundCount > 0 ? (
                               <span
                                 className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
                                   active
@@ -1484,11 +1535,38 @@ export function AgenciesTab({
                               >
                                 {foundCount}
                               </span>
-                            )}
+                            ) : null}
                           </button>
                         );
                       })}
                     </div>
+                  </div>
+                )}
+
+                {/* Clear Guard Warning when user accidentally uploaded a Vacancies sheet (.csv or #Польша tab) */}
+                {isSelectedSheetVacancies && (
+                  <div className="space-y-2 rounded-2xl border border-rose-400/80 bg-rose-50 p-4 text-xs leading-relaxed text-rose-950">
+                    <div className="font-extrabold text-rose-800">
+                      ⚠️{' '}
+                      {lang === 'pl'
+                        ? 'To jest arkusz z ofertami pracy (np. #Польша), a NIE zakładka «Передача кандидатов»!'
+                        : lang === 'ua'
+                          ? 'Це лист із вакансіями (напр. #Польша, швея тощо), а НЕ лист «Передача кандидатів»!'
+                          : 'Вы загрузили лист с вакансиями (где «Швея», ставки, жильё), а НЕ лист «Передача кандидатов»!'}
+                    </div>
+                    <p className="whitespace-pre-line font-medium text-rose-900">
+                      {importSheets.length > 1
+                        ? lang === 'pl'
+                          ? 'Kliknij powyżej zakładkę «Передача кандидатов» z Twojego pliku Excel.'
+                          : lang === 'ua'
+                            ? 'Натисніть вище кнопку з вкладкою «Передача кандидатів» із вашого файлу Excel.'
+                            : 'Нажмите выше на кнопку с листом «Передача кандидатов» из вашего файла Excel.'
+                        : lang === 'pl'
+                          ? 'Plik CSV zapisuje tylko jedną aktywną zakładkę. Pobierz plik z Excel / Google Sheets jako Microsoft Excel (.xlsx) — wtedy pojawią się wszystkie zakładki — albo przejdź na zakładkę «Передача кандидатов» i pobierz CSV z niej.'
+                          : lang === 'ua'
+                            ? 'Файл CSV зберігає лише один лист (у вас зберігся лист із вакансіями). Завантажте весь файл у форматі Microsoft Excel (.xlsx) — тоді зʼявляться всі листи і лист «Передача кандидатів» вибереться автоматично — або відкрийте в Google Таблиці вкладку «Передача кандидатів» і скопіюйте її сюди.'
+                            : 'Файл CSV сохраняет только один лист (у вас сохранился лист «#Польша» с вакансиями). Чтобы загрузить именно документы по компаниям:\n• Загрузите весь файл как Microsoft Excel (.xlsx) — тогда появятся все листы и лист «Передача кандидатов» откроется сам;\n• Или в Google Таблице / Excel сначала переключитесь на вкладку «Передача кандидатов», и уже потом скачайте CSV или скопируйте её (Ctrl+C → Ctrl+V) сюда.'}
+                    </p>
                   </div>
                 )}
 
@@ -1500,7 +1578,7 @@ export function AgenciesTab({
                       setImportSheets([]);
                       setImportRawText(e.target.value);
                     }}
-                    placeholder={`Или вставьте сюда таблицу из Excel / Google Sheets (Ctrl+V) или текст вида:\n\nКомпания 1\nФИО, дата рождения, фото паспорта...\n\nКомпания 5\nФИО латиницей, PESEL, дата приезда...`}
+                    placeholder={`Или откройте вкладку «Передача кандидатов» в Excel / Google Таблице, скопируйте (Ctrl+C) и вставьте сюда (Ctrl+V):\n\nКомпания 1\nФИО, дата рождения, фото паспорта...\n\nКомпания 5\nФИО латиницей, PESEL, дата приезда...`}
                     className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 text-xs leading-relaxed text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
                   />
                 )}

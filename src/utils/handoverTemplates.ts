@@ -245,6 +245,68 @@ function parseCsvMatrix(text: string, delimiter: string): string[][] {
 const COMPANY_HEADING_RE =
   /((?:компани[яи]|компан[іi][яї]|company|firma)\s*№?\s*\d+)/i;
 
+const VACANCY_HEADER_PATTERNS = [
+  /названи[ея]\s+ваканси/i,
+  /^ваканси[яи]$/i,
+  /ставка|зарплат|оплата\s+в\s+час/i,
+  /\bb2b\b/i,
+  /жиль[её]|проживани/i,
+  /график\s+работ|смен[ыа]/i,
+  /актуальност/i,
+  /место\s+работ/i,
+  /количество\s+мест|свободн.*мест/i,
+];
+
+/**
+ * Detects whether a spreadsheet matrix is a VACANCIES catalog sheet (like "#Польша" with "Швея", salary, B2B, housing)
+ * rather than a "Передача кандидатов" documents/questionnaire checklist sheet.
+ */
+export function isLikelyVacanciesSheet(matrix: string[][], sheetName?: string): boolean {
+  const sName = (sheetName || '').trim().toLowerCase();
+  if (/(передач|анкет|документ|подач|оформл|przekaz|handover)/i.test(sName)) {
+    return false;
+  }
+
+  const topRows = matrix.slice(0, 4);
+  let headerHits = 0;
+  for (const row of topRows) {
+    let rowHits = 0;
+    for (const rawCell of row) {
+      const cell = String(rawCell ?? '').trim();
+      if (!cell || cell.length > 60) continue;
+      if (VACANCY_HEADER_PATTERNS.some((re) => re.test(cell))) {
+        rowHits++;
+      }
+    }
+    if (rowHits > headerHits) headerHits = rowHits;
+  }
+
+  if (headerHits >= 2) return true;
+
+  // Also check country-named vacancy tabs like "#Польша", "#Германия", "Польша", etc. when 1+ vacancy header matches
+  if (
+    headerHits >= 1 &&
+    /^#?\s*(польш|герман|чехи|литв|бельг|испан|франц|polsk|niemc|czech)/i.test(sName)
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+export function isLikelyVacanciesText(rawText: string): boolean {
+  const cleaned = rawText.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) return false;
+  const hasTabs = cleaned.includes('\t');
+  const firstLine = cleaned.split(/\r?\n/)[0] || '';
+  const commaCount = (firstLine.match(/,/g) || []).length;
+  const semiCount = (firstLine.match(/;/g) || []).length;
+  if (!hasTabs && commaCount === 0 && semiCount === 0) return false;
+  const delimiter = hasTabs ? '\t' : semiCount > commaCount ? ';' : ',';
+  const matrix = parseCsvMatrix(cleaned, delimiter);
+  return isLikelyVacanciesSheet(matrix);
+}
+
 /**
  * Parses a 2D Excel / CSV matrix from a "Передача кандидатов" sheet into company checklists.
  * Automatically handles:
@@ -258,8 +320,8 @@ export function parseHandoverMatrix(matrix: string[][]): ParsedHandoverEntry[] {
     .filter((r) => r.some((c) => c.length > 0));
   if (nonEmptyRows.length === 0) return [];
 
-  // 1. Check horizontal layout: any of the first 3 rows has >= 2 columns with "Компания N"
-  for (let rIdx = 0; rIdx < Math.min(3, nonEmptyRows.length); rIdx++) {
+  // 1. Check horizontal layout: any of the first 5 rows has >= 2 columns with "Компания N"
+  for (let rIdx = 0; rIdx < Math.min(5, nonEmptyRows.length); rIdx++) {
     const row = nonEmptyRows[rIdx];
     const companyCols: { colIdx: number; name: string }[] = [];
     row.forEach((cell, cIdx) => {
@@ -288,17 +350,16 @@ export function parseHandoverMatrix(matrix: string[][]): ParsedHandoverEntry[] {
   // 2. Check vertical table layout (2+ populated columns)
   const maxCols = nonEmptyRows.reduce((max, r) => Math.max(max, r.length), 0);
   if (maxCols >= 2) {
-    // Find best column for company names: first look for a header row, or column with most "Компания N" matches
     let headerRowIdx = -1;
     let companyCol = -1;
 
-    for (let rIdx = 0; rIdx < Math.min(3, nonEmptyRows.length); rIdx++) {
+    for (let rIdx = 0; rIdx < Math.min(5, nonEmptyRows.length); rIdx++) {
       const lowerRow = nonEmptyRows[rIdx].map((c) => c.toLowerCase());
       const foundCol = lowerRow.findIndex((h) =>
         /(компани|компан|агентств|названи|company|firma)/i.test(h)
       );
       const hasDocHeader = lowerRow.some((h) =>
-        /(передач|анкет|документ|данн|требован|форм|услов|вопрос|инструкц)/i.test(h)
+        /(передач|анкет|документ|данн|требован|форм|услов|вопрос|инструкц|подач|ссылк)/i.test(h)
       );
       if (foundCol >= 0 && (hasDocHeader || lowerRow.filter(Boolean).length >= 2)) {
         headerRowIdx = rIdx;
@@ -330,14 +391,18 @@ export function parseHandoverMatrix(matrix: string[][]): ParsedHandoverEntry[] {
 
     for (let i = startRow; i < nonEmptyRows.length; i++) {
       const row = nonEmptyRows[i];
-      const rawComp = normalizeCompanySpacing(row[companyCol] || '');
+      let rawComp = normalizeCompanySpacing(row[companyCol] || '');
+      // If company column has just a number like "5" under a "Компания" header, normalize to "Компания 5"
+      if (rawComp && /^\d+$/.test(rawComp)) {
+        rawComp = `Компания ${rawComp}`;
+      }
+
       const otherParts: string[] = [];
       row.forEach((cell, cIdx) => {
         if (cIdx === companyCol) return;
         const val = cell.trim();
         if (!val) return;
         const colHeader = (headerLabels[cIdx] || '').trim();
-        // If there are 3+ columns with meaningful headers, include short header label when helpful
         if (
           colHeader &&
           maxCols >= 3 &&
@@ -413,26 +478,35 @@ function parseBlockText(text: string): ParsedHandoverEntry[] {
 
 /**
  * Picks the most likely "Передача кандидатов" sheet index from an uploaded Excel workbook.
+ * Always skips sheets detected as vacancies lists (e.g. "#Польша") in favor of handover sheets.
  */
 export function pickBestHandoverSheetIndex(
   sheets: Array<{ name: string; matrix: string[][] }>
 ): number {
   if (sheets.length <= 1) return 0;
+
+  // 1. Direct sheet-name match for "Передача кандидатов" / "Анкеты" / "Документы"
   const byName = sheets.findIndex((s) =>
-    /(передач|анкет|документ|кандидат|przekaz|handover)/i.test(s.name)
+    /(передач|анкет|документ|кандидат|подач|оформл|przekaz|handover)/i.test(s.name)
   );
   if (byName >= 0) return byName;
 
-  let bestIdx = 0;
-  let bestCount = -1;
+  // 2. Best non-vacancy sheet with recognized companies
+  let bestIdx = -1;
+  let bestCount = 0;
   sheets.forEach((s, idx) => {
+    if (isLikelyVacanciesSheet(s.matrix, s.name)) return;
     const count = parseHandoverMatrix(s.matrix).length;
     if (count > bestCount) {
       bestCount = count;
       bestIdx = idx;
     }
   });
-  return bestIdx;
+  if (bestIdx >= 0) return bestIdx;
+
+  // 3. First non-vacancy sheet even if empty/custom layout
+  const firstNonVacancy = sheets.findIndex((s) => !isLikelyVacanciesSheet(s.matrix, s.name));
+  return firstNonVacancy >= 0 ? firstNonVacancy : 0;
 }
 
 /**
