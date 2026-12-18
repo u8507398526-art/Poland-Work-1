@@ -48,8 +48,14 @@ import {
   extractCompanyFromNote,
   findMatchingAgency,
   parseHandoverImportText,
+  parseHandoverMatrix,
   ParsedHandoverEntry,
+  pickBestHandoverSheetIndex,
 } from '../../utils/handoverTemplates';
+import {
+  readSpreadsheetSheets,
+  SpreadsheetSheet,
+} from '../../utils/vacancyTableImporter';
 
 interface AgenciesTabProps {
   lang: Language;
@@ -259,15 +265,22 @@ export function AgenciesTab({
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Bulk handover import modal ("Передача кандидатов" CSV / Excel paste)
+  // Bulk handover import modal ("Передача кандидатов" Excel .xlsx / CSV / paste)
   const [importOpen, setImportOpen] = useState(false);
   const [importRawText, setImportRawText] = useState('');
+  const [importSheets, setImportSheets] = useState<SpreadsheetSheet[]>([]);
+  const [activeSheetIdx, setActiveSheetIdx] = useState(0);
+  const [importFileName, setImportFileName] = useState('');
+  const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
 
-  const parsedImportEntries = useMemo<ParsedHandoverEntry[]>(
-    () => parseHandoverImportText(importRawText),
-    [importRawText]
-  );
+  const parsedImportEntries = useMemo<ParsedHandoverEntry[]>(() => {
+    if (importSheets.length > 0) {
+      const sheet = importSheets[activeSheetIdx] || importSheets[0];
+      return sheet ? parseHandoverMatrix(sheet.matrix) : [];
+    }
+    return parseHandoverImportText(importRawText);
+  }, [importSheets, activeSheetIdx, importRawText]);
 
   // Agencies mentioned in payouts that aren't in partner_agencies yet
   const uncatalogedAgencies = useMemo(() => {
@@ -282,27 +295,36 @@ export function AgenciesTab({
     return Array.from(discovered.values());
   }, [agencies, payouts]);
 
-  // Companies found in vacancy notes or catalog presets that don't have a PartnerAgency card yet
-  const uncatalogedCompanies = useMemo(() => {
-    const seen = new Set<string>();
-    const list: string[] = [];
-    const addIfMissing = (raw: string) => {
+  // Always-visible quick-access list of all companies (Компания 1..31 + any companies found in vacancyNotes)
+  const quickCompanies = useMemo(() => {
+    const seen = new Map<string, string>();
+    const addName = (raw: string) => {
       const clean = raw.trim();
       if (!clean) return;
       const key = clean.toLowerCase();
-      if (seen.has(key)) return;
-      if (findMatchingAgency(clean, agencies)) return;
-      seen.add(key);
-      list.push(clean);
+      if (!seen.has(key)) {
+        seen.set(key, clean);
+      }
     };
 
+    CATALOG_COMPANY_PRESETS.forEach((preset) => addName(preset));
     Object.values(vacancyNotes).forEach((note) => {
       const extracted = extractCompanyFromNote(note);
-      if (extracted) addIfMissing(extracted);
+      if (extracted) addName(extracted);
     });
-    CATALOG_COMPANY_PRESETS.forEach((preset) => addIfMissing(preset));
 
-    return list.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    return Array.from(seen.values())
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      .map((name) => {
+        const exact = agencies.find(
+          (a) => a.name.trim().toLowerCase() === name.toLowerCase()
+        );
+        return {
+          name,
+          existingAgency: exact || null,
+          hasChecklist: Boolean(exact?.candidateChecklist?.trim()),
+        };
+      });
   }, [agencies, vacancyNotes]);
 
   // Count how many vacancies in CRM are linked to each agency
@@ -449,17 +471,55 @@ export function AgenciesTab({
     }
   };
 
-  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setImportRawText(reader.result);
-      }
-    };
-    reader.readAsText(file, 'UTF-8');
     e.target.value = '';
+    if (!file) return;
+    setImportError(null);
+    setImportFileName(file.name);
+    const lowerName = file.name.toLowerCase();
+
+    try {
+      if (lowerName.endsWith('.xlsx') || lowerName.endsWith('.xlsm')) {
+        const sheets = await readSpreadsheetSheets(file);
+        if (sheets.length === 0) {
+          setImportError(
+            lang === 'pl'
+              ? 'Nie znaleziono danych w pliku Excel.'
+              : lang === 'ua'
+                ? 'У файлі Excel не знайдено даних.'
+                : 'В файле Excel не найдено данных.'
+          );
+          return;
+        }
+        const bestIdx = pickBestHandoverSheetIndex(sheets);
+        setImportSheets(sheets);
+        setActiveSheetIdx(bestIdx);
+        setImportRawText('');
+      } else {
+        const text = await file.text();
+        setImportSheets([]);
+        setActiveSheetIdx(0);
+        setImportRawText(text);
+      }
+    } catch (err) {
+      console.error('Excel/CSV import failed:', err);
+      setImportError(
+        lang === 'pl'
+          ? 'Nie udało się odczytać pliku. Spróbuj zapisać jako .xlsx lub CSV albo wklej tabelę z Excela.'
+          : lang === 'ua'
+            ? 'Не вдалося прочитати файл. Збережіть його як .xlsx або CSV, або просто скопіюйте таблицю з Excel і вставте нижче.'
+            : 'Не удалось прочитать файл. Сохраните его как .xlsx или CSV, либо просто скопируйте таблицу из Excel (Ctrl+C → Ctrl+V) в поле ниже.'
+      );
+    }
+  };
+
+  const resetImportModal = () => {
+    setImportRawText('');
+    setImportSheets([]);
+    setActiveSheetIdx(0);
+    setImportFileName('');
+    setImportError(null);
   };
 
   const handleApplyHandoverImport = async () => {
@@ -497,7 +557,7 @@ export function AgenciesTab({
         await onSaveAgency(payload);
       }
       setImportOpen(false);
-      setImportRawText('');
+      resetImportModal();
       onShowToast(
         lang === 'pl'
           ? `Zapisano ankiety dla ${parsedImportEntries.length} firm!`
@@ -530,15 +590,15 @@ export function AgenciesTab({
           <button
             type="button"
             onClick={() => setImportOpen(true)}
-            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-purple-400/80 bg-[#F3E8FF] px-3.5 py-2 text-xs font-extrabold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] whitespace-nowrap"
+            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-emerald-500/80 bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-sm transition-colors hover:bg-emerald-700 whitespace-nowrap"
           >
             <FileSpreadsheet className="h-4 w-4" />
             <span>
               {lang === 'pl'
-                ? 'Importuj „Przekazanie kandydatów”'
+                ? 'Wgraj Excel (.xlsx / CSV) — Przekazanie'
                 : lang === 'ua'
-                  ? 'Завантажити «Передача кандидатів»'
-                  : 'Загрузить «Передача кандидатов»'}
+                  ? 'Завантажити Excel (.xlsx / CSV) — Передача'
+                  : 'Загрузить Excel (.xlsx / CSV) — Передача'}
             </span>
           </button>
 
@@ -579,42 +639,67 @@ export function AgenciesTab({
         </div>
       )}
 
-      {/* Quick-add chips for companies from vacancies/spreadsheet (Компания 1, Компания 2, Компания 5...) */}
-      {uncatalogedCompanies.length > 0 && (
-        <div className="glass-panel space-y-2 rounded-2xl border border-amber-500/40 bg-[#FAF0D7]/80 px-4 py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#2E1065]">
-              <ClipboardList className="h-3.5 w-3.5 text-[#9333EA]" />
-              <span>
-                {lang === 'pl'
-                  ? 'Szybkie dodawanie firm z tabeli (kliknij, aby wpisać listę dokumentów):'
-                  : lang === 'ua'
-                    ? 'Швидко додати компанію з таблиці та вказати її список документів:'
-                    : 'Быстро добавить компанию из таблицы и указать её список документов:'}
-              </span>
+      {/* Always-visible quick-access panel for companies (Компания 1, 2, 5, 25...) + Excel upload */}
+      <div className="glass-panel space-y-2.5 rounded-2xl border border-amber-500/50 bg-[#FAF0D7]/85 px-4 py-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#2E1065]">
+            <ClipboardList className="h-4 w-4 text-[#9333EA]" />
+            <span>
+              {lang === 'pl'
+                ? 'Szybki dostęp — Firmy z tabeli (kliknij firmę, aby wpisać lub zmienić listę dokumentów):'
+                : lang === 'ua'
+                  ? 'Швидкий доступ — Компанії з таблиці (натисніть, щоб вказати або змінити список документів):'
+                  : 'Быстрый доступ — Компании из таблицы (нажмите на любую, чтобы указать или изменить анкету документов):'}
             </span>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {uncatalogedCompanies.map((companyName) => (
-              <button
-                key={companyName}
-                type="button"
-                onClick={() =>
-                  openCreateModal({
-                    name: companyName,
-                    amount: 0,
-                    termDays: 14,
-                  })
-                }
-                className="inline-flex items-center gap-1 rounded-xl border border-purple-300/80 bg-white/90 px-2.5 py-1 text-xs font-bold text-[#2E1065] transition-colors hover:border-[#9333EA] hover:bg-[#9333EA] hover:text-white"
-              >
-                <Plus className="h-3 w-3" />
-                <span>{companyName}</span>
-              </button>
-            ))}
-          </div>
+          </span>
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/60 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-900 hover:bg-emerald-100"
+          >
+            <Upload className="h-3 w-3" />
+            <span>
+              {lang === 'pl'
+                ? 'Wgraj wszystkie z Excela (.xlsx)'
+                : lang === 'ua'
+                  ? 'Завантажити всі з Excel (.xlsx)'
+                  : 'Загрузить все сразу из Excel (.xlsx)'}
+            </span>
+          </button>
         </div>
-      )}
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {quickCompanies.map((item) => (
+            <button
+              key={item.name}
+              type="button"
+              onClick={() =>
+                item.existingAgency
+                  ? openEditModal(item.existingAgency)
+                  : openCreateModal({
+                      name: item.name,
+                      amount: 0,
+                      termDays: 14,
+                    })
+              }
+              className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-xs font-bold transition-colors ${
+                item.hasChecklist
+                  ? 'border-emerald-500/80 bg-emerald-50 text-emerald-950 hover:bg-emerald-100'
+                  : item.existingAgency
+                    ? 'border-purple-400 bg-[#F3E8FF] text-[#6B21A8] hover:bg-[#E9D5FF]'
+                    : 'border-purple-300/80 bg-white/95 text-[#2E1065] hover:border-[#9333EA] hover:bg-[#9333EA] hover:text-white'
+              }`}
+            >
+              {item.hasChecklist ? (
+                <Check className="h-3 w-3 text-emerald-700" />
+              ) : (
+                <Plus className="h-3 w-3" />
+              )}
+              <span>{item.name}</span>
+            </button>
+          ))}
+        </div>
+      </div>
 
       {/* Search Bar */}
       {agencies.length > 0 && (
@@ -1303,48 +1388,59 @@ export function AgenciesTab({
                     {lang === 'pl'
                       ? '2 proste sposoby:'
                       : lang === 'ua'
-                        ? '2 простих способи:'
+                        ? '2 простих способи завантажити анкети всіх компаній одразу:'
                         : '2 простых способа загрузить анкеты всех компаний сразу:'}
                   </p>
                   <ul className="mt-1 list-disc space-y-0.5 pl-4">
                     <li>
                       {lang === 'pl'
-                        ? 'Zaznacz całą tabelę w Excelu / Google Sheets (Ctrl+C) i wklej w pole poniżej (Ctrl+V).'
+                        ? 'Wgraj bezpośrednio swój plik Excel (.xlsx) lub CSV — program sam znajdzie zakładkę «Передача кандидатов».'
                         : lang === 'ua'
-                          ? 'Виділіть вкладку «Передача кандидатів» в Excel / Google Таблиці (Ctrl+C) і вставте в поле нижче (Ctrl+V).'
-                          : 'Выделите вкладку «Передача кандидатов» в Excel / Google Таблице (Ctrl+C) и вставьте в поле ниже (Ctrl+V).'}
+                          ? 'Завантажте прямо ваш файл Excel (.xlsx) або CSV — програма сама знайде вкладку «Передача кандидатів».'
+                          : 'Загрузите прямо ваш файл Excel (.xlsx) или CSV кнопкой ниже — система сама покажет все листы и найдёт «Передача кандидатов».'}
                     </li>
                     <li>
                       {lang === 'pl'
-                        ? 'Lub zapisz tę zakładkę jako plik CSV i wgraj przyciskiem poniżej.'
+                        ? 'Albo zaznacz tabelę w Excelu / Google Sheets (Ctrl+C) i wklej w pole poniżej (Ctrl+V).'
                         : lang === 'ua'
-                          ? 'Або збережіть цю вкладку як файл CSV і завантажте кнопкою нижче.'
-                          : 'Или сохраните вкладку как файл CSV и загрузите кнопкой ниже.'}
+                          ? 'Або виділіть таблицю в Excel / Google Таблиці (Ctrl+C) і вставте в поле нижче (Ctrl+V).'
+                          : 'Или просто скопируйте таблицу из Excel / Google Таблицы (Ctrl+C) и вставьте в поле ниже (Ctrl+V).'}
                     </li>
                   </ul>
                 </div>
 
+                {importError && (
+                  <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700">
+                    {importError}
+                  </div>
+                )}
+
                 <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border border-purple-400 bg-[#FAF0D7] px-3.5 py-2 text-xs font-extrabold text-[#6B21A8] transition-colors hover:bg-[#F3E8FF]">
-                    <Upload className="h-3.5 w-3.5" />
+                  <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-emerald-700">
+                    <Upload className="h-4 w-4" />
                     <span>
                       {lang === 'pl'
-                        ? 'Wybierz plik CSV'
+                        ? 'Wybierz plik Excel (.xlsx / CSV)'
                         : lang === 'ua'
-                          ? 'Вибрати файл CSV'
-                          : 'Выбрать файл CSV'}
+                          ? 'Вибрати файл Excel (.xlsx / CSV)'
+                          : 'Выбрать файл Excel (.xlsx / CSV)'}
                     </span>
                     <input
                       type="file"
-                      accept=".csv,.tsv,.txt"
-                      onChange={handleImportFileChange}
+                      accept=".xlsx,.xlsm,.csv,.tsv,.txt"
+                      onChange={(e) => void handleImportFileChange(e)}
                       className="hidden"
                     />
                   </label>
-                  {importRawText && (
+                  {importFileName && (
+                    <span className="rounded-lg border border-purple-300 bg-[#F3E8FF] px-2.5 py-1 text-xs font-bold text-[#6B21A8]">
+                      📄 {importFileName}
+                    </span>
+                  )}
+                  {(importRawText || importSheets.length > 0) && (
                     <button
                       type="button"
-                      onClick={() => setImportRawText('')}
+                      onClick={resetImportModal}
                       className="rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-bold text-[#5B3E82]"
                     >
                       {lang === 'pl' ? 'Wyczyść' : lang === 'ua' ? 'Очистити' : 'Очистить'}
@@ -1352,13 +1448,62 @@ export function AgenciesTab({
                   )}
                 </div>
 
-                <textarea
-                  rows={7}
-                  value={importRawText}
-                  onChange={(e) => setImportRawText(e.target.value)}
-                  placeholder={`Вставьте сюда таблицу из Excel / Google Sheets или текст вида:\n\nКомпания 1\nФИО, дата рождения, фото паспорта...\n\nКомпания 5\nФИО латиницей, PESEL, дата приезда...`}
-                  className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 text-xs leading-relaxed text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
-                />
+                {/* Sheet Switcher when an Excel (.xlsx) workbook with multiple tabs is uploaded */}
+                {importSheets.length > 0 && (
+                  <div className="space-y-1.5 rounded-2xl border border-emerald-400/70 bg-emerald-50/75 p-3">
+                    <div className="text-xs font-extrabold text-emerald-950">
+                      {lang === 'pl'
+                        ? 'Wybierz zakładkę (arkusz) z pliku Excel:'
+                        : lang === 'ua'
+                          ? 'Виберіть вкладку (лист) із файлу Excel:'
+                          : 'Выберите нужную вкладку (лист) из вашего файла Excel:'}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {importSheets.map((s, idx) => {
+                        const active = idx === activeSheetIdx;
+                        const foundCount = parseHandoverMatrix(s.matrix).length;
+                        return (
+                          <button
+                            key={`${s.name}-${idx}`}
+                            type="button"
+                            onClick={() => setActiveSheetIdx(idx)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
+                              active
+                                ? 'border-emerald-700 bg-emerald-700 text-white'
+                                : 'border-emerald-300 bg-white text-emerald-950 hover:border-emerald-600'
+                            }`}
+                          >
+                            <span>{s.name}</span>
+                            {foundCount > 0 && (
+                              <span
+                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                  active
+                                    ? 'bg-white/20 text-white'
+                                    : 'bg-emerald-100 text-emerald-900'
+                                }`}
+                              >
+                                {foundCount}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {importSheets.length === 0 && (
+                  <textarea
+                    rows={7}
+                    value={importRawText}
+                    onChange={(e) => {
+                      setImportSheets([]);
+                      setImportRawText(e.target.value);
+                    }}
+                    placeholder={`Или вставьте сюда таблицу из Excel / Google Sheets (Ctrl+V) или текст вида:\n\nКомпания 1\nФИО, дата рождения, фото паспорта...\n\nКомпания 5\nФИО латиницей, PESEL, дата приезда...`}
+                    className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 text-xs leading-relaxed text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                  />
+                )}
 
                 {parsedImportEntries.length > 0 && (
                   <div className="space-y-2">

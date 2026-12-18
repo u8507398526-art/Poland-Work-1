@@ -189,7 +189,11 @@ export function AdminPanel({
   };
 
   const agenciesTabLabel =
-    lang === 'pl' ? 'Agencje' : lang === 'ua' ? 'Агентства' : 'Агентства';
+    lang === 'pl'
+      ? 'Agencje / Ankiety'
+      : lang === 'ua'
+        ? 'Агентства / Передача'
+        : 'Агентства / Передача';
 
   const navItems: { id: AdminTabId; label: string; icon: typeof LayoutDashboard; count?: number }[] = [
     {

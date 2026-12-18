@@ -117,7 +117,9 @@ export function findMatchingAgency(
   // 2. Number-safe boundary match (e.g. "ITeria — Компания 5" matches "Компания 5", not "Компания 51")
   const boundaryMatch = agencies.find((a) => {
     const aName = normalizeCompanySpacing(a.name).toLowerCase();
-    if (!aName || aName.length < 2) return false;
+    if (!aName || aName.length < 3) return false;
+    // Never let a bare generic word ("компания", "агентство") match a numbered company ("компания 5")
+    if (/^(?:компания|компанія|агентство|company|firma|agency)$/i.test(aName)) return false;
     const pattern = new RegExp(
       `(?:^|[\\s—–\\-,;(])${escapeRegExp(aName)}(?:$|[\\s—–\\-,;).:])`,
       'i'
@@ -129,6 +131,7 @@ export function findMatchingAgency(
   // 3. Reverse match: agency name contains the extracted company token cleanly
   return agencies.find((a) => {
     const aName = normalizeCompanySpacing(a.name).toLowerCase();
+    if (!aName || aName.length < 3) return false;
     const pattern = new RegExp(
       `(?:^|[\\s—–\\-,;(])${escapeRegExp(lower)}(?:$|[\\s—–\\-,;).:])`,
       'i'
@@ -239,83 +242,152 @@ function parseCsvMatrix(text: string, delimiter: string): string[][] {
   return rows;
 }
 
+const COMPANY_HEADING_RE =
+  /((?:компани[яи]|компан[іi][яї]|company|firma)\s*№?\s*\d+)/i;
+
 /**
- * Parses either:
- * 1) CSV / TSV exported or copied from the "Передача кандидатов" Excel / Google Sheets tab
- * 2) Free-form text blocks starting with "Компания 1", "Компания 2", "Компания 5", etc.
+ * Parses a 2D Excel / CSV matrix from a "Передача кандидатов" sheet into company checklists.
+ * Automatically handles:
+ *  1) Horizontal layout (columns headed by "Компания 1", "Компания 2", "Компания 5"...)
+ *  2) Vertical table layout (company name in one column, required docs/fields in adjacent columns, including merged-cell fill-down)
+ *  3) Single-column block layout ("Компания 1" followed by lines of requirements)
  */
-export function parseHandoverImportText(rawText: string): ParsedHandoverEntry[] {
-  const cleaned = rawText.replace(/^\uFEFF/, '').trim();
-  if (!cleaned) return [];
+export function parseHandoverMatrix(matrix: string[][]): ParsedHandoverEntry[] {
+  const nonEmptyRows = matrix
+    .map((r) => r.map((c) => String(c ?? '').trim()))
+    .filter((r) => r.some((c) => c.length > 0));
+  if (nonEmptyRows.length === 0) return [];
 
-  // Detect TSV (pasted directly from Excel/Google Sheets) or CSV
-  const hasTabs = cleaned.includes('\t');
-  const firstLine = cleaned.split(/\r?\n/)[0] || '';
-  const commaCount = (firstLine.match(/,/g) || []).length;
-  const semiCount = (firstLine.match(/;/g) || []).length;
-
-  if (hasTabs || commaCount >= 1 || semiCount >= 1) {
-    const delimiter = hasTabs ? '\t' : semiCount > commaCount ? ';' : ',';
-    const matrix = parseCsvMatrix(cleaned, delimiter).filter((r) =>
-      r.some((c) => c.trim().length > 0)
-    );
-
-    if (matrix.length >= 1) {
-      // Check if row 0 looks like a header
-      const headerRow = matrix[0].map((c) => c.trim().toLowerCase());
-      const hasHeader = headerRow.some((h) =>
-        /(компани|компан|агентств|company|firma|передач|анкет|документ|данн|требован)/i.test(h)
-      );
-
-      let companyCol = headerRow.findIndex((h) =>
-        /(компани|компан|агентств|названи|company|firma)/i.test(h)
-      );
-      if (companyCol < 0) companyCol = 0;
-
-      const dataRows = hasHeader ? matrix.slice(1) : matrix;
-      const byName = new Map<string, string[]>();
-      let currentCompany = '';
-
-      for (const row of dataRows) {
-        const rawComp = normalizeCompanySpacing(row[companyCol] || '');
-        const otherCells = row
-          .filter((_, idx) => idx !== companyCol)
-          .map((c) => c.trim())
-          .filter(Boolean);
-
-        if (rawComp) {
-          currentCompany = rawComp;
+  // 1. Check horizontal layout: any of the first 3 rows has >= 2 columns with "Компания N"
+  for (let rIdx = 0; rIdx < Math.min(3, nonEmptyRows.length); rIdx++) {
+    const row = nonEmptyRows[rIdx];
+    const companyCols: { colIdx: number; name: string }[] = [];
+    row.forEach((cell, cIdx) => {
+      const m = cell.match(COMPANY_HEADING_RE);
+      if (m) {
+        companyCols.push({ colIdx: cIdx, name: normalizeCompanySpacing(cell) });
+      }
+    });
+    if (companyCols.length >= 2) {
+      const entries: ParsedHandoverEntry[] = [];
+      for (const col of companyCols) {
+        const lines: string[] = [];
+        for (let i = rIdx + 1; i < nonEmptyRows.length; i++) {
+          const val = (nonEmptyRows[i][col.colIdx] || '').trim();
+          if (val) lines.push(val);
         }
-        if (!currentCompany) continue;
-
-        if (otherCells.length > 0) {
-          const list = byName.get(currentCompany) || [];
-          list.push(otherCells.join('\n'));
-          byName.set(currentCompany, list);
-        } else if (!byName.has(currentCompany)) {
-          byName.set(currentCompany, []);
+        const checklist = lines.join('\n').trim().slice(0, 4000);
+        if (checklist) {
+          entries.push({ name: col.name.slice(0, 200), checklist });
         }
       }
-
-      const tableEntries: ParsedHandoverEntry[] = Array.from(byName.entries())
-        .map(([name, chunks]) => ({
-          name: name.slice(0, 200),
-          checklist: chunks.join('\n').trim().slice(0, 4000),
-        }))
-        .filter((e) => e.name.length > 0 && e.checklist.length > 0);
-
-      if (tableEntries.length > 0) {
-        return tableEntries;
-      }
+      if (entries.length > 0) return entries;
     }
   }
 
-  // Fallback: free-form text blocks separated by lines starting with "Компания N" / "Компанія N"
-  const lines = cleaned.split(/\r?\n/);
+  // 2. Check vertical table layout (2+ populated columns)
+  const maxCols = nonEmptyRows.reduce((max, r) => Math.max(max, r.length), 0);
+  if (maxCols >= 2) {
+    // Find best column for company names: first look for a header row, or column with most "Компания N" matches
+    let headerRowIdx = -1;
+    let companyCol = -1;
+
+    for (let rIdx = 0; rIdx < Math.min(3, nonEmptyRows.length); rIdx++) {
+      const lowerRow = nonEmptyRows[rIdx].map((c) => c.toLowerCase());
+      const foundCol = lowerRow.findIndex((h) =>
+        /(компани|компан|агентств|названи|company|firma)/i.test(h)
+      );
+      const hasDocHeader = lowerRow.some((h) =>
+        /(передач|анкет|документ|данн|требован|форм|услов|вопрос|инструкц)/i.test(h)
+      );
+      if (foundCol >= 0 && (hasDocHeader || lowerRow.filter(Boolean).length >= 2)) {
+        headerRowIdx = rIdx;
+        companyCol = foundCol;
+        break;
+      }
+    }
+
+    if (companyCol < 0) {
+      let bestCol = 0;
+      let bestMatches = 0;
+      for (let c = 0; c < maxCols; c++) {
+        let count = 0;
+        for (const r of nonEmptyRows) {
+          if (COMPANY_HEADING_RE.test(r[c] || '')) count++;
+        }
+        if (count > bestMatches) {
+          bestMatches = count;
+          bestCol = c;
+        }
+      }
+      companyCol = bestCol;
+    }
+
+    const startRow = headerRowIdx >= 0 ? headerRowIdx + 1 : 0;
+    const headerLabels = headerRowIdx >= 0 ? nonEmptyRows[headerRowIdx] : [];
+    const byName = new Map<string, string[]>();
+    let currentCompany = '';
+
+    for (let i = startRow; i < nonEmptyRows.length; i++) {
+      const row = nonEmptyRows[i];
+      const rawComp = normalizeCompanySpacing(row[companyCol] || '');
+      const otherParts: string[] = [];
+      row.forEach((cell, cIdx) => {
+        if (cIdx === companyCol) return;
+        const val = cell.trim();
+        if (!val) return;
+        const colHeader = (headerLabels[cIdx] || '').trim();
+        // If there are 3+ columns with meaningful headers, include short header label when helpful
+        if (
+          colHeader &&
+          maxCols >= 3 &&
+          colHeader.length <= 45 &&
+          !val.toLowerCase().startsWith(colHeader.toLowerCase())
+        ) {
+          otherParts.push(`${colHeader}: ${val}`);
+        } else {
+          otherParts.push(val);
+        }
+      });
+
+      if (rawComp) {
+        currentCompany = rawComp;
+      }
+      if (!currentCompany) continue;
+
+      if (otherParts.length > 0) {
+        const list = byName.get(currentCompany) || [];
+        list.push(otherParts.join('\n'));
+        byName.set(currentCompany, list);
+      } else if (!byName.has(currentCompany)) {
+        byName.set(currentCompany, []);
+      }
+    }
+
+    const tableEntries: ParsedHandoverEntry[] = Array.from(byName.entries())
+      .map(([name, chunks]) => ({
+        name: name.slice(0, 200),
+        checklist: chunks.join('\n').trim().slice(0, 4000),
+      }))
+      .filter((e) => e.name.length > 0 && e.checklist.length > 0);
+
+    if (tableEntries.length > 0) {
+      return tableEntries;
+    }
+  }
+
+  // 3. Fallback: single-column / free-form blocks separated by "Компания N" headings
+  const flatText = nonEmptyRows.map((r) => r.filter(Boolean).join(' — ')).join('\n');
+  return parseBlockText(flatText);
+}
+
+function parseBlockText(text: string): ParsedHandoverEntry[] {
+  const lines = text.split(/\r?\n/);
   const blockMap = new Map<string, string[]>();
   let activeName = '';
 
-  const headingRegex = /^((?:компани[яи]|компан[іi][яї]|company|firma)\s*№?\s*\d+)(?:\s*[:\-—–]\s*(.*))?$/i;
+  const headingRegex =
+    /^((?:компани[яи]|компан[іi][яї]|company|firma)\s*№?\s*\d+)(?:\s*[:\-—–]\s*(.*))?$/i;
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -336,5 +408,53 @@ export function parseHandoverImportText(rawText: string): ParsedHandoverEntry[] 
       name: name.slice(0, 200),
       checklist: bodyLines.join('\n').trim().slice(0, 4000),
     }))
-    .filter((e) => e.name.length > 0);
+    .filter((e) => e.name.length > 0 && e.checklist.length > 0);
+}
+
+/**
+ * Picks the most likely "Передача кандидатов" sheet index from an uploaded Excel workbook.
+ */
+export function pickBestHandoverSheetIndex(
+  sheets: Array<{ name: string; matrix: string[][] }>
+): number {
+  if (sheets.length <= 1) return 0;
+  const byName = sheets.findIndex((s) =>
+    /(передач|анкет|документ|кандидат|przekaz|handover)/i.test(s.name)
+  );
+  if (byName >= 0) return byName;
+
+  let bestIdx = 0;
+  let bestCount = -1;
+  sheets.forEach((s, idx) => {
+    const count = parseHandoverMatrix(s.matrix).length;
+    if (count > bestCount) {
+      bestCount = count;
+      bestIdx = idx;
+    }
+  });
+  return bestIdx;
+}
+
+/**
+ * Parses either:
+ * 1) CSV / TSV exported or copied from the "Передача кандидатов" Excel / Google Sheets tab
+ * 2) Free-form text blocks starting with "Компания 1", "Компания 2", "Компания 5", etc.
+ */
+export function parseHandoverImportText(rawText: string): ParsedHandoverEntry[] {
+  const cleaned = rawText.replace(/^\uFEFF/, '').trim();
+  if (!cleaned) return [];
+
+  const hasTabs = cleaned.includes('\t');
+  const firstLine = cleaned.split(/\r?\n/)[0] || '';
+  const commaCount = (firstLine.match(/,/g) || []).length;
+  const semiCount = (firstLine.match(/;/g) || []).length;
+
+  if (hasTabs || commaCount >= 1 || semiCount >= 1) {
+    const delimiter = hasTabs ? '\t' : semiCount > commaCount ? ';' : ',';
+    const matrix = parseCsvMatrix(cleaned, delimiter);
+    const fromMatrix = parseHandoverMatrix(matrix);
+    if (fromMatrix.length > 0) return fromMatrix;
+  }
+
+  return parseBlockText(cleaned);
 }
