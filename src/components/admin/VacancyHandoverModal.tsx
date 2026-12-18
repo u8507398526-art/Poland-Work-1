@@ -39,6 +39,7 @@ interface VacancyHandoverModalProps {
   agencies: PartnerAgency[];
   candidates: Candidate[];
   cities: City[];
+  handoverIntro?: string;
   lang: Language;
   onClose: () => void;
   onSaveVacancyNote: (
@@ -58,6 +59,7 @@ export function VacancyHandoverModal({
   agencies,
   candidates,
   cities,
+  handoverIntro,
   lang,
   onClose,
   onSaveVacancyNote,
@@ -137,6 +139,7 @@ export function VacancyHandoverModal({
         vacancyTitle,
         cityName,
         candidateName: recipientName,
+        customIntro: handoverIntro,
         lang,
       })
     : '';

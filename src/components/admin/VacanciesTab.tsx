@@ -80,6 +80,7 @@ interface VacanciesTabProps {
   candidates: Candidate[];
   vacancyNotes: Record<string, VacancyPrivateNote>;
   agencies: PartnerAgency[];
+  handoverIntro?: string;
   cities: City[];
   categories: Category[];
   autoOpenCreate?: boolean;
@@ -155,6 +156,7 @@ export function VacanciesTab({
   candidates,
   vacancyNotes,
   agencies,
+  handoverIntro,
   cities,
   categories,
   autoOpenCreate,
@@ -2990,6 +2992,7 @@ export function VacanciesTab({
         agencies={agencies}
         candidates={candidates}
         cities={cities}
+        handoverIntro={handoverIntro}
         lang={lang}
         onClose={() => setHandoverVacancy(null)}
         onSaveVacancyNote={onSaveVacancyNote}

@@ -241,10 +241,11 @@ service cloud.firestore {
 
     function isValidMessageTemplatesConfig(data) {
       return data.keys().hasAll(['templates', 'updatedAt']) &&
-        data.keys().hasOnly(['templates', 'updatedAt']) &&
+        data.keys().hasOnly(['templates', 'handoverIntro', 'updatedAt']) &&
         data.templates is list &&
         data.templates.size() <= 20 &&
         (data.templates.size() == 0 || data.templates[0] is map) &&
+        (!('handoverIntro' in data) || (data.handoverIntro is string && data.handoverIntro.size() <= 1500)) &&
         data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 64;
     }
 
@@ -393,7 +394,7 @@ service cloud.firestore {
         isValidId(configId) &&
         isAdmin() && (
           (configId == 'telegram' && incoming().diff(existing()).affectedKeys().hasOnly(['telegram', 'updatedAt'])) ||
-          (configId == 'templates' && incoming().diff(existing()).affectedKeys().hasOnly(['templates', 'updatedAt']))
+          (configId == 'templates' && incoming().diff(existing()).affectedKeys().hasOnly(['templates', 'handoverIntro', 'updatedAt']))
         );
       allow delete: if false;
     }

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ClipboardList,
   Coins,
   Copy,
   Database,
@@ -43,17 +44,23 @@ import {
   savePublicSiteBaseUrl,
 } from '../../utils/leadSource';
 import { getDefaultMessageTemplates } from '../../utils/messageTemplates';
+import {
+  buildCandidateDocsMessage,
+  DEFAULT_HANDOVER_INTRO,
+} from '../../utils/handoverTemplates';
 import { CurrencyRates } from '../SalaryCalculatorAndFaq';
 
 interface SettingsTabProps {
   lang: Language;
   db: AppDatabase;
   messageTemplates: RecruiterMessageTemplate[];
+  handoverIntro: string;
   currencyRates: CurrencyRates;
   onSaveCurrencyRates: (rates: CurrencyRates) => void;
   onSaveContacts: (contacts: AgencyContacts) => void;
   onUpdateTelegram: (telegram: TelegramSettings) => void;
   onSaveMessageTemplates: (templates: RecruiterMessageTemplate[]) => Promise<void> | void;
+  onSaveHandoverIntro: (intro: string) => Promise<void> | void;
   onSaveCities: (cities: City[]) => void;
   onSaveCategories: (categories: Category[]) => void;
   onImportDatabase: (newDb: AppDatabase) => void;
@@ -66,11 +73,13 @@ export function SettingsTab({
   lang,
   db,
   messageTemplates,
+  handoverIntro,
   currencyRates,
   onSaveCurrencyRates,
   onSaveContacts,
   onUpdateTelegram,
   onSaveMessageTemplates,
+  onSaveHandoverIntro,
   onSaveCities,
   onSaveCategories,
   onImportDatabase,
@@ -206,9 +215,48 @@ export function SettingsTab({
   const [templatesDraft, setTemplatesDraft] = useState<RecruiterMessageTemplate[]>(messageTemplates);
   const [savingTemplates, setSavingTemplates] = useState(false);
 
+  // Editable Candidate Handover Intro Text ("Передача кандидатов")
+  const [handoverIntroDraft, setHandoverIntroDraft] = useState<string>(
+    handoverIntro.trim() || DEFAULT_HANDOVER_INTRO[lang]
+  );
+  const [savingHandoverIntro, setSavingHandoverIntro] = useState(false);
+
   useEffect(() => {
     setTemplatesDraft(messageTemplates);
   }, [messageTemplates]);
+
+  useEffect(() => {
+    setHandoverIntroDraft(handoverIntro.trim() || DEFAULT_HANDOVER_INTRO[lang]);
+  }, [handoverIntro, lang]);
+
+  const handleSaveHandoverIntroClick = async () => {
+    const cleaned = handoverIntroDraft.trim().slice(0, 1500);
+    setSavingHandoverIntro(true);
+    try {
+      await onSaveHandoverIntro(cleaned);
+    } finally {
+      setSavingHandoverIntro(false);
+    }
+  };
+
+  const handleResetHandoverIntro = () => {
+    setHandoverIntroDraft(DEFAULT_HANDOVER_INTRO[lang]);
+  };
+
+  const handoverPreviewMessage = useMemo(
+    () =>
+      buildCandidateDocsMessage({
+        checklist:
+          lang === 'pl'
+            ? '1. Imię i nazwisko (jak w paszporcie)\n2. Data urodzenia\n3. Obywatelstwo i dokument (PESEL / wiza / karta pobytu)'
+            : lang === 'ua'
+              ? '1. ПІБ (як у закордонному паспорті)\n2. Дата народження\n3. Громадянство та документ (PESEL / віза / карта побиту)'
+              : '1. ФИО (как в загранпаспорте)\n2. Дата рождения\n3. Гражданство и документ (PESEL / виза / карта побыту)',
+        customIntro: handoverIntroDraft,
+        lang,
+      }),
+    [handoverIntroDraft, lang]
+  );
 
   const resolvedPublicBase = useMemo(() => {
     const trimmed = publicSiteUrl.trim();
@@ -449,6 +497,108 @@ export function SettingsTab({
 
   return (
     <div className="space-y-6">
+      {/* Editable Candidate Handover Intro Message (Передача кандидатов) */}
+      <section className="glass-panel rounded-3xl border-2 border-emerald-400/60 p-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-purple-200/80 pb-4">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
+              <ClipboardList className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-extrabold text-[#2E1065]">
+                {lang === 'pl'
+                  ? 'Tekst wstępny przy wysyłaniu dokumentów kandydatowi'
+                  : lang === 'ua'
+                    ? 'Вступний текст при відправці документів / анкети кандидату'
+                    : 'Вступительный текст при отправке документов / анкеты кандидату'}
+              </h2>
+              <p className="mt-0.5 text-xs text-[#6B4C8A]">
+                {lang === 'pl'
+                  ? 'Ten tekst automatycznie dodaje się na początku wiadomości przed listą dokumentów firmy (Компания 1, 2, 5...) w WhatsApp, Viber i Telegram.'
+                  : lang === 'ua'
+                    ? 'Цей текст автоматично додається на початку повідомлення перед списком документів компанії (Компания 1, 2, 5...) при відправці у WhatsApp, Viber чи Telegram.'
+                    : 'Этот текст автоматически подставляется в начале сообщения перед списком документов компании (Компания 1, 2, 5...) при отправке в WhatsApp, Viber или Telegram.'}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleResetHandoverIntro}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-1.5 text-xs font-bold text-[#5B3E82] hover:bg-[#F3E8FF]"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>
+              {lang === 'pl'
+                ? 'Domyślny tekst'
+                : lang === 'ua'
+                  ? 'Стандартний текст'
+                  : 'Сбросить к стандартному'}
+            </span>
+          </button>
+        </div>
+
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-12">
+          <div className="space-y-3 lg:col-span-7">
+            <div>
+              <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                {lang === 'pl'
+                  ? 'Twój tekst powitalny (możesz go dowolnie edytować):'
+                  : lang === 'ua'
+                    ? 'Ваш вступний текст (можете редагувати як завгодно):'
+                    : 'Ваш вступительный текст (можно редактировать как угодно):'}
+              </label>
+              <textarea
+                rows={4}
+                maxLength={1500}
+                value={handoverIntroDraft}
+                onChange={(e) => setHandoverIntroDraft(e.target.value)}
+                placeholder={DEFAULT_HANDOVER_INTRO[lang]}
+                className={`${inputBase} text-sm leading-relaxed`}
+              />
+              <p className="mt-1.5 text-[11px] font-medium text-[#6B4C8A]">
+                {lang === 'pl'
+                  ? 'Wskazówka: możesz użyć słowa «koordynatorowi» lub zmienić na «opiekunowi» / «kuratorowi».'
+                  : lang === 'ua'
+                    ? 'Підказка: слово «координатору» можна залишити або замінити на «куратору» — нижче список документів компанії додасться сам.'
+                    : 'Подсказка: слово «координатору» можно оставить или заменить на «куратору» — список документов компании добавится ниже автоматически.'}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={savingHandoverIntro}
+                onClick={() => void handleSaveHandoverIntroClick()}
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-60"
+              >
+                <Check className="h-4 w-4" />
+                <span>
+                  {lang === 'pl'
+                    ? 'Zapisz tekst wstępny'
+                    : lang === 'ua'
+                      ? 'Зберегти вступний текст'
+                      : 'Сохранить вступительный текст'}
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-300/80 bg-emerald-50/75 p-4 lg:col-span-5">
+            <div className="text-xs font-extrabold text-emerald-950">
+              {lang === 'pl'
+                ? 'Podgląd gotowej wiadomości dla kandydata:'
+                : lang === 'ua'
+                  ? 'Як виглядатиме повідомлення для кандидата:'
+                  : 'Так будет выглядеть сообщение для кандидата:'}
+            </div>
+            <pre className="mt-2.5 max-h-48 overflow-y-auto rounded-xl border border-emerald-200 bg-white/90 p-3 font-sans text-xs leading-relaxed whitespace-pre-wrap text-[#2E1065]">
+              {handoverPreviewMessage}
+            </pre>
+          </div>
+        </div>
+      </section>
+
       {/* Direct Public Agency Contacts */}
       <section className="glass-panel rounded-3xl p-6">
         <div className="flex items-start gap-3 border-b border-purple-200/80 pb-4">

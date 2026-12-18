@@ -140,6 +140,12 @@ export function findMatchingAgency(
   });
 }
 
+export const DEFAULT_HANDOVER_INTRO: Record<Language, string> = {
+  ru: 'Добрый день! Вакансия актуальна. Если она вам подходит, заполните, пожалуйста, необходимые данные для анкеты — я передам их координатору, который будет заниматься вашим дальнейшим оформлением.',
+  ua: 'Добрий день! Вакансія актуальна. Якщо вона вам підходить, заповніть, будь ласка, необхідні дані для анкети — я передам їх координатору, який займатиметься вашим подальшим оформленням.',
+  pl: 'Dzień dobry! Oferta jest aktualna. Jeśli jest dla Pana/Pani odpowiednia, proszę wypełnić niezbędne dane do ankiety — przekażę je koordynatorowi, który zajmie się dalszym procesem zatrudnienia.',
+};
+
 /**
  * Formats a clean, candidate-facing message with the company's handover document checklist.
  * Never includes confidential partner/company identifiers like "Компания 5" or NDA factory names.
@@ -149,26 +155,32 @@ export function buildCandidateDocsMessage(params: {
   vacancyTitle?: string;
   cityName?: string;
   candidateName?: string;
+  customIntro?: string;
   lang: Language;
 }): string {
-  const { checklist, vacancyTitle, cityName, candidateName, lang } = params;
+  const { checklist, vacancyTitle, cityName, candidateName, customIntro, lang } = params;
   const trimmedChecklist = checklist.trim();
   const firstName = candidateName?.trim().split(/\s+/)[0] || '';
 
-  const intro =
-    lang === 'pl'
-      ? firstName
-        ? `Dzień dobry, ${firstName}! Oferta jest aktualna. Proszę wypełnić ankietę, abyśmy mogli przekazać ją dalej do dalszej rejestracji.${vacancyTitle ? `\nOferta: «${vacancyTitle}»${cityName ? ` (${cityName})` : ''}` : ''}`
-        : `Dzień dobry! Oferta jest aktualna. Proszę wypełnić ankietę, abyśmy mogli przekazać ją dalej do dalszej rejestracji.${vacancyTitle ? `\nOferta: «${vacancyTitle}»${cityName ? ` (${cityName})` : ''}` : ''}`
-      : lang === 'ua'
-        ? firstName
-          ? `Добрий день, ${firstName}! Вакансія актуальна. Прошу заповнити анкету, щоб можна було передати її далі для подальшого оформлення.${vacancyTitle ? `\nВакансія: «${vacancyTitle}»${cityName ? ` (${cityName})` : ''}` : ''}`
-          : `Добрий день! Вакансія актуальна. Прошу заповнити анкету, щоб можна було передати її далі для подальшого оформлення.${vacancyTitle ? `\nВакансія: «${vacancyTitle}»${cityName ? ` (${cityName})` : ''}` : ''}`
-        : firstName
-          ? `Добрый день, ${firstName}! Вакансия актуальна. Прошу заполнить анкету, чтобы можно было передать её дальше для дальнейшего оформления.${vacancyTitle ? `\nВакансия: «${vacancyTitle}»${cityName ? ` (${cityName})` : ''}` : ''}`
-          : `Добрый день! Вакансия актуальна. Прошу заполнить анкету, чтобы можно было передать её дальше для дальнейшего оформления.${vacancyTitle ? `\nВакансия: «${vacancyTitle}»${cityName ? ` (${cityName})` : ''}` : ''}`;
+  const baseIntro = (customIntro && customIntro.trim()) || DEFAULT_HANDOVER_INTRO[lang];
+  let intro = baseIntro;
+  if (intro.includes('{name}')) {
+    intro = intro.replace(/\{name\}/g, firstName || (lang === 'pl' ? 'Szanowny Kandydacie' : ''));
+    intro = intro.replace(/\s+,/g, ',').replace(/\s{2,}/g, ' ').trim();
+  }
 
-  return [intro, '', trimmedChecklist].join('\n').trim();
+  const vacancyLine = vacancyTitle
+    ? lang === 'pl'
+      ? `Oferta: «${vacancyTitle}»${cityName ? ` (${cityName})` : ''}`
+      : lang === 'ua'
+        ? `Вакансія: «${vacancyTitle}»${cityName ? ` (${cityName})` : ''}`
+        : `Вакансия: «${vacancyTitle}»${cityName ? ` (${cityName})` : ''}`
+    : '';
+
+  return [intro, vacancyLine, '', trimmedChecklist]
+    .filter((part, idx) => !(idx === 1 && !part))
+    .join('\n')
+    .trim();
 }
 
 export function buildWhatsAppTextLink(phone: string | undefined, text: string): string {

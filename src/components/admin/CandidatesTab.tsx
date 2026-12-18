@@ -93,6 +93,7 @@ interface CandidatesTabProps {
   payouts: CandidatePayout[];
   agencies: PartnerAgency[];
   messageTemplates: RecruiterMessageTemplate[];
+  handoverIntro?: string;
   cities: City[];
   categories: Category[];
   initialSelectedCandidateId: string | null;
@@ -457,6 +458,7 @@ export function CandidatesTab({
   payouts,
   agencies,
   messageTemplates,
+  handoverIntro,
   cities,
   categories,
   initialSelectedCandidateId,
@@ -2571,6 +2573,7 @@ export function CandidatesTab({
                       : selectedCandidate.vacancyTitleSnapshot || undefined,
                     cityName: linkedVacCity ? pickLocalized(linkedVacCity.name, lang) : undefined,
                     candidateName: selectedCandidate.fullName,
+                    customIntro: handoverIntro,
                     lang,
                   });
                   const waHref = buildWhatsAppTextLink(selectedCandidate.phone, docsMessage);

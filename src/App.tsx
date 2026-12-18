@@ -237,6 +237,13 @@ export default function App() {
   const [messageTemplates, setMessageTemplates] = useState<RecruiterMessageTemplate[]>(() =>
     getDefaultMessageTemplates(lang)
   );
+  const [handoverIntro, setHandoverIntro] = useState<string>(() => {
+    try {
+      return localStorage.getItem('helpwork_handover_intro_v1') || '';
+    } catch {
+      return '';
+    }
+  });
   const [leadTracking] = useState<{ leadSource: string; referredBy: string }>(() =>
     captureLeadTrackingFromUrl()
   );
@@ -738,11 +745,19 @@ export default function App() {
     );
 
     const unsubTemplates = subscribePrivateMessageTemplates(
-      (list) => {
+      (list, savedIntro) => {
         if (list && list.length > 0) {
           setMessageTemplates(list);
         } else {
           setMessageTemplates(getDefaultMessageTemplates(lang));
+        }
+        if (typeof savedIntro === 'string') {
+          setHandoverIntro(savedIntro);
+          try {
+            localStorage.setItem('helpwork_handover_intro_v1', savedIntro);
+          } catch {
+            // Ignore storage quota errors
+          }
         }
       },
       handleAdminSubError('private_config/templates')
@@ -1390,8 +1405,20 @@ export default function App() {
   };
 
   const handleSaveMessageTemplates = async (templates: RecruiterMessageTemplate[]) => {
-    await savePrivateMessageTemplatesToCloud(templates);
+    await savePrivateMessageTemplatesToCloud(templates, handoverIntro);
     setMessageTemplates(templates);
+    showToast(dict.admin.settingsTab.saved);
+  };
+
+  const handleSaveHandoverIntro = async (intro: string) => {
+    const cleaned = intro.trim().slice(0, 1500);
+    setHandoverIntro(cleaned);
+    try {
+      localStorage.setItem('helpwork_handover_intro_v1', cleaned);
+    } catch {
+      // Ignore storage quota errors
+    }
+    await savePrivateMessageTemplatesToCloud(messageTemplates, cleaned);
     showToast(dict.admin.settingsTab.saved);
   };
 
@@ -1537,6 +1564,7 @@ export default function App() {
           agencies={agencies}
           payouts={payouts}
           messageTemplates={messageTemplates}
+          handoverIntro={handoverIntro}
           currencyRates={currencyRates}
           onSaveCurrencyRates={handleSaveCurrencyRates}
           onExitToSite={() => setIsAdminView(false)}
@@ -1568,6 +1596,7 @@ export default function App() {
           onSaveContacts={handleSaveContacts}
           onUpdateTelegram={handleUpdateTelegram}
           onSaveMessageTemplates={handleSaveMessageTemplates}
+          onSaveHandoverIntro={handleSaveHandoverIntro}
           onSaveCities={handleSaveCities}
           onSaveCategories={handleSaveCategories}
           onImportDatabase={handleImportDatabase}

@@ -101,6 +101,7 @@
       "properties": {
         "telegram": { "type": "object", "description": "{botToken, chatId, enabled}" },
         "templates": { "type": "array", "description": "Up to 20 recruiter quick message templates {id, title, body}" },
+        "handoverIntro": { "type": "string", "maxLength": 1500, "description": "Editable recruiter intro text prepended when sending candidate handover documents checklist" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["updatedAt"]

@@ -551,7 +551,10 @@ export function subscribePrivateTelegram(
 }
 
 export function subscribePrivateMessageTemplates(
-  onData: (templates: RecruiterMessageTemplate[] | null) => void,
+  onData: (
+    templates: RecruiterMessageTemplate[] | null,
+    handoverIntro?: string
+  ) => void,
   onError?: (err: unknown) => void
 ): Unsubscribe {
   const path = 'private_config/templates';
@@ -559,12 +562,14 @@ export function subscribePrivateMessageTemplates(
     doc(firestoreDb, 'private_config', 'templates'),
     (snap) => {
       if (!snap.exists()) {
-        onData(null);
+        onData(null, '');
         return;
       }
-      const data = snap.data() as { templates?: unknown };
+      const data = snap.data() as { templates?: unknown; handoverIntro?: unknown };
+      const savedIntro =
+        typeof data.handoverIntro === 'string' ? clamp(data.handoverIntro, 1500) : '';
       if (!Array.isArray(data.templates)) {
-        onData(null);
+        onData(null, savedIntro);
         return;
       }
       const cleaned: RecruiterMessageTemplate[] = data.templates
@@ -576,7 +581,7 @@ export function subscribePrivateMessageTemplates(
           body: clamp(String(item.body || ''), 2000),
         }))
         .filter((item) => item.title && item.body);
-      onData(cleaned);
+      onData(cleaned, savedIntro);
     },
     (error) => {
       if (onError) onError(error);
@@ -586,7 +591,8 @@ export function subscribePrivateMessageTemplates(
 }
 
 export async function savePrivateMessageTemplatesToCloud(
-  templates: RecruiterMessageTemplate[]
+  templates: RecruiterMessageTemplate[],
+  handoverIntro?: string
 ): Promise<void> {
   const path = 'private_config/templates';
   const cleaned = templates
@@ -598,10 +604,18 @@ export async function savePrivateMessageTemplatesToCloud(
     }))
     .filter((item) => item.title && item.body);
 
-  const payload = {
+  const payload: {
+    templates: RecruiterMessageTemplate[];
+    handoverIntro?: string;
+    updatedAt: string;
+  } = {
     templates: cleaned,
     updatedAt: new Date().toISOString(),
   };
+
+  if (typeof handoverIntro === 'string') {
+    payload.handoverIntro = clamp(handoverIntro, 1500);
+  }
 
   try {
     await setDoc(doc(firestoreDb, 'private_config', 'templates'), payload);

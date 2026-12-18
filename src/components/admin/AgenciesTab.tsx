@@ -67,6 +67,7 @@ interface AgenciesTabProps {
   agencies: PartnerAgency[];
   payouts: CandidatePayout[];
   vacancyNotes?: Record<string, VacancyPrivateNote>;
+  handoverIntro?: string;
   onSaveAgency: (agency: PartnerAgency) => Promise<void> | void;
   onDeleteAgency: (agencyId: string) => Promise<void> | void;
   onOpenAgencyPayouts: (agencyName: string) => void;
@@ -99,6 +100,7 @@ export function AgenciesTab({
   agencies,
   payouts,
   vacancyNotes = {},
+  handoverIntro,
   onSaveAgency,
   onDeleteAgency,
   onOpenAgencyPayouts,
@@ -377,6 +379,7 @@ export function AgenciesTab({
   const copyChecklistText = async (agency: PartnerAgency) => {
     const text = buildCandidateDocsMessage({
       checklist: agency.candidateChecklist || '',
+      customIntro: handoverIntro,
       lang,
     });
     if (!text) return;
@@ -933,6 +936,7 @@ export function AgenciesTab({
                     (() => {
                       const shareText = buildCandidateDocsMessage({
                         checklist: agency.candidateChecklist || '',
+                        customIntro: handoverIntro,
                         lang,
                       });
                       return (

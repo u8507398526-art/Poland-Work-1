@@ -49,6 +49,7 @@ interface AdminPanelProps {
   agencies: PartnerAgency[];
   payouts: CandidatePayout[];
   messageTemplates: RecruiterMessageTemplate[];
+  handoverIntro: string;
   currencyRates: CurrencyRates;
   onSaveCurrencyRates: (rates: CurrencyRates) => void;
   onExitToSite: () => void;
@@ -86,6 +87,7 @@ interface AdminPanelProps {
   onSaveContacts: (contacts: AgencyContacts) => void;
   onUpdateTelegram: (telegram: TelegramSettings) => void;
   onSaveMessageTemplates: (templates: RecruiterMessageTemplate[]) => Promise<void> | void;
+  onSaveHandoverIntro: (intro: string) => Promise<void> | void;
   onSaveCities: (cities: City[]) => Promise<void> | void;
   onSaveCategories: (categories: Category[]) => void;
   onImportDatabase: (newDb: AppDatabase) => void;
@@ -104,6 +106,7 @@ export function AdminPanel({
   agencies,
   payouts,
   messageTemplates,
+  handoverIntro,
   currencyRates,
   onSaveCurrencyRates,
   onExitToSite,
@@ -126,6 +129,7 @@ export function AdminPanel({
   onSaveContacts,
   onUpdateTelegram,
   onSaveMessageTemplates,
+  onSaveHandoverIntro,
   onSaveCities,
   onSaveCategories,
   onImportDatabase,
@@ -409,6 +413,7 @@ export function AdminPanel({
               candidates={db.candidates}
               vacancyNotes={vacancyNotes}
               agencies={agencies}
+              handoverIntro={handoverIntro}
               cities={db.cities}
               categories={db.categories}
               autoOpenCreate={autoOpenCreateVacancy}
@@ -437,6 +442,7 @@ export function AdminPanel({
               agencies={agencies}
               payouts={payouts}
               messageTemplates={messageTemplates}
+              handoverIntro={handoverIntro}
               cities={db.cities}
               categories={db.categories}
               initialSelectedCandidateId={jumpCandidateId}
@@ -459,6 +465,7 @@ export function AdminPanel({
               agencies={agencies}
               payouts={payouts}
               vacancyNotes={vacancyNotes}
+              handoverIntro={handoverIntro}
               onSaveAgency={onSaveAgency}
               onDeleteAgency={onDeleteAgency}
               onOpenAgencyPayouts={handleOpenAgencyPayouts}
@@ -488,11 +495,13 @@ export function AdminPanel({
               lang={lang}
               db={db}
               messageTemplates={messageTemplates}
+              handoverIntro={handoverIntro}
               currencyRates={currencyRates}
               onSaveCurrencyRates={onSaveCurrencyRates}
               onSaveContacts={onSaveContacts}
               onUpdateTelegram={onUpdateTelegram}
               onSaveMessageTemplates={onSaveMessageTemplates}
+              onSaveHandoverIntro={onSaveHandoverIntro}
               onSaveCities={onSaveCities}
               onSaveCategories={onSaveCategories}
               onImportDatabase={onImportDatabase}
