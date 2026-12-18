@@ -80,6 +80,7 @@ export interface Vacancy {
 export interface VacancyPrivateNote {
   vacancyId: string;
   factoryName: string;
+  agencyName?: string; // strictly admin-only partner company (e.g., "Компания 5") for candidate handover checklists
   note: string;
   maxAgeLimit?: number | null; // strictly admin-only agency age limit (e.g. 45, 50, 55, 60)
   updatedAt: string;
@@ -100,6 +101,7 @@ export interface PartnerAgency {
   defaultPaymentTermDays: number;
   factories: string;
   notes: string;
+  candidateChecklist?: string; // strictly admin-only handover documents/questionnaire checklist to send to candidates
   createdAt: string;
   updatedAt: string;
 }

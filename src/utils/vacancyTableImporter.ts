@@ -37,6 +37,7 @@ export interface ParsedImportedVacancy {
   vacancy: Vacancy;
   privateNote: {
     factoryName: string;
+    agencyName?: string;
     note: string;
     maxAgeLimit: number | null;
   };
@@ -1424,6 +1425,7 @@ export function mapMatrixToImportedVacancies(
       vacancy,
       privateNote: {
         factoryName,
+        agencyName: rawCompany ? rawCompany.slice(0, 200) : '',
         note: privateNoteLines.join('\n').slice(0, 1500),
         maxAgeLimit,
       },

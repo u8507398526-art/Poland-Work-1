@@ -56,14 +56,20 @@ interface AdminPanelProps {
   onLogout: () => void;
   onSaveVacancy: (
     vacancy: Vacancy,
-    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null },
+    privateNote?: {
+      factoryName: string;
+      note: string;
+      maxAgeLimit?: number | null;
+      agencyName?: string;
+    },
     options?: { silent?: boolean }
   ) => Promise<void> | void;
   onSaveVacancyNote: (
     vacancyId: string,
     factoryName: string,
     note: string,
-    maxAgeLimit?: number | null
+    maxAgeLimit?: number | null,
+    agencyName?: string
   ) => void;
   onDuplicateVacancy: (vacancy: Vacancy) => void;
   onToggleArchive: (vacancyId: string) => void;
@@ -398,6 +404,7 @@ export function AdminPanel({
               vacancies={db.vacancies}
               candidates={db.candidates}
               vacancyNotes={vacancyNotes}
+              agencies={agencies}
               cities={db.cities}
               categories={db.categories}
               autoOpenCreate={autoOpenCreateVacancy}
@@ -406,6 +413,7 @@ export function AdminPanel({
               onClearInitialEditVacancy={() => setJumpEditVacancyId(null)}
               onSaveVacancy={onSaveVacancy}
               onSaveVacancyNote={onSaveVacancyNote}
+              onSaveAgency={onSaveAgency}
               onSaveCities={onSaveCities}
               onDuplicateVacancy={onDuplicateVacancy}
               onToggleArchive={onToggleArchive}
@@ -446,6 +454,7 @@ export function AdminPanel({
               lang={lang}
               agencies={agencies}
               payouts={payouts}
+              vacancyNotes={vacancyNotes}
               onSaveAgency={onSaveAgency}
               onDeleteAgency={onDeleteAgency}
               onOpenAgencyPayouts={handleOpenAgencyPayouts}

@@ -5,6 +5,7 @@ import {
   Building2,
   Calendar,
   Check,
+  ClipboardList,
   Copy,
   Edit3,
   ExternalLink,
@@ -38,6 +39,7 @@ import {
   DriverCategory,
   Language,
   LocalizedText,
+  PartnerAgency,
   Vacancy,
   VacancyLocationRequirement,
   VacancyPolishRequirement,
@@ -60,17 +62,24 @@ import {
   formatAcceptedCitizenships,
 } from '../../utils/citizenship';
 import { formatDayMonth, formatSpotsLeft } from '../../utils/dateUtils';
+import {
+  CATALOG_COMPANY_PRESETS,
+  extractCompanyFromNote,
+  findMatchingAgency,
+} from '../../utils/handoverTemplates';
 import { getPublicSiteBaseUrl } from '../../utils/leadSource';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
 import { matchCandidatesForVacancy, ReserveMatchModal } from './ReserveMatchModal';
 import { SocialPostModal } from './SocialPostModal';
 import { VacancyBulkImportModal } from './VacancyBulkImportModal';
+import { VacancyHandoverModal } from './VacancyHandoverModal';
 
 interface VacanciesTabProps {
   lang: Language;
   vacancies: Vacancy[];
   candidates: Candidate[];
   vacancyNotes: Record<string, VacancyPrivateNote>;
+  agencies: PartnerAgency[];
   cities: City[];
   categories: Category[];
   autoOpenCreate?: boolean;
@@ -79,15 +88,22 @@ interface VacanciesTabProps {
   onClearInitialEditVacancy?: () => void;
   onSaveVacancy: (
     vacancy: Vacancy,
-    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null },
+    privateNote?: {
+      factoryName: string;
+      note: string;
+      maxAgeLimit?: number | null;
+      agencyName?: string;
+    },
     options?: { silent?: boolean }
   ) => Promise<void> | void;
   onSaveVacancyNote: (
     vacancyId: string,
     factoryName: string,
     note: string,
-    maxAgeLimit?: number | null
+    maxAgeLimit?: number | null,
+    agencyName?: string
   ) => void;
+  onSaveAgency: (agency: PartnerAgency) => Promise<void> | void;
   onSaveCities: (cities: City[]) => Promise<void> | void;
   onDuplicateVacancy: (vacancy: Vacancy) => void;
   onToggleArchive: (vacancyId: string) => void;
@@ -138,6 +154,7 @@ export function VacanciesTab({
   vacancies,
   candidates,
   vacancyNotes,
+  agencies,
   cities,
   categories,
   autoOpenCreate,
@@ -146,6 +163,7 @@ export function VacanciesTab({
   onClearInitialEditVacancy,
   onSaveVacancy,
   onSaveVacancyNote,
+  onSaveAgency,
   onSaveCities,
   onDuplicateVacancy,
   onToggleArchive,
@@ -167,6 +185,7 @@ export function VacanciesTab({
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'no_sanepid_first' | 'city_asc'>('newest');
   const [postVacancy, setPostVacancy] = useState<Vacancy | null>(null);
   const [matchVacancy, setMatchVacancy] = useState<Vacancy | null>(null);
+  const [handoverVacancy, setHandoverVacancy] = useState<Vacancy | null>(null);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
@@ -174,6 +193,7 @@ export function VacanciesTab({
   // Quick inline private note editor state (right on a CRM vacancy row)
   const [inlineNoteVacancyId, setInlineNoteVacancyId] = useState<string | null>(null);
   const [inlineFactoryDraft, setInlineFactoryDraft] = useState('');
+  const [inlineAgencyDraft, setInlineAgencyDraft] = useState('');
   const [inlineNoteDraft, setInlineNoteDraft] = useState('');
   const [inlineMaxAgeDraft, setInlineMaxAgeDraft] = useState('');
 
@@ -221,8 +241,23 @@ export function VacanciesTab({
   const [acceptedCitizenships, setAcceptedCitizenships] = useState<CitizenshipCode[]>([]);
   const [acceptedCitizenshipOther, setAcceptedCitizenshipOther] = useState('');
   const [privateFactoryName, setPrivateFactoryName] = useState('');
+  const [privateAgencyName, setPrivateAgencyName] = useState('');
   const [privateNote, setPrivateNote] = useState('');
   const [privateMaxAgeLimit, setPrivateMaxAgeLimit] = useState('');
+
+  const companySuggestions = useMemo(() => {
+    const map = new Map<string, string>();
+    agencies.forEach((a) => {
+      const clean = a.name.trim();
+      if (clean) map.set(clean.toLowerCase(), clean);
+    });
+    CATALOG_COMPANY_PRESETS.forEach((p) => {
+      if (!map.has(p.toLowerCase())) map.set(p.toLowerCase(), p);
+    });
+    return Array.from(map.values()).sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true })
+    );
+  }, [agencies]);
 
   const matchCountByVacancy = useMemo(() => {
     const map: Record<string, number> = {};
@@ -415,7 +450,14 @@ export function VacanciesTab({
       const cCode = getCityCountryCode(city);
       if (countryFilter && cCode !== countryFilter) return false;
       const pNote = vacancyNotes[v.id];
-      if (factoryFilter && (pNote?.factoryName?.trim() || '') !== factoryFilter) return false;
+      const linkedCompany = extractCompanyFromNote(pNote);
+      if (
+        factoryFilter &&
+        (pNote?.factoryName?.trim() || '') !== factoryFilter &&
+        linkedCompany.toLowerCase() !== factoryFilter.toLowerCase()
+      ) {
+        return false;
+      }
       if (!q) return true;
       const num = activeVacancyNumberMap[v.id];
       if (isPureNumber && num !== undefined && String(num) === numericQuery) {
@@ -436,6 +478,8 @@ export function VacanciesTab({
         city?.name.ua || '',
         city?.name.pl || '',
         pNote?.factoryName || '',
+        pNote?.agencyName || '',
+        linkedCompany,
         pNote?.note || '',
       ]
         .join(' ')
@@ -509,6 +553,7 @@ export function VacanciesTab({
     const existing = vacancyNotes[vId];
     setInlineNoteVacancyId(vId);
     setInlineFactoryDraft(existing?.factoryName || '');
+    setInlineAgencyDraft(extractCompanyFromNote(existing));
     setInlineNoteDraft(existing?.note || '');
     setInlineMaxAgeDraft(
       typeof existing?.maxAgeLimit === 'number' && existing.maxAgeLimit > 0
@@ -530,7 +575,8 @@ export function VacanciesTab({
       vId,
       inlineFactoryDraft.trim(),
       inlineNoteDraft.trim(),
-      parseAgeLimitInput(inlineMaxAgeDraft)
+      parseAgeLimitInput(inlineMaxAgeDraft),
+      inlineAgencyDraft.trim()
     );
     setInlineNoteVacancyId(null);
   };
@@ -582,6 +628,7 @@ export function VacanciesTab({
     setAcceptedCitizenships([]);
     setAcceptedCitizenshipOther('');
     setPrivateFactoryName('');
+    setPrivateAgencyName('');
     setPrivateNote('');
     setPrivateMaxAgeLimit('');
     setShowAiParser(true);
@@ -642,6 +689,7 @@ export function VacanciesTab({
     setAcceptedCitizenships([...(v.acceptedCitizenships || [])]);
     setAcceptedCitizenshipOther(v.acceptedCitizenshipOther || '');
     setPrivateFactoryName(vacancyNotes[v.id]?.factoryName || '');
+    setPrivateAgencyName(extractCompanyFromNote(vacancyNotes[v.id]));
     setPrivateNote(vacancyNotes[v.id]?.note || '');
     const savedLimit = vacancyNotes[v.id]?.maxAgeLimit;
     setPrivateMaxAgeLimit(typeof savedLimit === 'number' && savedLimit > 0 ? String(savedLimit) : '');
@@ -935,6 +983,7 @@ export function VacanciesTab({
       },
       {
         factoryName: privateFactoryName.trim(),
+        agencyName: privateAgencyName.trim(),
         note: privateNote.trim(),
         maxAgeLimit: parseAgeLimitInput(privateMaxAgeLimit),
       }
@@ -1325,6 +1374,9 @@ export function VacanciesTab({
           const city = cities.find((c) => c.id === v.cityId);
           const category = categories.find((c) => c.id === v.categoryId);
           const pNote = vacancyNotes[v.id];
+          const linkedCompany = extractCompanyFromNote(pNote);
+          const linkedAgency = linkedCompany ? findMatchingAgency(linkedCompany, agencies) : undefined;
+          const hasHandoverChecklist = Boolean(linkedAgency?.candidateChecklist?.trim());
           const isEditingInlineNote = inlineNoteVacancyId === v.id;
           const activeNumber = activeVacancyNumberMap[v.id];
           const isPickedForClient = pickedVacancyIds.includes(v.id);
@@ -1420,6 +1472,28 @@ export function VacanciesTab({
                       </button>
                     ) : null}
 
+                    {/* Dedicated Partner Company Badge if explicit agencyName differs from factoryName */}
+                    {linkedCompany &&
+                    linkedCompany.toLowerCase() !== (pNote?.factoryName || '').trim().toLowerCase() &&
+                    !(pNote?.factoryName || '').toLowerCase().includes(linkedCompany.toLowerCase()) ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setFactoryFilter((prev) =>
+                            prev.toLowerCase() === linkedCompany.toLowerCase() ? '' : linkedCompany
+                          )
+                        }
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-extrabold transition-colors ${
+                          factoryFilter.toLowerCase() === linkedCompany.toLowerCase()
+                            ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                            : 'border-purple-400/70 bg-[#F3E8FF] text-[#6B21A8] hover:border-[#9333EA]'
+                        }`}
+                      >
+                        <Building2 className="h-3 w-3 shrink-0" />
+                        <span>{linkedCompany}</span>
+                      </button>
+                    ) : null}
+
                     <button
                       type="button"
                       onClick={() =>
@@ -1429,17 +1503,17 @@ export function VacanciesTab({
                     >
                       <Building2 className="h-3 w-3 shrink-0" />
                       <span>
-                        {pNote?.factoryName || pNote?.note
+                        {pNote?.factoryName || pNote?.agencyName || pNote?.note
                           ? lang === 'pl'
                             ? 'Edytuj notatkę'
                             : lang === 'ua'
                               ? 'Змінити нотатку'
                               : 'Изм. заметку'
                           : lang === 'pl'
-                            ? '+ Zakład / notatka'
+                            ? '+ Zakład / firma'
                             : lang === 'ua'
-                              ? '+ Завод / нотатка'
-                              : '+ Завод / заметка'}
+                              ? '+ Завод / компанія'
+                              : '+ Завод / компания'}
                       </span>
                     </button>
 
@@ -1603,20 +1677,37 @@ export function VacanciesTab({
                         </button>
                       </div>
 
-                      <input
-                        type="text"
-                        maxLength={200}
-                        value={inlineFactoryDraft}
-                        onChange={(e) => setInlineFactoryDraft(e.target.value)}
-                        placeholder={
-                          lang === 'pl'
-                            ? 'Nazwa zakładu / pracodawcy (np. LG Energy Solution)'
-                            : lang === 'ua'
-                              ? 'Назва заводу / роботодавця (напр. LG Energy Solution)'
-                              : 'Название завода / работодателя (напр. LG Energy Solution)'
-                        }
-                        className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-bold text-[#2E1065] placeholder:font-normal placeholder:text-[#6B4C8A]/80 focus:border-[#9333EA] focus:outline-none"
-                      />
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <input
+                          type="text"
+                          list="vacancy-company-suggestions"
+                          maxLength={200}
+                          value={inlineAgencyDraft}
+                          onChange={(e) => setInlineAgencyDraft(e.target.value)}
+                          placeholder={
+                            lang === 'pl'
+                              ? 'Firma (np. Компания 5) — dla ankiety dokumentów'
+                              : lang === 'ua'
+                                ? 'Компанія (напр. Компания 5) — для списку документів'
+                                : 'Компания (напр. Компания 5) — для анкеты документов'
+                          }
+                          className="w-full rounded-xl border border-purple-300 bg-[#FFF8E6] px-3 py-2 text-xs font-bold text-[#2E1065] placeholder:font-normal placeholder:text-[#6B4C8A]/80 focus:border-[#9333EA] focus:outline-none"
+                        />
+                        <input
+                          type="text"
+                          maxLength={200}
+                          value={inlineFactoryDraft}
+                          onChange={(e) => setInlineFactoryDraft(e.target.value)}
+                          placeholder={
+                            lang === 'pl'
+                              ? 'Nazwa zakładu / pracodawcy (np. LG Energy Solution)'
+                              : lang === 'ua'
+                                ? 'Назва заводу / роботодавця (напр. LG Energy Solution)'
+                                : 'Название завода / работодателя (напр. LG Energy Solution)'
+                          }
+                          className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-bold text-[#2E1065] placeholder:font-normal placeholder:text-[#6B4C8A]/80 focus:border-[#9333EA] focus:outline-none"
+                        />
+                      </div>
 
                       <textarea
                         rows={2}
@@ -1722,6 +1813,43 @@ export function VacanciesTab({
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                     <span>{lang === 'ua' ? 'Редагувати' : lang === 'pl' ? 'Edytuj' : 'Редактировать'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setHandoverVacancy(v)}
+                    title={
+                      lang === 'pl'
+                        ? 'Otwórz listę wymaganych dokumentów / ankietę dla tej firmy i wyślij kandydatowi'
+                        : lang === 'ua'
+                          ? 'Відкрити список документів / анкету для цієї компанії та надіслати кандидату'
+                          : 'Открыть список документов / анкету этой компании и отправить кандидату в WhatsApp / Viber'
+                    }
+                    className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                      hasHandoverChecklist
+                        ? 'border-emerald-500/80 bg-emerald-50 text-emerald-950 hover:bg-emerald-100'
+                        : linkedCompany
+                          ? 'border-purple-400/80 bg-[#F3E8FF] text-[#6B21A8] hover:bg-[#E9D5FF]'
+                          : 'border-amber-600/35 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#9333EA] hover:bg-[#F3E8FF]'
+                    }`}
+                  >
+                    <ClipboardList className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {linkedCompany
+                        ? lang === 'pl'
+                          ? `Dokumenty (${linkedCompany})`
+                          : lang === 'ua'
+                            ? `Документи (${linkedCompany})`
+                            : `Документы (${linkedCompany})`
+                        : lang === 'pl'
+                          ? 'Dokumenty / Firma'
+                          : lang === 'ua'
+                            ? 'Документи / Компанія'
+                            : 'Документы / Компания'}
+                    </span>
+                    {hasHandoverChecklist && (
+                      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-700" />
+                    )}
                   </button>
 
                   <button
@@ -2668,28 +2796,49 @@ export function VacanciesTab({
                       </span>
                     </div>
 
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                        {lang === 'pl'
-                          ? 'Nazwa zakładu / pracodawcy (wewnętrzna)'
-                          : lang === 'ua'
-                            ? 'Назва заводу / роботодавця (внутрішня)'
-                            : 'Название завода / работодателя (внутреннее)'}
-                      </label>
-                      <input
-                        type="text"
-                        maxLength={200}
-                        value={privateFactoryName}
-                        onChange={(e) => setPrivateFactoryName(e.target.value)}
-                        placeholder={
-                          lang === 'pl'
-                            ? 'Np. LG Energy Solution, Biskupice'
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                          {lang === 'pl'
+                            ? 'Firma partnerska / Przekazanie (np. Компания 5)'
                             : lang === 'ua'
-                              ? 'Напр. LG Energy Solution, Biskupice'
-                              : 'Напр. LG Energy Solution, Biskupice'
-                        }
-                        className={inputBase}
-                      />
+                              ? 'Компанія-партнер / Передача (напр. Компания 5)'
+                              : 'Компания-партнёр / Передача (напр. Компания 5)'}
+                        </label>
+                        <input
+                          type="text"
+                          list="vacancy-company-suggestions"
+                          maxLength={200}
+                          value={privateAgencyName}
+                          onChange={(e) => setPrivateAgencyName(e.target.value)}
+                          placeholder="Компания 5"
+                          className={inputBase}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                          {lang === 'pl'
+                            ? 'Nazwa zakładu / pracodawcy (wewnętrzna)'
+                            : lang === 'ua'
+                              ? 'Назва заводу / роботодавця (внутрішня)'
+                              : 'Название завода / работодателя (внутреннее)'}
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={200}
+                          value={privateFactoryName}
+                          onChange={(e) => setPrivateFactoryName(e.target.value)}
+                          placeholder={
+                            lang === 'pl'
+                              ? 'Np. LG Energy Solution, Biskupice'
+                              : lang === 'ua'
+                                ? 'Напр. LG Energy Solution, Biskupice'
+                                : 'Напр. LG Energy Solution, Biskupice'
+                          }
+                          className={inputBase}
+                        />
+                      </div>
                     </div>
 
                     {/* Strictly Private Agency Age Limit (never published on site) */}
@@ -2824,6 +2973,27 @@ export function VacanciesTab({
         lang={lang}
         onClose={() => setMatchVacancy(null)}
         onOpenCandidate={onOpenCandidate}
+        onShowToast={onShowToast}
+      />
+
+      {/* Shared Datalist for Partner Companies (Компания 1..31 + saved agencies) */}
+      <datalist id="vacancy-company-suggestions">
+        {companySuggestions.map((name) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
+
+      {/* Candidate Handover Documents / Questionnaire Modal */}
+      <VacancyHandoverModal
+        vacancy={handoverVacancy}
+        privateNote={handoverVacancy ? vacancyNotes[handoverVacancy.id] : undefined}
+        agencies={agencies}
+        candidates={candidates}
+        cities={cities}
+        lang={lang}
+        onClose={() => setHandoverVacancy(null)}
+        onSaveVacancyNote={onSaveVacancyNote}
+        onSaveAgency={onSaveAgency}
         onShowToast={onShowToast}
       />
 

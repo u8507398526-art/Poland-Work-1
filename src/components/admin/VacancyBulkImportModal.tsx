@@ -55,7 +55,12 @@ interface VacancyBulkImportModalProps {
   onSaveCities: (cities: City[]) => Promise<void> | void;
   onSaveVacancy: (
     vacancy: Vacancy,
-    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null },
+    privateNote?: {
+      factoryName: string;
+      note: string;
+      maxAgeLimit?: number | null;
+      agencyName?: string;
+    },
     options?: { silent?: boolean }
   ) => Promise<void> | void;
   onArchiveVacancy?: (vacancyId: string) => Promise<void> | void;

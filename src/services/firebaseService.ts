@@ -625,6 +625,7 @@ export function subscribeVacancyNotes(
         map[id] = {
           vacancyId: id,
           factoryName: raw.factoryName || '',
+          agencyName: raw.agencyName || '',
           note: raw.note || '',
           maxAgeLimit:
             typeof raw.maxAgeLimit === 'number' && Number.isFinite(raw.maxAgeLimit)
@@ -646,10 +647,12 @@ export async function saveVacancyNoteToCloud(
   vacancyId: string,
   factoryName: string,
   note: string,
-  maxAgeLimit?: number | null
+  maxAgeLimit?: number | null,
+  agencyName?: string
 ): Promise<void> {
   const cleanId = sanitizeId(vacancyId, 'vac');
   const cleanFactory = clamp(factoryName, 200);
+  const cleanAgency = clamp(agencyName || '', 200);
   const cleanNote = clamp(note, 1500);
   const cleanMaxAge =
     maxAgeLimit !== undefined && maxAgeLimit !== null && Number.isFinite(Number(maxAgeLimit))
@@ -659,7 +662,7 @@ export async function saveVacancyNoteToCloud(
   const ref = doc(firestoreDb, 'vacancy_notes', cleanId);
 
   try {
-    if (!cleanFactory && !cleanNote && cleanMaxAge === null) {
+    if (!cleanFactory && !cleanAgency && !cleanNote && cleanMaxAge === null) {
       const existingSnap = await getDoc(ref);
       if (existingSnap.exists()) {
         await deleteDoc(ref);
@@ -670,6 +673,7 @@ export async function saveVacancyNoteToCloud(
     const payload: VacancyPrivateNote = {
       vacancyId: cleanId,
       factoryName: cleanFactory,
+      agencyName: cleanAgency,
       note: cleanNote,
       maxAgeLimit: cleanMaxAge,
       updatedAt: new Date().toISOString(),
@@ -678,6 +682,7 @@ export async function saveVacancyNoteToCloud(
     if (existingSnap.exists()) {
       await updateDoc(ref, {
         factoryName: payload.factoryName,
+        agencyName: payload.agencyName || '',
         note: payload.note,
         maxAgeLimit: payload.maxAgeLimit ?? null,
         updatedAt: payload.updatedAt,
@@ -887,6 +892,7 @@ export function sanitizePartnerAgencyPayload(a: PartnerAgency): PartnerAgency {
     defaultPaymentTermDays: safeTermDays,
     factories: clamp(a.factories, 1000),
     notes: clamp(a.notes, 1500),
+    candidateChecklist: clamp(a.candidateChecklist || '', 4000),
     createdAt: clamp(a.createdAt || nowIso, 64),
     updatedAt: clamp(a.updatedAt || nowIso, 64),
   };
@@ -925,11 +931,12 @@ export function subscribePartnerAgencies(
                 : 14,
             factories: raw.factories || '',
             notes: raw.notes || '',
+            candidateChecklist: raw.candidateChecklist || '',
             createdAt: raw.createdAt || '',
             updatedAt: raw.updatedAt || '',
           } as PartnerAgency;
         })
-        .sort((a, b) => a.name.localeCompare(b.name));
+        .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
       onData(list);
     },
     (error) => {
@@ -959,6 +966,7 @@ export async function savePartnerAgencyToCloud(agency: PartnerAgency): Promise<v
         defaultPaymentTermDays: clean.defaultPaymentTermDays,
         factories: clean.factories,
         notes: clean.notes,
+        candidateChecklist: clean.candidateChecklist || '',
         updatedAt: clean.updatedAt,
       });
     } else {

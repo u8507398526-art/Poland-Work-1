@@ -4,10 +4,14 @@ import {
   ArrowRight,
   Building2,
   CalendarClock,
+  Check,
   CheckCircle2,
+  ClipboardList,
   Clock,
+  Copy,
   Edit3,
   Factory,
+  FileSpreadsheet,
   Lock,
   MessageCircle,
   Phone,
@@ -16,6 +20,7 @@ import {
   Search,
   Send,
   Trash2,
+  Upload,
   UserCheck,
   Users,
   Wallet,
@@ -26,17 +31,31 @@ import {
   Language,
   PartnerAgency,
   PayoutCurrency,
+  VacancyPrivateNote,
 } from '../../types';
 import {
   buildTelegramLink,
   buildWhatsAppLink,
   sanitizePhoneE164,
 } from '../../services/telegramService';
+import {
+  buildCandidateDocsMessage,
+  buildTelegramShareLink,
+  buildViberShareLink,
+  buildWhatsAppTextLink,
+  CATALOG_COMPANY_PRESETS,
+  DEFAULT_CHECKLIST_PLACEHOLDER,
+  extractCompanyFromNote,
+  findMatchingAgency,
+  parseHandoverImportText,
+  ParsedHandoverEntry,
+} from '../../utils/handoverTemplates';
 
 interface AgenciesTabProps {
   lang: Language;
   agencies: PartnerAgency[];
   payouts: CandidatePayout[];
+  vacancyNotes?: Record<string, VacancyPrivateNote>;
   onSaveAgency: (agency: PartnerAgency) => Promise<void> | void;
   onDeleteAgency: (agencyId: string) => Promise<void> | void;
   onOpenAgencyPayouts: (agencyName: string) => void;
@@ -68,6 +87,7 @@ export function AgenciesTab({
   lang,
   agencies,
   payouts,
+  vacancyNotes = {},
   onSaveAgency,
   onDeleteAgency,
   onOpenAgencyPayouts,
@@ -220,6 +240,7 @@ export function AgenciesTab({
 
   const [search, setSearch] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [copiedAgencyId, setCopiedAgencyId] = useState<string | null>(null);
 
   // Modal state
   const [modalOpen, setModalOpen] = useState(false);
@@ -234,8 +255,19 @@ export function AgenciesTab({
   const [draftTermDays, setDraftTermDays] = useState('14');
   const [draftFactories, setDraftFactories] = useState('');
   const [draftNotes, setDraftNotes] = useState('');
+  const [draftChecklist, setDraftChecklist] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  // Bulk handover import modal ("Передача кандидатов" CSV / Excel paste)
+  const [importOpen, setImportOpen] = useState(false);
+  const [importRawText, setImportRawText] = useState('');
+  const [importing, setImporting] = useState(false);
+
+  const parsedImportEntries = useMemo<ParsedHandoverEntry[]>(
+    () => parseHandoverImportText(importRawText),
+    [importRawText]
+  );
 
   // Agencies mentioned in payouts that aren't in partner_agencies yet
   const uncatalogedAgencies = useMemo(() => {
@@ -250,16 +282,88 @@ export function AgenciesTab({
     return Array.from(discovered.values());
   }, [agencies, payouts]);
 
+  // Companies found in vacancy notes or catalog presets that don't have a PartnerAgency card yet
+  const uncatalogedCompanies = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const addIfMissing = (raw: string) => {
+      const clean = raw.trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      if (findMatchingAgency(clean, agencies)) return;
+      seen.add(key);
+      list.push(clean);
+    };
+
+    Object.values(vacancyNotes).forEach((note) => {
+      const extracted = extractCompanyFromNote(note);
+      if (extracted) addIfMissing(extracted);
+    });
+    CATALOG_COMPANY_PRESETS.forEach((preset) => addIfMissing(preset));
+
+    return list.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  }, [agencies, vacancyNotes]);
+
+  // Count how many vacancies in CRM are linked to each agency
+  const vacancyCountByAgencyId = useMemo(() => {
+    const counts: Record<string, number> = {};
+    Object.values(vacancyNotes).forEach((note) => {
+      const label = extractCompanyFromNote(note) || note.factoryName || '';
+      if (!label) return;
+      const matched = findMatchingAgency(label, agencies);
+      if (matched) {
+        counts[matched.id] = (counts[matched.id] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [agencies, vacancyNotes]);
+
   const filteredAgencies = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return agencies;
     return agencies.filter((a) =>
-      [a.name, a.coordinatorName, a.phone, a.messenger, a.factories, a.notes]
+      [
+        a.name,
+        a.coordinatorName,
+        a.phone,
+        a.messenger,
+        a.factories,
+        a.notes,
+        a.candidateChecklist || '',
+      ]
         .join(' ')
         .toLowerCase()
         .includes(q)
     );
   }, [agencies, search]);
+
+  const copyChecklistText = async (agency: PartnerAgency) => {
+    const text = buildCandidateDocsMessage({
+      checklist: agency.candidateChecklist || '',
+      lang,
+    });
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = text;
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      document.body.removeChild(area);
+    }
+    setCopiedAgencyId(agency.id);
+    onShowToast(
+      lang === 'pl'
+        ? 'Skopiowano listę dokumentów!'
+        : lang === 'ua'
+          ? 'Список документів скопійовано!'
+          : 'Список документов скопирован!'
+    );
+    window.setTimeout(() => setCopiedAgencyId((prev) => (prev === agency.id ? null : prev)), 2000);
+  };
 
   const openCreateModal = (prefill?: {
     name?: string;
@@ -267,6 +371,7 @@ export function AgenciesTab({
     currency?: PayoutCurrency;
     termDays?: number;
     factories?: string;
+    candidateChecklist?: string;
   }) => {
     setEditingId(null);
     setEditingCreatedAt('');
@@ -279,6 +384,7 @@ export function AgenciesTab({
     setDraftTermDays(prefill?.termDays && prefill.termDays > 0 ? String(prefill.termDays) : '14');
     setDraftFactories(prefill?.factories || '');
     setDraftNotes('');
+    setDraftChecklist(prefill?.candidateChecklist || '');
     setFormError(null);
     setModalOpen(true);
   };
@@ -295,6 +401,7 @@ export function AgenciesTab({
     setDraftTermDays(agency.defaultPaymentTermDays > 0 ? String(agency.defaultPaymentTermDays) : '14');
     setDraftFactories(agency.factories);
     setDraftNotes(agency.notes);
+    setDraftChecklist(agency.candidateChecklist || '');
     setFormError(null);
     setModalOpen(true);
   };
@@ -327,6 +434,7 @@ export function AgenciesTab({
       defaultPaymentTermDays: safeTerm,
       factories: draftFactories.trim(),
       notes: draftNotes.trim(),
+      candidateChecklist: draftChecklist.trim(),
       createdAt: editingCreatedAt || nowIso,
       updatedAt: nowIso,
     };
@@ -338,6 +446,67 @@ export function AgenciesTab({
       onShowToast(t.savedToast);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleImportFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setImportRawText(reader.result);
+      }
+    };
+    reader.readAsText(file, 'UTF-8');
+    e.target.value = '';
+  };
+
+  const handleApplyHandoverImport = async () => {
+    if (parsedImportEntries.length === 0) return;
+    setImporting(true);
+    try {
+      const nowIso = new Date().toISOString();
+      let idx = 0;
+      for (const entry of parsedImportEntries) {
+        const existing = agencies.find(
+          (a) => a.name.trim().toLowerCase() === entry.name.trim().toLowerCase()
+        );
+        const payload: PartnerAgency = existing
+          ? {
+              ...existing,
+              candidateChecklist: entry.checklist,
+              updatedAt: nowIso,
+            }
+          : {
+              id: `ag-${Date.now()}-${idx}`,
+              name: entry.name,
+              coordinatorName: '',
+              phone: '',
+              messenger: '',
+              defaultAmount: 0,
+              defaultCurrency: 'PLN',
+              defaultPaymentTermDays: 14,
+              factories: '',
+              notes: '',
+              candidateChecklist: entry.checklist,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            };
+        idx++;
+        await onSaveAgency(payload);
+      }
+      setImportOpen(false);
+      setImportRawText('');
+      onShowToast(
+        lang === 'pl'
+          ? `Zapisano ankiety dla ${parsedImportEntries.length} firm!`
+          : lang === 'ua'
+            ? `Збережено анкети для ${parsedImportEntries.length} компаній!`
+            : `Сохранены списки документов для ${parsedImportEntries.length} компаний!`
+      );
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -357,14 +526,31 @@ export function AgenciesTab({
           <p className="mt-1 text-xs font-medium text-[#5B3E82]">{t.subtitle}</p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => openCreateModal()}
-          className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-xs font-bold text-white shadow-sm shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{t.addAgency}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setImportOpen(true)}
+            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-purple-400/80 bg-[#F3E8FF] px-3.5 py-2 text-xs font-extrabold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] whitespace-nowrap"
+          >
+            <FileSpreadsheet className="h-4 w-4" />
+            <span>
+              {lang === 'pl'
+                ? 'Importuj „Przekazanie kandydatów”'
+                : lang === 'ua'
+                  ? 'Завантажити «Передача кандидатів»'
+                  : 'Загрузить «Передача кандидатов»'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => openCreateModal()}
+            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-xs font-bold text-white shadow-sm shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{t.addAgency}</span>
+          </button>
+        </div>
       </div>
 
       {/* Quick Import Banner for agencies already used in Payouts */}
@@ -390,6 +576,43 @@ export function AgenciesTab({
               <span>{p.agencyName}</span>
             </button>
           ))}
+        </div>
+      )}
+
+      {/* Quick-add chips for companies from vacancies/spreadsheet (Компания 1, Компания 2, Компания 5...) */}
+      {uncatalogedCompanies.length > 0 && (
+        <div className="glass-panel space-y-2 rounded-2xl border border-amber-500/40 bg-[#FAF0D7]/80 px-4 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#2E1065]">
+              <ClipboardList className="h-3.5 w-3.5 text-[#9333EA]" />
+              <span>
+                {lang === 'pl'
+                  ? 'Szybkie dodawanie firm z tabeli (kliknij, aby wpisać listę dokumentów):'
+                  : lang === 'ua'
+                    ? 'Швидко додати компанію з таблиці та вказати її список документів:'
+                    : 'Быстро добавить компанию из таблицы и указать её список документов:'}
+              </span>
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {uncatalogedCompanies.map((companyName) => (
+              <button
+                key={companyName}
+                type="button"
+                onClick={() =>
+                  openCreateModal({
+                    name: companyName,
+                    amount: 0,
+                    termDays: 14,
+                  })
+                }
+                className="inline-flex items-center gap-1 rounded-xl border border-purple-300/80 bg-white/90 px-2.5 py-1 text-xs font-bold text-[#2E1065] transition-colors hover:border-[#9333EA] hover:bg-[#9333EA] hover:text-white"
+              >
+                <Plus className="h-3 w-3" />
+                <span>{companyName}</span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -457,7 +680,18 @@ export function AgenciesTab({
                   {/* Top Row: Name + Default Terms */}
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-base font-extrabold text-[#2E1065]">{agency.name}</h3>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="text-base font-extrabold text-[#2E1065]">{agency.name}</h3>
+                        {(vacancyCountByAgencyId[agency.id] || 0) > 0 && (
+                          <span className="rounded-md border border-purple-300 bg-[#F3E8FF] px-2 py-0.5 text-[11px] font-extrabold text-[#6B21A8]">
+                            {lang === 'pl'
+                              ? `Ofert: ${vacancyCountByAgencyId[agency.id]}`
+                              : lang === 'ua'
+                                ? `Вакансій: ${vacancyCountByAgencyId[agency.id]}`
+                                : `Вакансий: ${vacancyCountByAgencyId[agency.id]}`}
+                          </span>
+                        )}
+                      </div>
                       {agency.coordinatorName && (
                         <p className="mt-0.5 text-xs font-semibold text-[#5B3E82]">
                           {t.coordinator}:{' '}
@@ -573,6 +807,104 @@ export function AgenciesTab({
                       </div>
                     </div>
                   </div>
+
+                  {/* Candidate Handover Checklist ("Передача кандидатов") */}
+                  {agency.candidateChecklist?.trim() ? (
+                    (() => {
+                      const shareText = buildCandidateDocsMessage({
+                        checklist: agency.candidateChecklist || '',
+                        lang,
+                      });
+                      return (
+                        <div className="space-y-2 rounded-xl border border-purple-300/90 bg-[#F3E8FF]/70 p-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#6B21A8]">
+                              <ClipboardList className="h-3.5 w-3.5" />
+                              <span>
+                                {lang === 'pl'
+                                  ? 'Dokumenty / Ankieta dla kandydata'
+                                  : lang === 'ua'
+                                    ? 'Передача кандидатів — документи / анкета'
+                                    : 'Передача кандидатов — документы / анкета'}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(agency)}
+                              className="text-[11px] font-bold text-[#7E22CE] underline-offset-2 hover:underline"
+                            >
+                              {t.edit}
+                            </button>
+                          </div>
+
+                          <div className="max-h-32 overflow-y-auto rounded-lg border border-purple-200/80 bg-[#FFF8E6]/90 px-2.5 py-2 text-xs leading-relaxed whitespace-pre-line text-[#2E1065]">
+                            {agency.candidateChecklist}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => copyChecklistText(agency)}
+                              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-[#2E1065] px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-[#4C1D95]"
+                            >
+                              {copiedAgencyId === agency.id ? (
+                                <Check className="h-3 w-3 text-emerald-300" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                              <span>
+                                {lang === 'pl'
+                                  ? 'Kopiuj'
+                                  : lang === 'ua'
+                                    ? 'Скопіювати'
+                                    : 'Скопировать'}
+                              </span>
+                            </button>
+                            <a
+                              href={buildWhatsAppTextLink(undefined, shareText)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-[#166534] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              <span>WhatsApp</span>
+                            </a>
+                            <a
+                              href={buildViberShareLink(shareText)}
+                              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-[#9333EA] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              <span>Viber</span>
+                            </a>
+                            <a
+                              href={buildTelegramShareLink(shareText)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex min-h-[30px] items-center gap-1 rounded-lg bg-[#7E22CE] px-2.5 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                            >
+                              <Send className="h-3 w-3" />
+                              <span>Telegram</span>
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })()
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(agency)}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-purple-400/80 bg-[#F3E8FF]/45 px-3 py-2 text-xs font-bold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#F3E8FF]"
+                    >
+                      <ClipboardList className="h-3.5 w-3.5" />
+                      <span>
+                        {lang === 'pl'
+                          ? '+ Dodaj listę dokumentów / ankietę dla tej firmy'
+                          : lang === 'ua'
+                            ? '+ Додати список документів / анкету для цієї компанії'
+                            : '+ Добавить список документов / анкету (Передача кандидатов)'}
+                      </span>
+                    </button>
+                  )}
 
                   {agency.notes && (
                     <p className="rounded-xl border border-amber-900/15 bg-[#FAF0D7]/90 px-3 py-2 text-xs leading-relaxed text-[#3B1F60] whitespace-pre-line">
@@ -837,6 +1169,40 @@ export function AgenciesTab({
                     </div>
                   </div>
 
+                  {/* Candidate Handover Documents / Questionnaire Checklist */}
+                  <div className="space-y-2 rounded-2xl border border-purple-400/75 bg-[#F3E8FF]/80 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#2E1065]">
+                        <ClipboardList className="h-4 w-4 text-[#7E22CE]" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Przekazanie kandydatów — jakie dokumenty i dane potrzebne'
+                            : lang === 'ua'
+                              ? 'Передача кандидатів — які документи й дані потрібні від людини'
+                              : 'Передача кандидатов — какие документы и анкета нужны от человека'}
+                        </span>
+                      </label>
+                      <span className="font-mono text-[10px] font-bold text-[#6B4C8A]">
+                        {draftChecklist.length}/4000
+                      </span>
+                    </div>
+                    <p className="text-[11px] font-medium text-[#5B3E82]">
+                      {lang === 'pl'
+                        ? 'Ten tekst będziesz mogła 1 kliknięciem skopiować i wysłać kandydatowi na WhatsApp / Viber bezpośrednio z każdej oferty tej firmy.'
+                        : lang === 'ua'
+                          ? 'Цей список можна буде в 1 клік скопіювати й відправити кандидату на WhatsApp / Viber прямо з картки будь-якої вакансії цієї компанії.'
+                          : 'Этот список можно будет в 1 клик скопировать и отправить кандидату в WhatsApp / Viber прямо из карточки любой вакансии этой компании.'}
+                    </p>
+                    <textarea
+                      rows={6}
+                      maxLength={4000}
+                      value={draftChecklist}
+                      onChange={(e) => setDraftChecklist(e.target.value)}
+                      placeholder={DEFAULT_CHECKLIST_PLACEHOLDER[lang]}
+                      className="w-full rounded-xl border border-purple-300 bg-[#FFF8E6] px-3 py-2.5 text-xs leading-relaxed text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:outline-none"
+                    />
+                  </div>
+
                   <div>
                     <label className="mb-1 block text-xs font-bold text-[#2E1065]">
                       {t.factoriesLabel}
@@ -884,6 +1250,185 @@ export function AgenciesTab({
                   </button>
                 </div>
               </form>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Bulk Import Modal for "Передача кандидатов" (CSV or Copy-Paste from Excel/Google Sheets) */}
+      <AnimatePresence>
+        {importOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setImportOpen(false)}
+              className="fixed inset-0 bg-[#2E1065]/45 backdrop-blur-sm"
+            />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 14 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 14 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="glass-panel-strong relative z-10 flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl"
+            >
+              <div className="flex items-center justify-between border-b border-amber-900/15 px-6 py-4">
+                <div className="flex items-center gap-2">
+                  <FileSpreadsheet className="h-5 w-5 text-[#9333EA]" />
+                  <h2 className="text-base font-extrabold text-[#2E1065] sm:text-lg">
+                    {lang === 'pl'
+                      ? 'Importuj zakładkę „Przekazanie kandydatów”'
+                      : lang === 'ua'
+                        ? 'Завантажити вкладку «Передача кандидатів»'
+                        : 'Загрузить вкладку «Передача кандидатов»'}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(false)}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-4 overflow-y-auto p-6">
+                <div className="rounded-2xl border border-purple-300/80 bg-[#F3E8FF]/70 p-3.5 text-xs leading-relaxed text-[#3B1F60]">
+                  <p className="font-bold text-[#2E1065]">
+                    {lang === 'pl'
+                      ? '2 proste sposoby:'
+                      : lang === 'ua'
+                        ? '2 простих способи:'
+                        : '2 простых способа загрузить анкеты всех компаний сразу:'}
+                  </p>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                    <li>
+                      {lang === 'pl'
+                        ? 'Zaznacz całą tabelę w Excelu / Google Sheets (Ctrl+C) i wklej w pole poniżej (Ctrl+V).'
+                        : lang === 'ua'
+                          ? 'Виділіть вкладку «Передача кандидатів» в Excel / Google Таблиці (Ctrl+C) і вставте в поле нижче (Ctrl+V).'
+                          : 'Выделите вкладку «Передача кандидатов» в Excel / Google Таблице (Ctrl+C) и вставьте в поле ниже (Ctrl+V).'}
+                    </li>
+                    <li>
+                      {lang === 'pl'
+                        ? 'Lub zapisz tę zakładkę jako plik CSV i wgraj przyciskiem poniżej.'
+                        : lang === 'ua'
+                          ? 'Або збережіть цю вкладку як файл CSV і завантажте кнопкою нижче.'
+                          : 'Или сохраните вкладку как файл CSV и загрузите кнопкой ниже.'}
+                    </li>
+                  </ul>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-xl border border-purple-400 bg-[#FAF0D7] px-3.5 py-2 text-xs font-extrabold text-[#6B21A8] transition-colors hover:bg-[#F3E8FF]">
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Wybierz plik CSV'
+                        : lang === 'ua'
+                          ? 'Вибрати файл CSV'
+                          : 'Выбрать файл CSV'}
+                    </span>
+                    <input
+                      type="file"
+                      accept=".csv,.tsv,.txt"
+                      onChange={handleImportFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                  {importRawText && (
+                    <button
+                      type="button"
+                      onClick={() => setImportRawText('')}
+                      className="rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-bold text-[#5B3E82]"
+                    >
+                      {lang === 'pl' ? 'Wyczyść' : lang === 'ua' ? 'Очистити' : 'Очистить'}
+                    </button>
+                  )}
+                </div>
+
+                <textarea
+                  rows={7}
+                  value={importRawText}
+                  onChange={(e) => setImportRawText(e.target.value)}
+                  placeholder={`Вставьте сюда таблицу из Excel / Google Sheets или текст вида:\n\nКомпания 1\nФИО, дата рождения, фото паспорта...\n\nКомпания 5\nФИО латиницей, PESEL, дата приезда...`}
+                  className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 text-xs leading-relaxed text-[#2E1065] placeholder:text-[#8E73B0] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
+                />
+
+                {parsedImportEntries.length > 0 && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-extrabold text-emerald-900">
+                      ✅{' '}
+                      {lang === 'pl'
+                        ? `Rozpoznano firm: ${parsedImportEntries.length}`
+                        : lang === 'ua'
+                          ? `Розпізнано компаній: ${parsedImportEntries.length}`
+                          : `Распознано компаний: ${parsedImportEntries.length}`}
+                    </div>
+                    <div className="max-h-48 space-y-2 overflow-y-auto pr-1">
+                      {parsedImportEntries.map((entry, idx) => {
+                        const exists = agencies.some(
+                          (a) => a.name.trim().toLowerCase() === entry.name.trim().toLowerCase()
+                        );
+                        return (
+                          <div
+                            key={`${entry.name}-${idx}`}
+                            className="rounded-xl border border-purple-200 bg-[#FFF8E6] p-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-extrabold text-[#2E1065]">
+                                {entry.name}
+                              </span>
+                              <span
+                                className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                  exists
+                                    ? 'bg-purple-100 text-[#6B21A8]'
+                                    : 'bg-emerald-100 text-emerald-900'
+                                }`}
+                              >
+                                {exists ? 'Обновит анкету' : 'Создаст карточку'}
+                              </span>
+                            </div>
+                            <p className="mt-1 line-clamp-2 text-[11px] whitespace-pre-line text-[#5B3E82]">
+                              {entry.checklist}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 border-t border-amber-900/15 bg-[#EFE1B8]/90 px-6 py-4">
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(false)}
+                  className="min-h-[40px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-xs font-bold text-[#5B3E82]"
+                >
+                  {t.cancel}
+                </button>
+                <button
+                  type="button"
+                  disabled={importing || parsedImportEntries.length === 0}
+                  onClick={handleApplyHandoverImport}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-xs font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-50"
+                >
+                  <Save className="h-4 w-4" />
+                  <span>
+                    {lang === 'pl'
+                      ? `Zapisz (${parsedImportEntries.length})`
+                      : lang === 'ua'
+                        ? `Зберегти (${parsedImportEntries.length})`
+                        : `Сохранить в базу (${parsedImportEntries.length})`}
+                  </span>
+                </button>
+              </div>
             </motion.div>
           </div>
         )}

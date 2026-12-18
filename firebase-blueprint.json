@@ -122,6 +122,7 @@
       "properties": {
         "vacancyId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "factoryName": { "type": "string", "maxLength": 200 },
+        "agencyName": { "type": "string", "maxLength": 200, "description": "Strictly admin-only partner company name (e.g. Компания 5) linked to candidate handover checklist" },
         "note": { "type": "string", "maxLength": 1500 },
         "maxAgeLimit": { "type": "number", "description": "Strictly admin-only agency age limit (18..80) or null" },
         "updatedAt": { "type": "string", "maxLength": 64 }
@@ -169,6 +170,7 @@
         "defaultPaymentTermDays": { "type": "number" },
         "factories": { "type": "string", "maxLength": 1000 },
         "notes": { "type": "string", "maxLength": 1500 },
+        "candidateChecklist": { "type": "string", "maxLength": 4000, "description": "Strictly admin-only candidate handover documents/questionnaire checklist for this company" },
         "createdAt": { "type": "string", "maxLength": 64 },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },

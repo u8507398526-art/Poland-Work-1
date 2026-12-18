@@ -1290,7 +1290,12 @@ export default function App() {
   // Cloud Admin mutation handlers
   const handleSaveVacancy = async (
     vacancy: Vacancy,
-    privateNote?: { factoryName: string; note: string; maxAgeLimit?: number | null },
+    privateNote?: {
+      factoryName: string;
+      note: string;
+      maxAgeLimit?: number | null;
+      agencyName?: string;
+    },
     options?: { silent?: boolean }
   ) => {
     await saveVacancyToCloud(vacancy);
@@ -1299,7 +1304,8 @@ export default function App() {
         vacancy.id,
         privateNote.factoryName,
         privateNote.note,
-        privateNote.maxAgeLimit
+        privateNote.maxAgeLimit,
+        privateNote.agencyName
       );
     }
     if (!options?.silent) {
@@ -1311,9 +1317,10 @@ export default function App() {
     vacancyId: string,
     factoryName: string,
     note: string,
-    maxAgeLimit?: number | null
+    maxAgeLimit?: number | null,
+    agencyName?: string
   ) => {
-    await saveVacancyNoteToCloud(vacancyId, factoryName, note, maxAgeLimit);
+    await saveVacancyNoteToCloud(vacancyId, factoryName, note, maxAgeLimit, agencyName);
     showToast(dict.admin.settingsTab.saved);
   };
 
@@ -1333,13 +1340,17 @@ export default function App() {
     const existingNote = vacancyNotes[vacancy.id];
     if (
       existingNote &&
-      (existingNote.factoryName || existingNote.note || existingNote.maxAgeLimit)
+      (existingNote.factoryName ||
+        existingNote.agencyName ||
+        existingNote.note ||
+        existingNote.maxAgeLimit)
     ) {
       await saveVacancyNoteToCloud(
         newId,
         existingNote.factoryName,
         existingNote.note,
-        existingNote.maxAgeLimit
+        existingNote.maxAgeLimit,
+        existingNote.agencyName
       );
     }
     showToast(dict.admin.vacanciesTab.duplicate);

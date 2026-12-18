@@ -9,6 +9,7 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
+  ClipboardList,
   Clock,
   Copy,
   Download,
@@ -66,6 +67,13 @@ import {
 } from '../../utils/citizenship';
 import { LEAD_CHANNELS, getLeadSourceLabel } from '../../utils/leadSource';
 import { buildArrivalMemoText } from '../../utils/arrivalMemo';
+import {
+  buildCandidateDocsMessage,
+  buildViberShareLink,
+  buildWhatsAppTextLink,
+  extractCompanyFromNote,
+  findMatchingAgency,
+} from '../../utils/handoverTemplates';
 import { renderTemplateForCandidate } from '../../utils/messageTemplates';
 import {
   buildTelegramLink,
@@ -786,6 +794,13 @@ export function CandidatesTab({
     [selectedCandidate, payoutsByCandidateId]
   );
 
+  const agenciesWithChecklists = useMemo(
+    () => agencies.filter((a) => Boolean(a.candidateChecklist?.trim())),
+    [agencies]
+  );
+
+  const [selectedHandoverAgencyId, setSelectedHandoverAgencyId] = useState<string>('');
+
   const existingAgencies = useMemo(() => {
     const set = new Set<string>();
     agencies.forEach((a) => {
@@ -838,9 +853,20 @@ export function CandidatesTab({
       setShowAgencyCardPreview(false);
 
       const linkedPayout = payoutsByCandidateId[selectedCandidate.id] || null;
-      const defaultFactory =
-        (selectedCandidate.vacancyId && vacancyNotes[selectedCandidate.vacancyId]?.factoryName) ||
-        '';
+      const linkedNote = selectedCandidate.vacancyId
+        ? vacancyNotes[selectedCandidate.vacancyId]
+        : undefined;
+      const defaultFactory = linkedNote?.factoryName || '';
+      const linkedCompany = extractCompanyFromNote(linkedNote);
+      const matchedHandoverAgency = linkedCompany
+        ? findMatchingAgency(linkedCompany, agencies)
+        : undefined;
+      if (matchedHandoverAgency?.candidateChecklist?.trim()) {
+        setSelectedHandoverAgencyId(matchedHandoverAgency.id);
+      } else {
+        setSelectedHandoverAgencyId(agenciesWithChecklists[0]?.id || '');
+      }
+
       const arr = linkedPayout?.arrivalDate || '';
       const emp = linkedPayout?.employmentDate || '';
       const termNum = linkedPayout?.paymentTermDays || 0;
@@ -848,7 +874,7 @@ export function CandidatesTab({
       const computedDue =
         linkedPayout?.dueDate || (termNum > 0 ? addDaysToIsoDate(emp || arr, termNum) : '');
 
-      setDraftPayoutAgency(linkedPayout?.agencyName || '');
+      setDraftPayoutAgency(linkedPayout?.agencyName || linkedCompany || '');
       setDraftPayoutAmount(linkedPayout && linkedPayout.amount > 0 ? String(linkedPayout.amount) : '');
       setDraftPayoutCurrency(linkedPayout?.currency || 'PLN');
       setDraftPayoutWorkStage(linkedPayout?.workStage || 'departed');
@@ -861,7 +887,7 @@ export function CandidatesTab({
       setDraftPayoutFactory(linkedPayout?.factoryName || defaultFactory);
       setDraftPayoutNote(linkedPayout?.note || '');
     }
-  }, [selectedCandidate, payoutsByCandidateId, vacancyNotes]);
+  }, [selectedCandidate, payoutsByCandidateId, vacancyNotes, agencies, agenciesWithChecklists]);
 
   useEffect(() => {
     if (initialMatchCandidateId) {
@@ -2526,6 +2552,142 @@ export function CandidatesTab({
                     )}
                   </div>
                 ) : null}
+
+                {/* Per-Company Handover Documents Quick-Send ("Передача кандидатов") */}
+                {agenciesWithChecklists.length > 0 && (() => {
+                  const activeHandoverAgency =
+                    agenciesWithChecklists.find((a) => a.id === selectedHandoverAgencyId) ||
+                    agenciesWithChecklists[0];
+                  const linkedVac = selectedCandidate.vacancyId
+                    ? vacancies.find((v) => v.id === selectedCandidate.vacancyId)
+                    : undefined;
+                  const linkedVacCity = linkedVac
+                    ? cities.find((c) => c.id === linkedVac.cityId)
+                    : undefined;
+                  const docsMessage = buildCandidateDocsMessage({
+                    checklist: activeHandoverAgency.candidateChecklist || '',
+                    vacancyTitle: linkedVac
+                      ? pickLocalized(linkedVac.title, lang)
+                      : selectedCandidate.vacancyTitleSnapshot || undefined,
+                    cityName: linkedVacCity ? pickLocalized(linkedVacCity.name, lang) : undefined,
+                    candidateName: selectedCandidate.fullName,
+                    lang,
+                  });
+                  const waHref = buildWhatsAppTextLink(selectedCandidate.phone, docsMessage);
+                  const viberHref = buildViberShareLink(docsMessage);
+                  const tgHref = buildTelegramLink(
+                    selectedCandidate.telegramUsername,
+                    selectedCandidate.phone
+                  );
+
+                  return (
+                    <div className="space-y-2.5 rounded-2xl border border-emerald-500/50 bg-emerald-50/75 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-950">
+                          <ClipboardList className="h-4 w-4 text-emerald-700" />
+                          <span>
+                            {lang === 'pl'
+                              ? 'Wyślij listę dokumentów (Przekazanie kandydata)'
+                              : lang === 'ua'
+                                ? 'Надіслати список документів (Передача кандидата)'
+                                : 'Отправить список документов (Передача кандидата)'}
+                          </span>
+                        </div>
+                        <span className="rounded-md border border-emerald-400/70 bg-white/90 px-2 py-0.5 text-[10px] font-bold text-emerald-900">
+                          {activeHandoverAgency.name}
+                        </span>
+                      </div>
+
+                      {agenciesWithChecklists.length > 1 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {agenciesWithChecklists.map((ag) => {
+                            const active = ag.id === activeHandoverAgency.id;
+                            return (
+                              <button
+                                key={ag.id}
+                                type="button"
+                                onClick={() => setSelectedHandoverAgencyId(ag.id)}
+                                className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition-colors ${
+                                  active
+                                    ? 'border-emerald-700 bg-emerald-700 text-white'
+                                    : 'border-emerald-300 bg-white/90 text-emerald-950 hover:border-emerald-600'
+                                }`}
+                              >
+                                {ag.name}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      <div className="max-h-28 overflow-y-auto rounded-xl border border-emerald-300/80 bg-[#FFF8E6]/95 p-2.5 text-[11px] leading-relaxed whitespace-pre-line text-[#2E1065]">
+                        {activeHandoverAgency.candidateChecklist}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleCopyTemplate(
+                              `Документы (${activeHandoverAgency.name})`,
+                              docsMessage
+                            )
+                          }
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#2E1065] px-3 py-1 text-[11px] font-extrabold text-white hover:bg-[#4C1D95]"
+                        >
+                          <Copy className="h-3 w-3" />
+                          <span>
+                            {lang === 'pl'
+                              ? 'Kopiuj'
+                              : lang === 'ua'
+                                ? 'Скопіювати'
+                                : 'Скопировать'}
+                          </span>
+                        </button>
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#166534] px-3 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                        >
+                          <MessageCircle className="h-3 w-3" />
+                          <span>WhatsApp</span>
+                        </a>
+                        <a
+                          href={viberHref}
+                          onClick={() =>
+                            handleCopyTemplate(
+                              `Документы (${activeHandoverAgency.name})`,
+                              docsMessage
+                            )
+                          }
+                          className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#9333EA] px-3 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                        >
+                          <MessageCircle className="h-3 w-3" />
+                          <span>Viber</span>
+                        </a>
+                        {tgHref && (
+                          <a
+                            href={tgHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() =>
+                              handleCopyTemplate(
+                                `Документы (${activeHandoverAgency.name})`,
+                                docsMessage
+                              )
+                            }
+                            title="Скопировать текст и открыть Telegram кандидата"
+                            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-[#7E22CE] px-3 py-1 text-[11px] font-bold text-white hover:opacity-90"
+                          >
+                            <Send className="h-3 w-3" />
+                            <span>Telegram</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Quick Personalized Message Templates (Editable Library + Docs + Arrival Memo) */}
                 <div className="space-y-2.5 rounded-2xl border border-amber-900/20 bg-[#F3E4BE]/85 p-4">
