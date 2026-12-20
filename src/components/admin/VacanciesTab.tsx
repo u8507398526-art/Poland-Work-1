@@ -71,7 +71,10 @@ import { getPublicSiteBaseUrl } from '../../utils/leadSource';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
 import { matchCandidatesForVacancy, ReserveMatchModal } from './ReserveMatchModal';
 import { SocialPostModal } from './SocialPostModal';
-import { VacancyBulkImportModal } from './VacancyBulkImportModal';
+import {
+  GOOGLE_SHEET_URL_STORAGE_KEY,
+  VacancyBulkImportModal,
+} from './VacancyBulkImportModal';
 import { VacancyHandoverModal } from './VacancyHandoverModal';
 
 interface VacanciesTabProps {
@@ -190,6 +193,14 @@ export function VacanciesTab({
   const [matchVacancy, setMatchVacancy] = useState<Vacancy | null>(null);
   const [handoverVacancy, setHandoverVacancy] = useState<Vacancy | null>(null);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [bulkAutoSyncGoogle, setBulkAutoSyncGoogle] = useState(false);
+  const [savedGoogleSheetUrl, setSavedGoogleSheetUrl] = useState<string>(() => {
+    try {
+      return (window.localStorage.getItem(GOOGLE_SHEET_URL_STORAGE_KEY) || '').trim();
+    } catch {
+      return '';
+    }
+  });
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
 
@@ -1141,18 +1152,48 @@ export function VacanciesTab({
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {savedGoogleSheetUrl && (
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkAutoSyncGoogle(true);
+                  setBulkImportOpen(true);
+                }}
+                className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-3.5 py-2 text-sm font-bold text-white shadow-sm transition-colors hover:from-emerald-700 hover:to-teal-700 whitespace-nowrap"
+                title={
+                  lang === 'pl'
+                    ? 'Pobierz aktualną tabelę prosto z Google Sheets'
+                    : lang === 'ua'
+                      ? 'Підтягнути свіжі вакансії та громадянства з Google Таблиці'
+                      : 'Подтянуть свежие вакансии и гражданства из Google Таблицы'
+                }
+              >
+                <RefreshCw className="h-4 w-4" />
+                <span>
+                  {lang === 'pl'
+                    ? 'Odśwież z Google Sheets'
+                    : lang === 'ua'
+                      ? 'Оновити з Google Таблиці'
+                      : 'Обновить из Google Таблицы'}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
-              onClick={() => setBulkImportOpen(true)}
+              onClick={() => {
+                setBulkAutoSyncGoogle(false);
+                setBulkImportOpen(true);
+              }}
               className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border border-emerald-500/60 bg-emerald-50 px-3.5 py-2 text-sm font-bold text-emerald-900 shadow-xs transition-colors hover:bg-emerald-100 whitespace-nowrap"
             >
               <FileSpreadsheet className="h-4 w-4 text-emerald-700" />
               <span>
                 {lang === 'pl'
-                  ? 'Import z Excel / CSV'
+                  ? 'Google Sheets / Excel'
                   : lang === 'ua'
-                    ? 'Імпорт з Excel / CSV'
-                    : 'Импорт из Excel / CSV'}
+                    ? 'Google Таблиця / Excel'
+                    : 'Google Таблица / Excel'}
               </span>
             </button>
 
@@ -3089,7 +3130,7 @@ export function VacanciesTab({
         onShowToast={onShowToast}
       />
 
-      {/* Bulk Excel (.xlsx) / CSV Vacancy Importer Modal */}
+      {/* Bulk Google Sheets / Excel (.xlsx) / CSV Vacancy Importer Modal */}
       <VacancyBulkImportModal
         isOpen={bulkImportOpen}
         lang={lang}
@@ -3097,7 +3138,12 @@ export function VacanciesTab({
         categories={categories}
         existingVacancies={vacancies}
         vacancyNotes={vacancyNotes}
-        onClose={() => setBulkImportOpen(false)}
+        autoSyncSavedSheet={bulkAutoSyncGoogle}
+        onSavedSheetUrlChange={(url) => setSavedGoogleSheetUrl(url)}
+        onClose={() => {
+          setBulkImportOpen(false);
+          setBulkAutoSyncGoogle(false);
+        }}
         onSaveCities={onSaveCities}
         onSaveVacancy={onSaveVacancy}
         onArchiveVacancy={onToggleArchive}

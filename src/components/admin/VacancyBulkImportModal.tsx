@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -11,6 +11,7 @@ import {
   ChevronUp,
   Eye,
   FileSpreadsheet,
+  Link2,
   Loader2,
   Lock,
   MapPin,
@@ -24,6 +25,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { auth } from '../../firebase';
 import { pickLocalized, translations } from '../../i18n/translations';
 import {
   Category,
@@ -49,6 +51,8 @@ import {
   SpreadsheetSheet,
 } from '../../utils/vacancyTableImporter';
 
+export const GOOGLE_SHEET_URL_STORAGE_KEY = 'helpwork_google_sheet_sync_url_v1';
+
 interface VacancyBulkImportModalProps {
   isOpen: boolean;
   lang: Language;
@@ -56,6 +60,8 @@ interface VacancyBulkImportModalProps {
   categories: Category[];
   existingVacancies: Vacancy[];
   vacancyNotes?: Record<string, VacancyPrivateNote>;
+  autoSyncSavedSheet?: boolean;
+  onSavedSheetUrlChange?: (url: string) => void;
   onClose: () => void;
   onSaveCities: (cities: City[]) => Promise<void> | void;
   onSaveVacancy: (
@@ -74,6 +80,14 @@ interface VacancyBulkImportModalProps {
 
 const MAX_FIRESTORE_CITIES = 60;
 
+function readSavedGoogleSheetUrl(): string {
+  try {
+    return (window.localStorage.getItem(GOOGLE_SHEET_URL_STORAGE_KEY) || '').trim();
+  } catch {
+    return '';
+  }
+}
+
 export function VacancyBulkImportModal({
   isOpen,
   lang,
@@ -81,6 +95,8 @@ export function VacancyBulkImportModal({
   categories,
   existingVacancies,
   vacancyNotes = {},
+  autoSyncSavedSheet = false,
+  onSavedSheetUrlChange,
   onClose,
   onSaveCities,
   onSaveVacancy,
@@ -89,6 +105,7 @@ export function VacancyBulkImportModal({
 }: VacancyBulkImportModalProps) {
   const dict = translations[lang];
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const autoSyncTriggeredRef = useRef<boolean>(false);
 
   const [fileName, setFileName] = useState<string>('');
   const [sheets, setSheets] = useState<SpreadsheetSheet[]>([]);
@@ -96,6 +113,10 @@ export function VacancyBulkImportModal({
   const [parsingFile, setParsingFile] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+
+  const [googleSheetUrl, setGoogleSheetUrl] = useState<string>(() => readSavedGoogleSheetUrl());
+  const [syncingGoogleSheet, setSyncingGoogleSheet] = useState(false);
+  const [lastSyncedTime, setLastSyncedTime] = useState<string>('');
 
   const activeSheet = sheets[activeSheetIdx] || null;
   const rawMatrix = activeSheet?.matrix || null;
@@ -625,6 +646,137 @@ export function VacancyBulkImportModal({
     }
   };
 
+  const handleSyncFromGoogleSheet = async (overrideUrl?: string) => {
+    const targetUrl = (overrideUrl ?? googleSheetUrl).trim();
+    if (!targetUrl) {
+      setParseError(
+        lang === 'pl'
+          ? 'Wklej link do Arkusza Google (https://docs.google.com/spreadsheets/d/...).'
+          : lang === 'ua'
+            ? 'Вставте посилання на Google Таблицю (https://docs.google.com/spreadsheets/d/...).'
+            : 'Вставьте ссылку на Google Таблицу (https://docs.google.com/spreadsheets/d/...).'
+      );
+      return;
+    }
+
+    if (!/^https:\/\/docs\.google\.com\/spreadsheets\/d\//i.test(targetUrl)) {
+      setParseError(
+        lang === 'pl'
+          ? 'Link musi zaczynać się od https://docs.google.com/spreadsheets/d/...'
+          : lang === 'ua'
+            ? 'Посилання має починатися з https://docs.google.com/spreadsheets/d/...'
+            : 'Ссылка должна начинаться с https://docs.google.com/spreadsheets/d/...'
+      );
+      return;
+    }
+
+    setSyncingGoogleSheet(true);
+    setParseError(null);
+    setImportResult(null);
+
+    try {
+      const idToken = await auth.currentUser?.getIdToken();
+      if (!idToken) {
+        throw new Error(
+          lang === 'pl'
+            ? 'Zaloguj się jako administrator CRM, aby pobrać arkusz.'
+            : lang === 'ua'
+              ? 'Увійдіть як адміністратор CRM, щоб завантажити таблицю.'
+              : 'Войдите как администратор CRM, чтобы загрузить таблицу.'
+        );
+      }
+
+      const res = await fetch('/api/fetch-google-sheet', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ url: targetUrl }),
+      });
+
+      const payload = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        fileName?: string;
+        mimeType?: string;
+        dataBase64?: string;
+      };
+
+      if (!res.ok || !payload.dataBase64) {
+        throw new Error(
+          payload.error ||
+            (lang === 'pl'
+              ? 'Nie udało się pobrać Arkusza Google. Sprawdź dostęp „Każdy, kto ma link — Przeglądający”.'
+              : lang === 'ua'
+                ? 'Не вдалося завантажити Google Таблицю. Перевірте доступ «Усі, хто має посилання — Читач».'
+                : 'Не удалось загрузить Google Таблицу. Проверьте доступ «Все, у кого есть ссылка — Читатель».')
+        );
+      }
+
+      // Decode base64 bytes into a File object and pass into the existing multi-sheet parser
+      const binaryStr = window.atob(payload.dataBase64);
+      const bytes = new Uint8Array(binaryStr.length);
+      for (let i = 0; i < binaryStr.length; i += 1) {
+        bytes[i] = binaryStr.charCodeAt(i);
+      }
+      const fetchedFile = new File([bytes], payload.fileName || 'google-sheet.xlsx', {
+        type:
+          payload.mimeType ||
+          'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+
+      try {
+        window.localStorage.setItem(GOOGLE_SHEET_URL_STORAGE_KEY, targetUrl);
+      } catch {
+        // Ignore restricted storage
+      }
+      setGoogleSheetUrl(targetUrl);
+      onSavedSheetUrlChange?.(targetUrl);
+
+      await handleFile(fetchedFile);
+
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      setLastSyncedTime(`${hh}:${mm}`);
+
+      onShowToast(
+        lang === 'pl'
+          ? 'Pobrano świeże dane z Google Sheets!'
+          : lang === 'ua'
+            ? 'Свіжі дані завантажено з Google Таблиць!'
+            : 'Свежие данные загружены из Google Таблиц!'
+      );
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : lang === 'pl'
+            ? 'Błąd połączenia z Google Sheets.'
+            : lang === 'ua'
+              ? 'Помилка завантаження Google Таблиці.'
+              : 'Ошибка загрузки Google Таблицы.';
+      setParseError(msg);
+    } finally {
+      setSyncingGoogleSheet(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isOpen) {
+      autoSyncTriggeredRef.current = false;
+      return;
+    }
+    if (autoSyncSavedSheet && !autoSyncTriggeredRef.current) {
+      const saved = (googleSheetUrl || readSavedGoogleSheetUrl()).trim();
+      if (saved) {
+        autoSyncTriggeredRef.current = true;
+        void handleSyncFromGoogleSheet(saved);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, autoSyncSavedSheet]);
+
   const toggleRowSelection = (rowKey: string) => {
     setSelectedKeys((prev) => {
       const next = new Set(prev);
@@ -819,10 +971,10 @@ export function VacancyBulkImportModal({
                 <div className="min-w-0">
                   <h2 className="truncate text-base font-extrabold text-[#2E1065] sm:text-lg">
                     {lang === 'pl'
-                      ? 'Import ofert z Excel (.xlsx) lub CSV'
+                      ? 'Google Sheets / Excel (.xlsx) / CSV'
                       : lang === 'ua'
-                        ? 'Імпорт вакансій з Excel (.xlsx) або CSV'
-                        : 'Импорт вакансий из Excel (.xlsx) или CSV'}
+                        ? 'Google Таблиця / Excel (.xlsx) / CSV'
+                        : 'Google Таблица / Excel (.xlsx) / CSV'}
                   </h2>
                   <p className="truncate text-xs text-[#6B4C8A]">
                     {lang === 'pl'
@@ -856,7 +1008,108 @@ export function VacancyBulkImportModal({
 
             {/* Body */}
             {!rawMatrix ? (
-              <div className="flex-1 overflow-y-auto p-6 sm:p-10">
+              <div className="flex-1 overflow-y-auto p-5 sm:p-8">
+                <div className="mx-auto max-w-2xl space-y-5">
+                  {/* Direct Google Sheets Link Sync Card */}
+                  <div className="rounded-3xl border-2 border-emerald-400/75 bg-gradient-to-br from-emerald-50/95 via-[#FAF0D7]/60 to-[#F3E8FF]/65 p-5 shadow-xs sm:p-6">
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-600 to-teal-600 text-white shadow-sm">
+                        {syncingGoogleSheet ? (
+                          <Loader2 className="h-5 w-5 animate-spin" />
+                        ) : (
+                          <Link2 className="h-5 w-5" />
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-base font-extrabold text-[#2E1065]">
+                          {lang === 'pl'
+                            ? 'Synchronizacja bezpośrednio z linku Google Sheets'
+                            : lang === 'ua'
+                              ? 'Оновлення напряму за посиланням з Google Таблиць'
+                              : 'Загрузка напрямую по ссылке из Google Таблиц'}
+                        </h3>
+                        <p className="mt-1 text-xs leading-relaxed text-[#4A2B73]">
+                          {lang === 'pl'
+                            ? 'Wklej link raz — zapamiętamy go. Pobierze wszystkie zakładki (Polska, Czechy, Litwa…) i kolumnę „Przyjmowane obywatelstwa” bez ręcznego pobierania pliku.'
+                            : lang === 'ua'
+                              ? 'Вставте посилання один раз — браузер запам’ятає його. Підтягнуться всі вкладки (Польща, Чехія, Литва…) та колонка «Приймають громадян» без скачування файлу.'
+                              : 'Вставьте ссылку один раз — она сохранится. Подтянутся сразу все вкладки (Польша, Чехия, Литва…) и колонка «Принимаемые гражданства» без скачивания файла.'}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex flex-col gap-2 sm:flex-row">
+                      <input
+                        type="url"
+                        value={googleSheetUrl}
+                        disabled={syncingGoogleSheet || parsingFile}
+                        onChange={(e) => setGoogleSheetUrl(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleSyncFromGoogleSheet();
+                          }
+                        }}
+                        placeholder="https://docs.google.com/spreadsheets/d/..."
+                        className="min-h-[44px] flex-1 rounded-xl border border-emerald-500/45 bg-white/95 px-3.5 py-2 text-xs font-semibold text-[#2E1065] placeholder:text-[#8E73A8] focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-200"
+                      />
+                      <button
+                        type="button"
+                        disabled={syncingGoogleSheet || parsingFile || !googleSheetUrl.trim()}
+                        onClick={() => void handleSyncFromGoogleSheet()}
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-5 py-2.5 text-xs font-extrabold text-white shadow-sm hover:from-emerald-700 hover:to-teal-700 disabled:opacity-60 whitespace-nowrap"
+                      >
+                        {syncingGoogleSheet ? (
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-4 w-4" />
+                        )}
+                        <span>
+                          {syncingGoogleSheet
+                            ? lang === 'pl'
+                              ? 'Pobieranie...'
+                              : lang === 'ua'
+                                ? 'Завантаження...'
+                                : 'Загружаем...'
+                            : lang === 'pl'
+                              ? 'Pobierz z Google Sheets'
+                              : lang === 'ua'
+                                ? 'Завантажити з Google Таблиці'
+                                : 'Загрузить из Google Таблицы'}
+                        </span>
+                      </button>
+                    </div>
+
+                    <p className="mt-2.5 text-[11px] font-medium text-emerald-900/90">
+                      💡{' '}
+                      {lang === 'pl'
+                        ? 'W Arkuszu Google kliknij „Udostępnij” → „Każdy, kto ma link” → „Przeglądający”.'
+                        : lang === 'ua'
+                          ? 'У Google Таблиці має бути відкрито: «Налаштування доступу» → «Усі, хто має посилання» → «Читач».'
+                          : 'В Google Таблице должно быть открыто: «Настройки доступа» → «Все, у кого есть ссылка» → «Читатель».'}
+                    </p>
+
+                    {parseError && (
+                      <div className="mt-3 flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800">
+                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                        <span>{parseError}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Divider */}
+                  <div className="flex items-center gap-3 text-[11px] font-extrabold uppercase tracking-wider text-[#8E73A8]">
+                    <div className="h-px flex-1 bg-amber-900/15" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'lub wgraj plik z komputera'
+                        : lang === 'ua'
+                          ? 'або завантажте файл із комп’ютера'
+                          : 'или загрузите файл с компьютера'}
+                    </span>
+                    <div className="h-px flex-1 bg-amber-900/15" />
+                  </div>
+
                 <div
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -864,28 +1117,28 @@ export function VacancyBulkImportModal({
                   }}
                   onDragLeave={() => setIsDragging(false)}
                   onDrop={handleDrop}
-                  className={`mx-auto flex max-w-2xl flex-col items-center justify-center rounded-3xl border-2 border-dashed p-8 text-center transition-colors sm:p-12 ${
+                  className={`flex flex-col items-center justify-center rounded-3xl border-2 border-dashed p-6 text-center transition-colors sm:p-8 ${
                     isDragging
                       ? 'border-[#9333EA] bg-[#F3E8FF]/70'
                       : 'border-amber-900/30 bg-[#FAF0D7]/70 hover:border-[#9333EA]/60'
                   }`}
                 >
-                  <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-700 text-white shadow-md">
+                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#9333EA] to-[#7E22CE] text-white shadow-md">
                     {parsingFile ? (
-                      <Loader2 className="h-8 w-8 animate-spin" />
+                      <Loader2 className="h-6 w-6 animate-spin" />
                     ) : (
-                      <Upload className="h-8 w-8" />
+                      <Upload className="h-6 w-6" />
                     )}
                   </div>
 
-                  <h3 className="text-lg font-extrabold text-[#2E1065]">
+                  <h3 className="text-base font-extrabold text-[#2E1065]">
                     {lang === 'pl'
                       ? 'Przeciągnij plik Excel (.xlsx) lub CSV tutaj'
                       : lang === 'ua'
                         ? 'Перетягніть таблицю Excel (.xlsx) або CSV сюди'
                         : 'Перетащите таблицу Excel (.xlsx) или CSV сюда'}
                   </h3>
-                  <p className="mt-2 max-w-md text-sm text-[#5B3E82]">
+                  <p className="mt-1.5 max-w-md text-xs text-[#5B3E82]">
                     {lang === 'pl'
                       ? 'System obsługuje wieloarkuszowe pliki Excel (.xlsx — np. Polska, Czechy, Litwa) oraz CSV: automatycznie rozpozna kraj, miasto, stawkę (zł, CZK, €) i ukryte dane B2B.'
                       : lang === 'ua'
@@ -893,12 +1146,12 @@ export function VacancyBulkImportModal({
                         : 'Поддерживаются файлы Excel с несколькими вкладками (.xlsx — например, Польша, Чехия, Литва) и CSV: система сама распознает страну, город, ставку (зл, кроны, €) и скрытые B2B.'}
                   </p>
 
-                  <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
                     <button
                       type="button"
-                      disabled={parsingFile}
+                      disabled={parsingFile || syncingGoogleSheet}
                       onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-60"
+                      className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-xs font-bold text-white shadow-md shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-60"
                     >
                       <FileSpreadsheet className="h-4 w-4" />
                       <span>
@@ -910,13 +1163,6 @@ export function VacancyBulkImportModal({
                       </span>
                     </button>
                   </div>
-
-                  {parseError && (
-                    <div className="mt-5 flex items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-4 py-2.5 text-xs font-bold text-rose-800">
-                      <AlertTriangle className="h-4 w-4 shrink-0" />
-                      <span>{parseError}</span>
-                    </div>
-                  )}
 
                   {/* Privacy Guarantee Card */}
                   <div className="mt-8 grid w-full grid-cols-1 gap-3 text-left sm:grid-cols-2">
@@ -959,6 +1205,7 @@ export function VacancyBulkImportModal({
                       </p>
                     </div>
                   </div>
+                </div>
                 </div>
               </div>
             ) : (
@@ -1070,15 +1317,61 @@ export function VacancyBulkImportModal({
                       <span className="rounded-md bg-emerald-200/80 px-1.5 py-0.5 font-mono text-[10px]">
                         {stats.actual} / {stats.total}
                       </span>
+                      {lastSyncedTime && (
+                        <span className="text-[10px] font-semibold text-emerald-700">
+                          ({lastSyncedTime})
+                        </span>
+                      )}
                       <button
                         type="button"
-                        disabled={importing}
+                        disabled={importing || syncingGoogleSheet}
                         onClick={() => fileInputRef.current?.click()}
                         className="ml-1 underline decoration-emerald-600/60 hover:text-emerald-700"
                       >
-                        {lang === 'pl' ? 'Zmień' : lang === 'ua' ? 'Інший' : 'Другой'}
+                        {lang === 'pl' ? 'Plik' : lang === 'ua' ? 'Файл' : 'Файл'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={importing || syncingGoogleSheet}
+                        onClick={() => {
+                          setSheets([]);
+                          setParseError(null);
+                        }}
+                        className="underline decoration-emerald-600/60 hover:text-emerald-700"
+                      >
+                        {lang === 'pl' ? 'Link' : lang === 'ua' ? 'Посилання' : 'Ссылка'}
                       </button>
                     </div>
+
+                    {/* 1-click refresh from saved Google Sheets link */}
+                    {googleSheetUrl.trim() && (
+                      <button
+                        type="button"
+                        disabled={importing || updatingChanged || syncingGoogleSheet}
+                        onClick={() => void handleSyncFromGoogleSheet()}
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/60 bg-emerald-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700 disabled:opacity-60 whitespace-nowrap"
+                      >
+                        {syncingGoogleSheet ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        )}
+                        <span>
+                          {lang === 'pl'
+                            ? 'Odśwież z Google Sheets'
+                            : lang === 'ua'
+                              ? 'Оновити з Google Таблиці'
+                              : 'Обновить из Google Таблицы'}
+                        </span>
+                      </button>
+                    )}
+
+                    {parseError && (
+                      <div className="flex w-full items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800">
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                        <span>{parseError}</span>
+                      </div>
+                    )}
 
                     {/* Private Agency Tag */}
                     <label className="inline-flex items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FFF8E6] px-2.5 py-1 text-xs font-bold text-[#2E1065]">

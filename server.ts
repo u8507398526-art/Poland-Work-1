@@ -782,6 +782,234 @@ async function createServer() {
     }
   });
 
+  // Admin-only Google Sheets sync proxy: strictly validates docs.google.com spreadsheet IDs, blocks SSRF/non-Google redirects
+  app.post('/api/fetch-google-sheet', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    try {
+      const authHeader = req.headers.authorization || '';
+      const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const isVerifiedAdmin = await verifyAdminFirebaseToken(idToken);
+      if (!isVerifiedAdmin) {
+        res.status(403).json({ error: 'Доступ разрешён только администратору CRM.' });
+        return;
+      }
+
+      const rawUrl = clampString(req.body?.url, 1000);
+      let parsed: URL;
+      try {
+        parsed = new URL(rawUrl);
+      } catch {
+        res.status(400).json({
+          error:
+            'Вставьте корректную ссылку на Google Таблицу (начинается с https://docs.google.com/spreadsheets/d/...).',
+        });
+        return;
+      }
+
+      if (parsed.protocol !== 'https:' || parsed.hostname.toLowerCase() !== 'docs.google.com') {
+        res.status(400).json({
+          error:
+            'Поддерживаются только ссылки Google Таблиц (https://docs.google.com/spreadsheets/d/...).',
+        });
+        return;
+      }
+
+      let gid = parsed.searchParams.get('gid') || '';
+      if (!gid && parsed.hash) {
+        const hashMatch = parsed.hash.match(/gid=(\d{1,12})/);
+        if (hashMatch) gid = hashMatch[1];
+      }
+      const safeGid = /^\d{1,12}$/.test(gid) ? gid : '';
+
+      let primaryXlsxUrl = '';
+      let fallbackCsvUrl = '';
+      let fileStem = 'google-sheet';
+
+      const pubMatch = parsed.pathname.match(
+        /^\/spreadsheets\/d\/e\/(2PACX-[a-zA-Z0-9_-]{20,120})(?:\/|$)/
+      );
+      const stdMatch = parsed.pathname.match(/^\/spreadsheets\/d\/([a-zA-Z0-9_-]{15,80})(?:\/|$)/);
+
+      if (pubMatch) {
+        const pubId = pubMatch[1];
+        primaryXlsxUrl = `https://docs.google.com/spreadsheets/d/e/${encodeURIComponent(pubId)}/pub?output=xlsx`;
+        fallbackCsvUrl = `https://docs.google.com/spreadsheets/d/e/${encodeURIComponent(pubId)}/pub?output=csv${safeGid ? `&gid=${encodeURIComponent(safeGid)}&single=true` : ''}`;
+      } else if (stdMatch) {
+        const sheetId = stdMatch[1];
+        primaryXlsxUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/export?format=xlsx`;
+        fallbackCsvUrl = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(sheetId)}/export?format=csv${safeGid ? `&gid=${encodeURIComponent(safeGid)}` : ''}`;
+        fileStem = `google-sheet-${sheetId.slice(0, 8)}`;
+      } else {
+        res.status(400).json({
+          error:
+            'Не удалось найти ID таблицы в ссылке. Скопируйте полную ссылку из адресной строки Google Таблиц.',
+        });
+        return;
+      }
+
+      const MAX_BYTES = 12 * 1024 * 1024;
+      const isAllowedHost = (host: string) => {
+        const h = host.toLowerCase();
+        return (
+          h === 'docs.google.com' ||
+          h === 'drive.google.com' ||
+          (h.endsWith('.googleusercontent.com') && /^[a-z0-9.-]+$/.test(h))
+        );
+      };
+
+      const fetchSafely = async (startUrl: string) => {
+        let currentUrl = startUrl;
+        for (let hop = 0; hop <= 4; hop += 1) {
+          const upstream = await fetch(currentUrl, {
+            method: 'GET',
+            redirect: 'manual',
+            signal: AbortSignal.timeout(15000),
+            headers: { 'User-Agent': 'HelpWork-SheetSync/1.0' },
+          });
+
+          if (upstream.status >= 300 && upstream.status < 400) {
+            const loc = upstream.headers.get('location');
+            if (!loc) return { ok: false, status: upstream.status, requiresAuth: false, disposition: '' };
+            let next: URL;
+            try {
+              next = new URL(loc, currentUrl);
+            } catch {
+              return { ok: false, status: 400, requiresAuth: false, disposition: '' };
+            }
+            if (next.hostname.toLowerCase() === 'accounts.google.com') {
+              return { ok: false, status: 403, requiresAuth: true, disposition: '' };
+            }
+            if (next.protocol !== 'https:' || !isAllowedHost(next.hostname)) {
+              return { ok: false, status: 403, requiresAuth: false, disposition: '' };
+            }
+            currentUrl = next.toString();
+            continue;
+          }
+
+          const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+          const disposition = upstream.headers.get('content-disposition') || '';
+          if (upstream.status === 401 || upstream.status === 403 || ct.includes('text/html')) {
+            return { ok: false, status: 403, requiresAuth: true, disposition };
+          }
+          if (!upstream.ok) {
+            return { ok: false, status: upstream.status, requiresAuth: false, disposition };
+          }
+          const lenHeader = Number(upstream.headers.get('content-length') || '0');
+          if (Number.isFinite(lenHeader) && lenHeader > MAX_BYTES) {
+            return { ok: false, status: 413, requiresAuth: false, disposition };
+          }
+          if (!upstream.body) {
+            return { ok: false, status: 502, requiresAuth: false, disposition };
+          }
+
+          const reader = upstream.body.getReader();
+          const chunks: Uint8Array[] = [];
+          let total = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              total += value.byteLength;
+              if (total > MAX_BYTES) {
+                await reader.cancel().catch(() => undefined);
+                return { ok: false, status: 413, requiresAuth: false, disposition };
+              }
+              chunks.push(value);
+            }
+          }
+          return {
+            ok: true,
+            status: 200,
+            requiresAuth: false,
+            disposition,
+            buffer: Buffer.concat(chunks),
+          };
+        }
+        return { ok: false, status: 508, requiresAuth: false, disposition: '' };
+      };
+
+      let result = await fetchSafely(primaryXlsxUrl);
+      let isXlsx = Boolean(
+        result.ok &&
+          result.buffer &&
+          result.buffer.length >= 4 &&
+          result.buffer[0] === 0x50 &&
+          result.buffer[1] === 0x4b
+      );
+
+      if (!isXlsx && !result.requiresAuth && result.status !== 413) {
+        result = await fetchSafely(fallbackCsvUrl);
+        isXlsx = false;
+      }
+
+      if (result.requiresAuth) {
+        res.status(403).json({
+          error:
+            'Нет доступа к таблице. В Google Таблицах нажмите «Настройки доступа» → «Все, у кого есть ссылка» → «Читатель», и попробуйте снова.',
+        });
+        return;
+      }
+      if (result.status === 413) {
+        res.status(413).json({ error: 'Файл таблицы слишком большой (максимум 12 МБ).' });
+        return;
+      }
+      if (!result.ok || !result.buffer || result.buffer.length === 0) {
+        res.status(502).json({
+          error:
+            'Не удалось загрузить таблицу из Google Sheets. Проверьте ссылку и доступ по ссылке («Читатель»).',
+        });
+        return;
+      }
+
+      if (!isXlsx) {
+        const headText = result.buffer.subarray(0, 300).toString('utf8').trim().toLowerCase();
+        if (headText.startsWith('<!doctype html') || headText.startsWith('<html')) {
+          res.status(403).json({
+            error:
+              'Google запросил вход в аккаунт. Откройте в таблице «Настройки доступа» → «Все, у кого есть ссылка» → «Читатель».',
+          });
+          return;
+        }
+      }
+
+      const ext = isXlsx ? 'xlsx' : 'csv';
+      let fileName = `${fileStem}.${ext}`;
+      const utf8Match = result.disposition.match(/filename\*\s*=\s*UTF-8''([^;\r\n]+)/i);
+      const plainMatch = result.disposition.match(/filename\s*=\s*"?([^";\r\n]+)"?/i);
+      if (utf8Match?.[1]) {
+        try {
+          const dec = decodeURIComponent(utf8Match[1]).replace(/[/\\?%*:|"<>]/g, '_').trim();
+          if (dec) fileName = dec.slice(0, 120);
+        } catch {
+          // Ignore malformed filename
+        }
+      } else if (plainMatch?.[1]) {
+        const clean = plainMatch[1].replace(/[/\\?%*:|"<>]/g, '_').trim();
+        if (clean) fileName = clean.slice(0, 120);
+      }
+      if (!fileName.toLowerCase().endsWith(`.${ext}`)) {
+        fileName = `${fileName}.${ext}`;
+      }
+
+      res.json({
+        fileName,
+        mimeType: isXlsx
+          ? 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          : 'text/csv;charset=utf-8',
+        dataBase64: result.buffer.toString('base64'),
+      });
+    } catch (err: unknown) {
+      const isTimeout = err instanceof Error && err.name === 'TimeoutError';
+      console.error('[/api/fetch-google-sheet] error:', err);
+      res.status(isTimeout ? 504 : 500).json({
+        error: isTimeout
+          ? 'Google Таблицы отвечали слишком долго. Попробуйте нажать кнопку ещё раз.'
+          : 'Не удалось получить таблицу из Google Sheets.',
+      });
+    }
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
