@@ -184,8 +184,7 @@ export function VacanciesTab({
   const [countryFilter, setCountryFilter] = useState<'' | CountryCode>('');
   const [cityFilter, setCityFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
-  const [citizenshipFilter, setCitizenshipFilter] = useState<'' | CitizenshipCode>('');
-  const [strictCitizenshipOnly, setStrictCitizenshipOnly] = useState(false);
+  const [citizenshipFilter, setCitizenshipFilter] = useState<'' | CitizenshipCode | 'UNSPECIFIED'>('');
   const [statusFilter, setStatusFilter] = useState<'all' | VacancyStatus>('all');
   const [factoryFilter, setFactoryFilter] = useState('');
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'no_sanepid_first' | 'city_asc'>('newest');
@@ -457,6 +456,7 @@ export function VacanciesTab({
       OTHER: 0,
     };
     let totalInScope = 0;
+    let unspecifiedCount = 0;
     vacancies.forEach((v) => {
       if (statusFilter !== 'all' && v.status !== statusFilter) return;
       if (countryFilter) {
@@ -465,16 +465,18 @@ export function VacanciesTab({
       }
       totalInScope += 1;
       const acc = v.acceptedCitizenships || [];
+      if (acc.length === 0) {
+        unspecifiedCount += 1;
+        return;
+      }
       CITIZENSHIP_OPTIONS.forEach((opt) => {
-        if (strictCitizenshipOnly) {
-          if (acc.includes(opt.code)) map[opt.code] += 1;
-        } else if (acc.length === 0 || acc.includes(opt.code)) {
+        if (acc.includes(opt.code)) {
           map[opt.code] += 1;
         }
       });
     });
-    return { map, totalInScope };
-  }, [vacancies, cities, statusFilter, countryFilter, strictCitizenshipOnly]);
+    return { map, totalInScope, unspecifiedCount };
+  }, [vacancies, cities, statusFilter, countryFilter]);
 
   const filteredVacancies = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -486,9 +488,9 @@ export function VacanciesTab({
       if (categoryFilter && v.categoryId !== categoryFilter) return false;
       if (citizenshipFilter) {
         const acc = v.acceptedCitizenships || [];
-        if (strictCitizenshipOnly) {
-          if (!acc.includes(citizenshipFilter)) return false;
-        } else if (acc.length > 0 && !acc.includes(citizenshipFilter)) {
+        if (citizenshipFilter === 'UNSPECIFIED') {
+          if (acc.length > 0) return false;
+        } else if (!acc.includes(citizenshipFilter)) {
           return false;
         }
       }
@@ -570,7 +572,6 @@ export function VacanciesTab({
     cityFilter,
     categoryFilter,
     citizenshipFilter,
-    strictCitizenshipOnly,
     statusFilter,
     factoryFilter,
     sortMode,
@@ -1276,7 +1277,6 @@ export function VacanciesTab({
                 setSearch('');
                 setCategoryFilter('');
                 setCitizenshipFilter('');
-                setStrictCitizenshipOnly(false);
                 setCityFilter('');
                 setCountryFilter('');
                 setFactoryFilter('');
@@ -1301,10 +1301,7 @@ export function VacanciesTab({
           </span>
           <button
             type="button"
-            onClick={() => {
-              setCitizenshipFilter('');
-              setStrictCitizenshipOnly(false);
-            }}
+            onClick={() => setCitizenshipFilter('')}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
               citizenshipFilter === ''
                 ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
@@ -1327,11 +1324,7 @@ export function VacanciesTab({
               <button
                 key={opt.code}
                 type="button"
-                onClick={() => {
-                  const next = active ? '' : opt.code;
-                  setCitizenshipFilter(next);
-                  if (!next) setStrictCitizenshipOnly(false);
-                }}
+                onClick={() => setCitizenshipFilter(active ? '' : opt.code)}
                 className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
                   active
                     ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
@@ -1352,30 +1345,36 @@ export function VacanciesTab({
             );
           })}
 
-          {citizenshipFilter && (
+          {citizenshipCountMap.unspecifiedCount > 0 && (
             <button
               type="button"
-              onClick={() => setStrictCitizenshipOnly((prev) => !prev)}
-              className={`ml-auto inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-extrabold transition-colors whitespace-nowrap ${
-                strictCitizenshipOnly
-                  ? 'border-purple-700 bg-purple-700 text-white'
-                  : 'border-purple-300 bg-[#F8F4FF] text-[#6B21A8] hover:bg-[#F3E8FF]'
+              onClick={() =>
+                setCitizenshipFilter(citizenshipFilter === 'UNSPECIFIED' ? '' : 'UNSPECIFIED')
+              }
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                citizenshipFilter === 'UNSPECIFIED'
+                  ? 'border-amber-700 bg-amber-700 text-white shadow-xs'
+                  : 'border-amber-400/70 bg-amber-50/90 text-amber-950 hover:bg-amber-100'
               }`}
               title={
                 lang === 'pl'
-                  ? 'Pokaż tylko oferty, gdzie to obywatelstwo jest wpisane w tabeli (bez pustych)'
+                  ? 'Oferty, w których kolumna obywatelstwa w tabeli była pusta'
                   : lang === 'ua'
-                    ? 'Показати лише вакансії, де це громадянство явно вказано в таблиці'
-                    : 'Показать только вакансии, где это гражданство явно указано в таблице (без пустых)'
+                    ? 'Вакансії, де колонка «Приймають громадян» була порожньою'
+                    : 'Вакансии, где колонка «Принимаемые гражданства» в таблице была пустой'
               }
             >
               <span>
-                {strictCitizenshipOnly ? '✓ ' : ''}
-                {lang === 'pl'
-                  ? 'Tylko wpisane jawnie'
-                  : lang === 'ua'
-                    ? 'Тільки вказані явно'
-                    : 'Только указанные явно'}
+                ❓ {lang === 'pl' ? 'Nie podano' : lang === 'ua' ? 'Не вказано' : 'Не указано'}
+              </span>
+              <span
+                className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                  citizenshipFilter === 'UNSPECIFIED'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-amber-200/80 text-amber-950'
+                }`}
+              >
+                {citizenshipCountMap.unspecifiedCount}
               </span>
             </button>
           )}

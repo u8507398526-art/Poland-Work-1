@@ -43,7 +43,7 @@ import {
   CalculatorVacancyPreset,
   extractVacancyCalculatorPreset,
 } from './utils/vacancySalaryParser';
-import { CITIZENSHIP_OPTIONS, checkCitizenshipCompatibility } from './utils/citizenship';
+import { CITIZENSHIP_OPTIONS } from './utils/citizenship';
 import { buildArrivalMemoText, getArrivalMemoSections } from './utils/arrivalMemo';
 import { captureLeadTrackingFromUrl } from './utils/leadSource';
 import { getDefaultMessageTemplates } from './utils/messageTemplates';
@@ -968,8 +968,10 @@ export default function App() {
       OTHER: 0,
     };
     countryScopedActiveVacancies.forEach((v) => {
+      const acc = v.acceptedCitizenships || [];
+      if (acc.length === 0) return;
       CITIZENSHIP_OPTIONS.forEach((opt) => {
-        if (checkCitizenshipCompatibility(opt.code, v.acceptedCitizenships) !== 'mismatch') {
+        if (acc.includes(opt.code)) {
           counts[opt.code] += 1;
         }
       });
@@ -1033,8 +1035,8 @@ export default function App() {
         if (!v.tags.includes('forCouples')) return false;
       }
       if (selectedCitizenship) {
-        const compat = checkCitizenshipCompatibility(selectedCitizenship, v.acceptedCitizenships);
-        if (compat === 'mismatch') return false;
+        const acc = v.acceptedCitizenships || [];
+        if (!acc.includes(selectedCitizenship)) return false;
       }
       if (onlyDayShifts && v.shiftType !== 'day_only') return false;
       if (onlyWarm && v.temperatureType === 'cool') return false;
@@ -2100,15 +2102,13 @@ export default function App() {
                           <span>
                             {opt.flag} {pickLocalized(opt.label, lang)}
                           </span>
-                          {count > 0 && (
-                            <span
-                              className={`font-mono text-[11px] tabular-nums ${
-                                active ? 'text-purple-100' : 'text-[#7E22CE]'
-                              }`}
-                            >
-                              ({count})
-                            </span>
-                          )}
+                          <span
+                            className={`font-mono text-[11px] tabular-nums ${
+                              active ? 'text-purple-100' : count > 0 ? 'text-[#7E22CE]' : 'text-[#8E73A8]'
+                            }`}
+                          >
+                            ({count})
+                          </span>
                         </button>
                       );
                     })}

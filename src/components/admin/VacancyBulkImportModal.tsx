@@ -39,7 +39,6 @@ import {
 } from '../../types';
 import {
   CITIZENSHIP_OPTIONS,
-  checkCitizenshipCompatibility,
   formatAcceptedCitizenships,
 } from '../../utils/citizenship';
 import { formatDayMonth } from '../../utils/dateUtils';
@@ -126,7 +125,7 @@ export function VacancyBulkImportModal({
   const [onlyActual, setOnlyActual] = useState<boolean>(true);
   const [hideDuplicates, setHideDuplicates] = useState<boolean>(true);
   const [search, setSearch] = useState<string>('');
-  const [citizenshipFilter, setCitizenshipFilter] = useState<'' | CitizenshipCode>('');
+  const [citizenshipFilter, setCitizenshipFilter] = useState<'' | CitizenshipCode | 'UNSPECIFIED'>('');
 
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [importedKeys, setImportedKeys] = useState<Set<string>>(new Set());
@@ -186,27 +185,32 @@ export function VacancyBulkImportModal({
       PL: 0,
       OTHER: 0,
     };
+    let unspecified = 0;
     baseFilteredRows.forEach((row) => {
+      const acc = row.vacancy.acceptedCitizenships || [];
+      if (acc.length === 0) {
+        unspecified += 1;
+        return;
+      }
       CITIZENSHIP_OPTIONS.forEach((opt) => {
-        if (
-          checkCitizenshipCompatibility(opt.code, row.vacancy.acceptedCitizenships) !== 'mismatch'
-        ) {
+        if (acc.includes(opt.code)) {
           counts[opt.code] += 1;
         }
       });
     });
-    return counts;
+    return { counts, unspecified };
   }, [baseFilteredRows]);
 
   const visibleRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return baseFilteredRows.filter((row) => {
       if (citizenshipFilter) {
-        const compat = checkCitizenshipCompatibility(
-          citizenshipFilter,
-          row.vacancy.acceptedCitizenships
-        );
-        if (compat === 'mismatch') return false;
+        const acc = row.vacancy.acceptedCitizenships || [];
+        if (citizenshipFilter === 'UNSPECIFIED') {
+          if (acc.length > 0) return false;
+        } else if (!acc.includes(citizenshipFilter)) {
+          return false;
+        }
       }
       if (!q) return true;
       return (
@@ -1559,7 +1563,7 @@ export function VacancyBulkImportModal({
                     </button>
                     {CITIZENSHIP_OPTIONS.map((opt) => {
                       const active = citizenshipFilter === opt.code;
-                      const count = importCitizenshipCounts[opt.code] || 0;
+                      const count = importCitizenshipCounts.counts[opt.code] || 0;
                       return (
                         <button
                           key={opt.code}
@@ -1586,6 +1590,34 @@ export function VacancyBulkImportModal({
                         </button>
                       );
                     })}
+                    {importCitizenshipCounts.unspecified > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCitizenshipFilter(
+                            citizenshipFilter === 'UNSPECIFIED' ? '' : 'UNSPECIFIED'
+                          )
+                        }
+                        className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                          citizenshipFilter === 'UNSPECIFIED'
+                            ? 'border-amber-700 bg-amber-700 text-white'
+                            : 'border-amber-400/70 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                        }`}
+                      >
+                        <span>
+                          ❓ {lang === 'pl' ? 'Nie podano' : lang === 'ua' ? 'Не вказано' : 'Не указано'}
+                        </span>
+                        <span
+                          className={`rounded px-1 font-mono text-[10px] ${
+                            citizenshipFilter === 'UNSPECIFIED'
+                              ? 'bg-white/20 text-white'
+                              : 'bg-amber-200/80 text-amber-950'
+                          }`}
+                        >
+                          {importCitizenshipCounts.unspecified}
+                        </span>
+                      </button>
+                    )}
                   </div>
 
                   {/* Smart Table Reconciliation Strip (compares uploaded file vs CRM vacancies) */}
