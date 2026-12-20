@@ -579,36 +579,116 @@ function parseCitizenships(raw: string): {
   codes: CitizenshipCode[];
   other: string;
 } {
-  const trimmed = raw.trim();
+  const trimmed = raw.replace(/\s+/g, ' ').trim();
   if (!trimmed) return { codes: [], other: '' };
   const lower = trimmed.toLowerCase();
-  if (lower.includes('всі') || lower.includes('все') || lower.includes('wszyst')) {
-    return { codes: ['PL', 'UA', 'BY', 'MD', 'GE', 'OTHER'], other: '' };
+
+  // Extract explicit exclusions like "(Грузию и Индию нельзя)" or "окрім GE" / "кроме GE"
+  const excludedCodes = new Set<CitizenshipCode>();
+  let exclusionNote = '';
+  let mainText = trimmed;
+
+  const parenExclusionMatch = mainText.match(/\(([^)]*(?:нельзя|окрім|кроме|без|oprócz)[^)]*)\)/i);
+  if (parenExclusionMatch) {
+    exclusionNote = parenExclusionMatch[1].trim();
+    mainText = mainText.replace(parenExclusionMatch[0], ' ').trim();
   }
 
-  const parts = trimmed
-    .split(/[,;/\s]+/)
-    .map((p) => p.trim().toUpperCase())
+  const inlineExclusionMatch = mainText.match(/(?:^|[,;\s]+)(?:окрім|кроме|oprócz)\s+(.+)$/i);
+  if (inlineExclusionMatch) {
+    exclusionNote = [exclusionNote, inlineExclusionMatch[1].trim()].filter(Boolean).join(', ');
+    mainText = mainText.slice(0, inlineExclusionMatch.index).replace(/[,;\s]+$/, '').trim();
+  }
+
+  if (exclusionNote) {
+    const exLow = exclusionNote.toLowerCase();
+    if (/\bge\b|груз|грузі/i.test(exLow)) excludedCodes.add('GE');
+    if (/\bua\b|укр/i.test(exLow)) excludedCodes.add('UA');
+    if (/\bby\b|бел|біл/i.test(exLow)) excludedCodes.add('BY');
+    if (/\bmd\b|молд/i.test(exLow)) excludedCodes.add('MD');
+    if (/\bpl\b|поль/i.test(exLow)) excludedCodes.add('PL');
+  }
+
+  const mainLower = mainText.toLowerCase();
+  const isAllNationalities =
+    /^(?:всі|все|wszyst)/i.test(mainLower) &&
+    !/\b(ua|by|md|pl|ge|kz|uz|co|latam)\b/i.test(mainLower);
+
+  if (isAllNationalities) {
+    const allCodes: CitizenshipCode[] = ['UA', 'MD', 'BY', 'GE', 'PL', 'OTHER'];
+    const filtered = allCodes.filter((c) => !excludedCodes.has(c));
+    return {
+      codes: filtered,
+      other: exclusionNote ? `кроме ${exclusionNote}`.slice(0, 120) : '',
+    };
+  }
+
+  // Split by comma, semicolon, slash, or plus while preserving multi-word tokens like "AZJA ENG", "AZJA RUS"
+  const rawTokens = mainText
+    .split(/[,;/+]+/)
+    .map((t) => t.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
   const knownSet = new Set<CitizenshipCode>();
   const otherList: string[] = [];
 
-  for (const p of parts) {
-    if (p === 'UA' || p.startsWith('УКР')) knownSet.add('UA');
-    else if (p === 'BY' || p.startsWith('БЕЛ') || p.startsWith('БІЛ')) knownSet.add('BY');
-    else if (p === 'MD' || p.startsWith('МОЛД')) knownSet.add('MD');
-    else if (p === 'GE' || p.startsWith('ГРУЗ')) knownSet.add('GE');
-    else if (p === 'PL' || p.startsWith('ПОЛЬ')) knownSet.add('PL');
-    else {
+  for (const token of rawTokens) {
+    const upper = token.toUpperCase();
+    if (upper === 'UA' || /^УКР/i.test(token)) {
+      knownSet.add('UA');
+    } else if (upper === 'BY' || /^БЕЛ|^БІЛ/i.test(token)) {
+      knownSet.add('BY');
+    } else if (upper === 'MD' || /^МОЛД/i.test(token)) {
+      knownSet.add('MD');
+    } else if (upper === 'GE' || /^ГРУЗ/i.test(token)) {
+      knownSet.add('GE');
+    } else if (upper === 'PL' || /^ПОЛЬ/i.test(token)) {
+      knownSet.add('PL');
+    } else if (/англо|испано/i.test(token)) {
       knownSet.add('OTHER');
-      otherList.push(p);
+      const compactPhrase = token
+        .replace(/англо\s*все/gi, 'ENG')
+        .replace(/и\s*испано/gi, 'ESP')
+        .replace(/испано/gi, 'ESP')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (compactPhrase && !otherList.includes(compactPhrase)) {
+        otherList.push(compactPhrase);
+      }
+    } else {
+      knownSet.add('OTHER');
+      const cleanToken = upper.replace(/\.$/, '').trim();
+      if (cleanToken && !otherList.includes(cleanToken)) {
+        otherList.push(cleanToken);
+      }
+    }
+  }
+
+  // Apply explicit exclusions
+  excludedCodes.forEach((ex) => knownSet.delete(ex));
+
+  // If raw cell explicitly said "все" alongside exclusions (not caught above)
+  if (knownSet.size === 0 && (lower.includes('всі') || lower.includes('все') || lower.includes('wszyst'))) {
+    (['UA', 'MD', 'BY', 'GE', 'PL', 'OTHER'] as CitizenshipCode[]).forEach((c) => {
+      if (!excludedCodes.has(c)) knownSet.add(c);
+    });
+  }
+
+  let otherStr = otherList.join(', ');
+  if (exclusionNote) {
+    const cleanEx = exclusionNote
+      .replace(/грузию\s*и\s*индию\s*нельзя/i, 'GE, IN')
+      .replace(/\s*нельзя/i, '')
+      .trim();
+    const exTag = cleanEx ? `кроме ${cleanEx}` : '';
+    if (exTag) {
+      otherStr = otherStr ? `${otherStr} (${exTag})` : exTag;
     }
   }
 
   return {
     codes: Array.from(knownSet),
-    other: otherList.join(', ').slice(0, 120),
+    other: otherStr.slice(0, 120),
   };
 }
 

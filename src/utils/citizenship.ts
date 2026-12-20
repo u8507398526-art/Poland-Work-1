@@ -11,20 +11,20 @@ export interface CitizenshipOption {
 }
 
 export const CITIZENSHIP_OPTIONS: CitizenshipOption[] = [
-  { code: 'PL', flag: '🇵🇱', label: { ru: 'Польша', ua: 'Польща', pl: 'Polska' } },
   { code: 'UA', flag: '🇺🇦', label: { ru: 'Украина', ua: 'Україна', pl: 'Ukraina' } },
-  { code: 'BY', flag: '🇧🇾', label: { ru: 'Беларусь', ua: 'Білорусь', pl: 'Białoruś' } },
   { code: 'MD', flag: '🇲🇩', label: { ru: 'Молдова', ua: 'Молдова', pl: 'Mołdawia' } },
+  { code: 'BY', flag: '🇧🇾', label: { ru: 'Беларусь', ua: 'Білорусь', pl: 'Białoruś' } },
   { code: 'GE', flag: '🇬🇪', label: { ru: 'Грузия', ua: 'Грузія', pl: 'Gruzja' } },
-  { code: 'OTHER', flag: '🌍', label: { ru: 'Другая страна', ua: 'Інша країна', pl: 'Inny kraj' } },
+  { code: 'PL', flag: '🇵🇱', label: { ru: 'Польша', ua: 'Польща', pl: 'Polska' } },
+  { code: 'OTHER', flag: '🌍', label: { ru: 'Другие страны', ua: 'Інші країни', pl: 'Inne kraje' } },
 ];
 
 export const ALLOWED_CITIZENSHIP_CODES: CitizenshipCode[] = [
-  'PL',
   'UA',
-  'BY',
   'MD',
+  'BY',
   'GE',
+  'PL',
   'OTHER',
 ];
 
@@ -58,18 +58,87 @@ export function formatAcceptedCitizenships(
   withFlag = true
 ): string {
   if (!codes || codes.length === 0) return '';
-  return codes
+  const unique = Array.from(new Set(codes));
+  const custom = (otherText || '').trim();
+
+  // All 6 codes selected without extra restriction → concise "All nationalities"
+  if (unique.length >= ALLOWED_CITIZENSHIP_CODES.length && !custom) {
+    const label =
+      lang === 'pl'
+        ? 'Wszystkie narodowości'
+        : lang === 'ua'
+          ? 'Усі національності'
+          : 'Все национальности';
+    return withFlag ? `🌍 ${label}` : label;
+  }
+
+  // "All except X" pattern (5 codes including OTHER + custom starting with кроме/окрім/без)
+  if (
+    unique.length === ALLOWED_CITIZENSHIP_CODES.length - 1 &&
+    unique.includes('OTHER') &&
+    /^(?:кроме|окрім|без|oprócz)/i.test(custom)
+  ) {
+    const prefix = lang === 'pl' ? 'Wszystkie' : lang === 'ua' ? 'Усі' : 'Все';
+    return withFlag ? `🌍 ${prefix}, ${custom}` : `${prefix}, ${custom}`;
+  }
+
+  // Display in canonical CITIZENSHIP_OPTIONS order
+  const ordered = ALLOWED_CITIZENSHIP_CODES.filter((c) => unique.includes(c));
+  return ordered
     .map((code) => {
       const opt = getCitizenshipOption(code);
       if (!opt) return '';
       if (code === 'OTHER') {
-        const custom = (otherText || '').trim();
         if (custom) return withFlag ? `${opt.flag} ${custom}` : custom;
       }
       return withFlag ? `${opt.flag} ${opt.label[lang]}` : opt.label[lang];
     })
     .filter(Boolean)
     .join(', ');
+}
+
+export function formatAcceptedCitizenshipsCompact(
+  codes: CitizenshipCode[] | undefined,
+  otherText: string | undefined,
+  lang: Language
+): string {
+  if (!codes || codes.length === 0) return '';
+  const unique = Array.from(new Set(codes));
+  const custom = (otherText || '').trim();
+
+  if (unique.length >= ALLOWED_CITIZENSHIP_CODES.length && !custom) {
+    return lang === 'pl'
+      ? '🌍 Wszystkie narodowości'
+      : lang === 'ua'
+        ? '🌍 Усі національності'
+        : '🌍 Все национальности';
+  }
+
+  if (
+    unique.length === ALLOWED_CITIZENSHIP_CODES.length - 1 &&
+    unique.includes('OTHER') &&
+    /^(?:кроме|окрім|без|oprócz)/i.test(custom)
+  ) {
+    const prefix = lang === 'pl' ? 'Wszystkie' : lang === 'ua' ? 'Усі' : 'Все';
+    return `🌍 ${prefix}, ${custom}`;
+  }
+
+  const ordered = ALLOWED_CITIZENSHIP_CODES.filter((c) => unique.includes(c));
+  return ordered
+    .map((code) => {
+      const opt = getCitizenshipOption(code);
+      if (!opt) return '';
+      if (code === 'OTHER') {
+        if (custom) {
+          const shortCustom = custom.length > 26 ? `${custom.slice(0, 24).trim()}…` : custom;
+          return `${opt.flag} ${shortCustom}`;
+        }
+        return `${opt.flag} ${opt.label[lang]}`;
+      }
+      return `${opt.flag} ${opt.code}`;
+    })
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export type CitizenshipCompatibility = 'exact' | 'open' | 'mismatch' | 'unknown';

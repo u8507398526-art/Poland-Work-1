@@ -27,6 +27,7 @@ import {
 import { pickLocalized, translations } from '../../i18n/translations';
 import {
   Category,
+  CitizenshipCode,
   City,
   CountryCode,
   Language,
@@ -34,7 +35,11 @@ import {
   VacancyPrivateNote,
   VacancyStatus,
 } from '../../types';
-import { formatAcceptedCitizenships } from '../../utils/citizenship';
+import {
+  CITIZENSHIP_OPTIONS,
+  checkCitizenshipCompatibility,
+  formatAcceptedCitizenships,
+} from '../../utils/citizenship';
 import { formatDayMonth } from '../../utils/dateUtils';
 import { getCountryByCode } from '../../services/storageService';
 import {
@@ -100,6 +105,7 @@ export function VacancyBulkImportModal({
   const [onlyActual, setOnlyActual] = useState<boolean>(true);
   const [hideDuplicates, setHideDuplicates] = useState<boolean>(true);
   const [search, setSearch] = useState<string>('');
+  const [citizenshipFilter, setCitizenshipFilter] = useState<'' | CitizenshipCode>('');
 
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [importedKeys, setImportedKeys] = useState<Set<string>>(new Set());
@@ -142,11 +148,45 @@ export function VacancyBulkImportModal({
     defaultStatus,
   ]);
 
-  const visibleRows = useMemo(() => {
-    const q = search.trim().toLowerCase();
+  const baseFilteredRows = useMemo(() => {
     return parsedRows.filter((row) => {
       if (onlyActual && !row.isActual) return false;
       if (hideDuplicates && (row.isDuplicate || importedKeys.has(row.rowKey))) return false;
+      return true;
+    });
+  }, [parsedRows, onlyActual, hideDuplicates, importedKeys]);
+
+  const importCitizenshipCounts = useMemo(() => {
+    const counts: Record<CitizenshipCode, number> = {
+      UA: 0,
+      MD: 0,
+      BY: 0,
+      GE: 0,
+      PL: 0,
+      OTHER: 0,
+    };
+    baseFilteredRows.forEach((row) => {
+      CITIZENSHIP_OPTIONS.forEach((opt) => {
+        if (
+          checkCitizenshipCompatibility(opt.code, row.vacancy.acceptedCitizenships) !== 'mismatch'
+        ) {
+          counts[opt.code] += 1;
+        }
+      });
+    });
+    return counts;
+  }, [baseFilteredRows]);
+
+  const visibleRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return baseFilteredRows.filter((row) => {
+      if (citizenshipFilter) {
+        const compat = checkCitizenshipCompatibility(
+          citizenshipFilter,
+          row.vacancy.acceptedCitizenships
+        );
+        if (compat === 'mismatch') return false;
+      }
       if (!q) return true;
       return (
         row.vacancy.title.ru.toLowerCase().includes(q) ||
@@ -157,7 +197,7 @@ export function VacancyBulkImportModal({
         row.vacancy.salary.ru.toLowerCase().includes(q)
       );
     });
-  }, [parsedRows, onlyActual, hideDuplicates, search, importedKeys]);
+  }, [baseFilteredRows, citizenshipFilter, search]);
 
   const previewItem = useMemo(() => {
     if (previewKey) {
@@ -522,6 +562,7 @@ export function VacancyBulkImportModal({
     setImportResult(null);
     setPreviewKey(null);
     setSearch('');
+    setCitizenshipFilter('');
   };
 
   const handleFile = async (file: File) => {
@@ -551,6 +592,7 @@ export function VacancyBulkImportModal({
       setShowClosedList(false);
       setPreviewKey(null);
       setSearch('');
+      setCitizenshipFilter('');
     } catch (err) {
       const msg =
         err instanceof Error
@@ -1193,6 +1235,66 @@ export function VacancyBulkImportModal({
                     </div>
                   </div>
 
+                  {/* Quick Citizenship Filter Buttons inside Import Modal */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-[11px] font-extrabold text-[#4A2B73]">
+                      {lang === 'pl'
+                        ? '🛂 Obywatelstwa w pliku:'
+                        : lang === 'ua'
+                          ? '🛂 Приймають громадян:'
+                          : '🛂 Принимаемые гражданства:'}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCitizenshipFilter('')}
+                      className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                        citizenshipFilter === ''
+                          ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                          : 'border-amber-900/20 bg-[#FFF8E6] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      <span>{lang === 'pl' ? 'Wszystkie' : lang === 'ua' ? 'Усі' : 'Все'}</span>
+                      <span
+                        className={`rounded px-1 font-mono text-[10px] ${
+                          citizenshipFilter === ''
+                            ? 'bg-white/20 text-white'
+                            : 'bg-purple-100 text-[#6B21A8]'
+                        }`}
+                      >
+                        {baseFilteredRows.length}
+                      </span>
+                    </button>
+                    {CITIZENSHIP_OPTIONS.map((opt) => {
+                      const active = citizenshipFilter === opt.code;
+                      const count = importCitizenshipCounts[opt.code] || 0;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => setCitizenshipFilter(active ? '' : opt.code)}
+                          className={`inline-flex items-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                            active
+                              ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                              : 'border-amber-900/20 bg-[#FFF8E6] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                          }`}
+                        >
+                          <span>
+                            {opt.flag} {opt.label[lang]}
+                          </span>
+                          <span
+                            className={`rounded px-1 font-mono text-[10px] ${
+                              active
+                                ? 'bg-white/20 text-white'
+                                : 'bg-purple-100 text-[#6B21A8]'
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   {/* Smart Table Reconciliation Strip (compares uploaded file vs CRM vacancies) */}
                   {(reconciliation.agencyActiveCount > 0 ||
                     reconciliation.newActualRows.length > 0 ||
@@ -1617,7 +1719,10 @@ export function VacancyBulkImportModal({
                                     </span>
                                   )}
                                   {citText && (
-                                    <span className="truncate max-w-[200px] text-[11px] text-[#6B4C8A]">
+                                    <span
+                                      title={citText}
+                                      className="inline-flex max-w-[260px] items-center gap-1 truncate rounded-md border border-purple-300/80 bg-[#F3E8FF] px-1.5 py-0.5 text-[11px] font-bold text-[#6B21A8]"
+                                    >
                                       🛂 {citText}
                                     </span>
                                   )}

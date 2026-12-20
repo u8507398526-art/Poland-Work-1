@@ -14,6 +14,10 @@ import { pickLocalized, translations } from '../i18n/translations';
 import { getCityCountryCode, getCountryByCode } from '../services/storageService';
 import { Category, City, Language, Vacancy, VacancyTag } from '../types';
 import { formatDayMonth, formatSpotsLeft } from '../utils/dateUtils';
+import {
+  formatAcceptedCitizenships,
+  formatAcceptedCitizenshipsCompact,
+} from '../utils/citizenship';
 import { buildShareableVacancyText } from '../utils/postGenerator';
 
 interface FloatingVacancyCardProps {
@@ -82,6 +86,16 @@ export function FloatingVacancyCard({
     .filter(Boolean)
     .join(' · ');
   const isLowSpots = typeof vacancy.spotsLeft === 'number' && vacancy.spotsLeft > 0 && vacancy.spotsLeft <= 3;
+  const acceptedCitizenshipsCompact = formatAcceptedCitizenshipsCompact(
+    vacancy.acceptedCitizenships,
+    vacancy.acceptedCitizenshipOther,
+    lang
+  );
+  const acceptedCitizenshipsFull = formatAcceptedCitizenships(
+    vacancy.acceptedCitizenships,
+    vacancy.acceptedCitizenshipOther,
+    lang
+  );
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     const rect = cardRef.current?.getBoundingClientRect();
@@ -264,6 +278,19 @@ export function FloatingVacancyCard({
                   {dict.tags[tag]}
                 </span>
               ))}
+            </div>
+          )}
+
+          {/* Accepted citizenships badge */}
+          {acceptedCitizenshipsCompact && (
+            <div
+              title={acceptedCitizenshipsFull}
+              className="mt-3 inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-xl border border-purple-300/75 bg-[#F3E8FF]/85 px-2.5 py-1 text-xs font-extrabold text-[#4C1D95]"
+            >
+              <span className="text-[#7E22CE]">
+                {lang === 'pl' ? '🛂 Obywatelstwo:' : lang === 'ua' ? '🛂 Приймають:' : '🛂 Принимают:'}
+              </span>
+              <span className="truncate">{acceptedCitizenshipsCompact}</span>
             </div>
           )}
 

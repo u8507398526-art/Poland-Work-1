@@ -950,6 +950,33 @@ export default function App() {
     }
   };
 
+  const countryScopedActiveVacancies = useMemo(() => {
+    if (!selectedCountry) return activeVacancies;
+    return activeVacancies.filter((v) => {
+      const city = db.cities.find((c) => c.id === v.cityId);
+      return getCityCountryCode(city) === selectedCountry;
+    });
+  }, [activeVacancies, db.cities, selectedCountry]);
+
+  const citizenshipActiveCounts = useMemo(() => {
+    const counts: Record<CitizenshipCode, number> = {
+      UA: 0,
+      MD: 0,
+      BY: 0,
+      GE: 0,
+      PL: 0,
+      OTHER: 0,
+    };
+    countryScopedActiveVacancies.forEach((v) => {
+      CITIZENSHIP_OPTIONS.forEach((opt) => {
+        if (checkCitizenshipCompatibility(opt.code, v.acceptedCitizenships) !== 'mismatch') {
+          counts[opt.code] += 1;
+        }
+      });
+    });
+    return counts;
+  }, [countryScopedActiveVacancies]);
+
   const isPersonalPickActive = personalPickIds.length > 0;
 
   const personalPickVacancies = useMemo(
@@ -2018,6 +2045,76 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Prominent Accepted Citizenship Quick-Filter Bar */}
+                <div className="flex flex-wrap items-center gap-2 border-b border-amber-900/15 pb-3.5">
+                  <span className="text-xs font-extrabold text-[#4A2B73]">
+                    {lang === 'pl'
+                      ? '🛂 Przyjmowane obywatelstwa:'
+                      : lang === 'ua'
+                        ? '🛂 Приймають громадян:'
+                        : '🛂 Принимаемые гражданства:'}
+                  </span>
+                  <div
+                    role="group"
+                    aria-label={
+                      lang === 'pl'
+                        ? 'Przyjmowane obywatelstwa'
+                        : lang === 'ua'
+                          ? 'Приймають громадян'
+                          : 'Принимаемые гражданства'
+                    }
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCitizenship('')}
+                      className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                        selectedCitizenship === ''
+                          ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                          : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
+                      }`}
+                    >
+                      <span>{lang === 'pl' ? 'Wszystkie' : lang === 'ua' ? 'Усі' : 'Все'}</span>
+                      <span
+                        className={`font-mono text-[11px] tabular-nums ${
+                          selectedCitizenship === '' ? 'text-purple-100' : 'text-[#6B4C8A]'
+                        }`}
+                      >
+                        ({countryScopedActiveVacancies.length})
+                      </span>
+                    </button>
+                    {CITIZENSHIP_OPTIONS.map((opt) => {
+                      const active = selectedCitizenship === opt.code;
+                      const count = citizenshipActiveCounts[opt.code] || 0;
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => setSelectedCitizenship(active ? '' : opt.code)}
+                          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                            active
+                              ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                              : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
+                          }`}
+                        >
+                          <span>
+                            {opt.flag} {pickLocalized(opt.label, lang)}
+                          </span>
+                          {count > 0 && (
+                            <span
+                              className={`font-mono text-[11px] tabular-nums ${
+                                active ? 'text-purple-100' : 'text-[#7E22CE]'
+                              }`}
+                            >
+                              ({count})
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
                   {/* Keyword search */}
                   <div className="relative md:col-span-6">
@@ -2239,47 +2336,8 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Citizenship Filter Strip + Sort Selector */}
-                <div className="flex flex-wrap items-center justify-between gap-3 border-t border-amber-900/15 pt-3.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="mr-1 text-xs font-extrabold text-[#4A2B73]">
-                      {lang === 'pl'
-                        ? 'Obywatelstwo:'
-                        : lang === 'ua'
-                          ? 'Громадянство:'
-                          : 'Гражданство:'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCitizenship('')}
-                      className={`min-h-[32px] rounded-xl border px-2.5 py-1 text-xs font-bold transition-all whitespace-nowrap ${
-                        selectedCitizenship === ''
-                          ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                          : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
-                      }`}
-                    >
-                      {lang === 'pl' ? 'Wszystkie' : lang === 'ua' ? 'Усі' : 'Любое'}
-                    </button>
-                    {CITIZENSHIP_OPTIONS.map((opt) => {
-                      const active = selectedCitizenship === opt.code;
-                      return (
-                        <button
-                          key={opt.code}
-                          type="button"
-                          onClick={() => setSelectedCitizenship(active ? '' : opt.code)}
-                          className={`min-h-[32px] rounded-xl border px-2.5 py-1 text-xs font-bold transition-all whitespace-nowrap ${
-                            active
-                              ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                              : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
-                          }`}
-                        >
-                          {opt.flag} {pickLocalized(opt.label, lang)}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Sort selector */}
+                {/* Sort Selector Row */}
+                <div className="flex flex-wrap items-center justify-end gap-3 border-t border-amber-900/15 pt-3">
                   <div className="flex items-center gap-2">
                     <ArrowUpDown className="h-3.5 w-3.5 shrink-0 text-[#7E22CE]" />
                     <select
