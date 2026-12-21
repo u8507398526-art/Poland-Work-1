@@ -25,8 +25,20 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import { auth } from '../../firebase';
+import {
+  auth,
+  clearGoogleSheetsAccessToken,
+  getGoogleSheetsAccessToken,
+  getGoogleSheetsTokenEmail,
+  requestGoogleSheetsAccessToken,
+} from '../../firebase';
 import { pickLocalized, translations } from '../../i18n/translations';
+import {
+  extractGoogleSpreadsheetTarget,
+  fetchGoogleSpreadsheetTabs,
+  GoogleSheetsReadError,
+  GoogleSpreadsheetReadResult,
+} from '../../services/googleSheetsService';
 import {
   Category,
   CitizenshipCode,
@@ -44,11 +56,13 @@ import {
 import { formatDayMonth } from '../../utils/dateUtils';
 import { getCountryByCode } from '../../services/storageService';
 import {
+  detectCountryForSheet,
   mapMatrixToImportedVacancies,
   ParsedImportedVacancy,
   readSpreadsheetSheets,
   SpreadsheetSheet,
 } from '../../utils/vacancyTableImporter';
+import { GoogleConnectButton } from '../GoogleConnectButton';
 
 export const GOOGLE_SHEET_URL_STORAGE_KEY = 'helpwork_google_sheet_sync_url_v1';
 
@@ -115,6 +129,11 @@ export function VacancyBulkImportModal({
 
   const [googleSheetUrl, setGoogleSheetUrl] = useState<string>(() => readSavedGoogleSheetUrl());
   const [syncingGoogleSheet, setSyncingGoogleSheet] = useState(false);
+  const [connectingGoogle, setConnectingGoogle] = useState(false);
+  const [sheetsConnectedEmail, setSheetsConnectedEmail] = useState<string | null>(() =>
+    getGoogleSheetsAccessToken() ? getGoogleSheetsTokenEmail() || auth.currentUser?.email || null : null
+  );
+  const [needsGoogleConnect, setNeedsGoogleConnect] = useState(false);
   const [lastSyncedTime, setLastSyncedTime] = useState<string>('');
 
   const activeSheet = sheets[activeSheetIdx] || null;
@@ -650,7 +669,146 @@ export function VacancyBulkImportModal({
     }
   };
 
-  const handleSyncFromGoogleSheet = async (overrideUrl?: string) => {
+  const applyGoogleSpreadsheetResult = (
+    result: GoogleSpreadsheetReadResult,
+    targetUrl: string
+  ) => {
+    const validSheets: SpreadsheetSheet[] = [];
+    let preferredIdx = 0;
+
+    for (const tab of result.tabs) {
+      if (!tab.matrix || tab.matrix.length < 2) continue;
+      const sheetObj: SpreadsheetSheet = {
+        name: tab.name,
+        matrix: tab.matrix,
+        detectedCountry: detectCountryForSheet(tab.name, tab.matrix),
+      };
+      if (result.requestedGid !== null && tab.sheetId === result.requestedGid) {
+        preferredIdx = validSheets.length;
+      }
+      validSheets.push(sheetObj);
+    }
+
+    if (validSheets.length === 0) {
+      throw new Error(
+        lang === 'pl'
+          ? 'Arkusz Google jest pusty lub nie zawiera wierszy z ofertami.'
+          : lang === 'ua'
+            ? 'Google Таблиця порожня або не містить рядків із вакансіями.'
+            : 'Google Таблица пустая или не содержит строк с вакансиями.'
+      );
+    }
+
+    try {
+      window.localStorage.setItem(GOOGLE_SHEET_URL_STORAGE_KEY, targetUrl);
+    } catch {
+      // Ignore restricted storage
+    }
+
+    setGoogleSheetUrl(targetUrl);
+    onSavedSheetUrlChange?.(targetUrl);
+    setFileName(`${result.title} (Google Sheets)`);
+    setSheets(validSheets);
+    setActiveSheetIdx(preferredIdx);
+    setSelectedKeys(new Set());
+    setImportedKeys(new Set());
+    setUpdatedBySyncIds(new Set());
+    setShowChangedList(false);
+    setArchivedBySyncIds(new Set());
+    setShowClosedList(false);
+    setPreviewKey(null);
+    setSearch('');
+    setCitizenshipFilter('');
+    setNeedsGoogleConnect(false);
+
+    const now = new Date();
+    const hh = String(now.getHours()).padStart(2, '0');
+    const mm = String(now.getMinutes()).padStart(2, '0');
+    setLastSyncedTime(`${hh}:${mm}`);
+
+    onShowToast(
+      lang === 'pl'
+        ? `Pobrano świeże dane z Google Sheets (${validSheets.length} ark.)!`
+        : lang === 'ua'
+          ? `Свіжі дані завантажено з Google Таблиць (${validSheets.length} арк.)!`
+          : `Свежие данные загружены из Google Таблиц (${validSheets.length} лист.)!`
+    );
+  };
+
+  const formatGooglePopupError = (err: unknown): string => {
+    const raw = err instanceof Error ? err.message : String(err || '');
+    const lower = raw.toLowerCase();
+    if (lower.includes('popup-closed-by-user') || lower.includes('cancelled-popup-request')) {
+      return lang === 'pl'
+        ? 'Okno logowania Google zostało zamknięte. Kliknij ponownie, aby połączyć Google Sheets.'
+        : lang === 'ua'
+          ? 'Вікно входу Google було закрито. Натисніть ще раз, щоб підключити Google Таблиці.'
+          : 'Окно входа Google было закрыто. Нажмите ещё раз, чтобы подключить Google Таблицы.';
+    }
+    if (lower.includes('popup-blocked')) {
+      return lang === 'pl'
+        ? 'Przeglądarka zablokowała okno Google. Zezwól na wyskakujące okna i kliknij przycisk „Połącz Google Sheets”.'
+        : lang === 'ua'
+          ? 'Браузер заблокував вікно Google. Дозвольте спливаючі вікна і натисніть «Підключити Google Таблиці».'
+          : 'Браузер заблокировал всплывающее окно Google. Разрешите всплывающие окна и нажмите «Подключить Google Таблицы».';
+    }
+    if (raw === 'GOOGLE_SHEETS_TOKEN_MISSING') {
+      return lang === 'pl'
+        ? 'Nie udało się uzyskać zgody na odczyt Google Sheets. Zaznacz pole odczytu arkuszy w oknie Google.'
+        : lang === 'ua'
+          ? 'Не вдалося отримати дозвіл на читання Google Таблиць. Поставте галочку доступу до таблиць у вікні Google.'
+          : 'Не удалось получить разрешение на чтение Google Таблиц. Отметьте галочку чтения таблиц в окне Google.';
+    }
+    return raw || (lang === 'pl'
+      ? 'Nie udało się połączyć z Google Sheets.'
+      : lang === 'ua'
+        ? 'Не вдалося підключити Google Таблиці.'
+        : 'Не удалось подключить Google Таблицы.');
+  };
+
+  const handleConnectGoogleSheets = async (options?: {
+    forceConsent?: boolean;
+    autoLoadAfterConnect?: boolean;
+  }) => {
+    setConnectingGoogle(true);
+    setParseError(null);
+    try {
+      const { accessToken, email } = await requestGoogleSheetsAccessToken({
+        forceConsent: options?.forceConsent,
+      });
+      const resolvedEmail = email || auth.currentUser?.email || 'Google';
+      setSheetsConnectedEmail(resolvedEmail);
+      setNeedsGoogleConnect(false);
+
+      if (options?.autoLoadAfterConnect !== false && googleSheetUrl.trim()) {
+        await handleSyncFromGoogleSheet(googleSheetUrl.trim(), {
+          accessTokenOverride: accessToken,
+          connectedEmailOverride: resolvedEmail,
+        });
+      } else {
+        onShowToast(
+          lang === 'pl'
+            ? `Połączono Google Sheets (${resolvedEmail})`
+            : lang === 'ua'
+              ? `Google Таблиці підключено (${resolvedEmail})`
+              : `Google Таблицы подключены (${resolvedEmail})`
+        );
+      }
+    } catch (err) {
+      setParseError(formatGooglePopupError(err));
+    } finally {
+      setConnectingGoogle(false);
+    }
+  };
+
+  const handleSyncFromGoogleSheet = async (
+    overrideUrl?: string,
+    opts?: {
+      isAutoSync?: boolean;
+      accessTokenOverride?: string;
+      connectedEmailOverride?: string | null;
+    }
+  ) => {
     const targetUrl = (overrideUrl ?? googleSheetUrl).trim();
     if (!targetUrl) {
       setParseError(
@@ -679,6 +837,61 @@ export function VacancyBulkImportModal({
     setImportResult(null);
 
     try {
+      const standardTarget = extractGoogleSpreadsheetTarget(targetUrl);
+      let accessToken = opts?.accessTokenOverride || getGoogleSheetsAccessToken();
+      let connectedEmail =
+        opts?.connectedEmailOverride ??
+        getGoogleSheetsTokenEmail() ??
+        auth.currentUser?.email ??
+        null;
+
+      // If this is a standard Google Sheet URL and user explicitly clicked load without a cached OAuth token yet,
+      // request Google Sheets read-only access synchronously right inside the click handler (avoids popup blockers).
+      if (standardTarget && !accessToken && !opts?.isAutoSync) {
+        try {
+          const authRes = await requestGoogleSheetsAccessToken();
+          accessToken = authRes.accessToken;
+          connectedEmail = authRes.email || auth.currentUser?.email || null;
+          setSheetsConnectedEmail(connectedEmail);
+          setNeedsGoogleConnect(false);
+        } catch (popupErr) {
+          // If user closed popup or it was blocked, still try public fetch fallback before showing connect prompt
+          console.warn('Google Sheets OAuth skipped/cancelled, trying public fallback:', popupErr);
+        }
+      }
+
+      // Path 1: Authenticated client-side read via Google Sheets API v4 (works for private "View only" sheets!)
+      if (standardTarget && accessToken) {
+        try {
+          const sheetData = await fetchGoogleSpreadsheetTabs(
+            targetUrl,
+            accessToken,
+            lang,
+            connectedEmail
+          );
+          applyGoogleSpreadsheetResult(sheetData, targetUrl);
+          return;
+        } catch (err) {
+          if (err instanceof GoogleSheetsReadError) {
+            if (err.code === 'AUTH_REQUIRED') {
+              clearGoogleSheetsAccessToken();
+              setSheetsConnectedEmail(null);
+              setNeedsGoogleConnect(true);
+              setParseError(err.message);
+              return;
+            }
+            if (err.code === 'FORBIDDEN') {
+              setNeedsGoogleConnect(true);
+              setParseError(err.message);
+              return;
+            }
+            throw err;
+          }
+          throw err;
+        }
+      }
+
+      // Path 2: Public spreadsheet fallback (/api/fetch-google-sheet — e.g. published-to-web or "Anyone with link")
       const idToken = await auth.currentUser?.getIdToken();
       if (!idToken) {
         throw new Error(
@@ -707,13 +920,24 @@ export function VacancyBulkImportModal({
       };
 
       if (!res.ok || !payload.dataBase64) {
+        if (standardTarget && (res.status === 403 || res.status === 401)) {
+          setNeedsGoogleConnect(true);
+          setParseError(
+            lang === 'pl'
+              ? 'Ten arkusz jest prywatny („Udostępniono kilku osobom”). Kliknij poniżej „Połącz Google Sheets”, aby pobrać dane ze swojego konta Google.'
+              : lang === 'ua'
+                ? 'Ця таблиця закрита («Доступно кільком користувачам»). Натисніть нижче «Підключити Google Таблиці», щоб завантажити її через ваш Google-акаунт.'
+                : 'Эта таблица закрытая («Доступно нескольким пользователям»). Нажмите ниже «Подключить Google Таблицы», чтобы прочитать её напрямую через ваш Google-аккаунт.'
+          );
+          return;
+        }
         throw new Error(
           payload.error ||
             (lang === 'pl'
-              ? 'Nie udało się pobrać Arkusza Google. Sprawdź dostęp „Każdy, kto ma link — Przeglądający”.'
+              ? 'Nie udało się pobrać Arkusza Google. Połącz konto Google poniżej.'
               : lang === 'ua'
-                ? 'Не вдалося завантажити Google Таблицю. Перевірте доступ «Усі, хто має посилання — Читач».'
-                : 'Не удалось загрузить Google Таблицу. Проверьте доступ «Все, у кого есть ссылка — Читатель».')
+                ? 'Не вдалося завантажити Google Таблицю. Підключіть Google-акаунт нижче.'
+                : 'Не удалось загрузить Google Таблицу. Подключите Google-аккаунт ниже.')
         );
       }
 
@@ -771,11 +995,15 @@ export function VacancyBulkImportModal({
       autoSyncTriggeredRef.current = false;
       return;
     }
+    const token = getGoogleSheetsAccessToken();
+    setSheetsConnectedEmail(
+      token ? getGoogleSheetsTokenEmail() || auth.currentUser?.email || null : null
+    );
     if (autoSyncSavedSheet && !autoSyncTriggeredRef.current) {
       const saved = (googleSheetUrl || readSavedGoogleSheetUrl()).trim();
       if (saved) {
         autoSyncTriggeredRef.current = true;
-        void handleSyncFromGoogleSheet(saved);
+        void handleSyncFromGoogleSheet(saved, { isAutoSync: true });
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1084,19 +1312,93 @@ export function VacancyBulkImportModal({
                       </button>
                     </div>
 
-                    <p className="mt-2.5 text-[11px] font-medium text-emerald-900/90">
-                      💡{' '}
-                      {lang === 'pl'
-                        ? 'W Arkuszu Google kliknij „Udostępnij” → „Każdy, kto ma link” → „Przeglądający”.'
-                        : lang === 'ua'
-                          ? 'У Google Таблиці має бути відкрито: «Налаштування доступу» → «Усі, хто має посилання» → «Читач».'
-                          : 'В Google Таблице должно быть открыто: «Настройки доступа» → «Все, у кого есть ссылка» → «Читатель».'}
-                    </p>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-emerald-300/70 bg-white/80 px-3.5 py-2.5">
+                      {sheetsConnectedEmail ? (
+                        <>
+                          <div className="flex items-center gap-2 text-xs font-bold text-emerald-900">
+                            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+                            <span>
+                              {lang === 'pl'
+                                ? `Google Sheets połączone (${sheetsConnectedEmail})`
+                                : lang === 'ua'
+                                  ? `Google Таблиці підключено (${sheetsConnectedEmail})`
+                                  : `Google Таблицы подключены (${sheetsConnectedEmail})`}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={connectingGoogle || syncingGoogleSheet}
+                            onClick={() =>
+                              void handleConnectGoogleSheets({
+                                forceConsent: true,
+                                autoLoadAfterConnect: false,
+                              })
+                            }
+                            className="text-[11px] font-bold text-[#7E22CE] underline underline-offset-2 hover:text-[#2E1065] disabled:opacity-50"
+                          >
+                            {lang === 'pl'
+                              ? 'Zmień konto Google'
+                              : lang === 'ua'
+                                ? 'Змінити Google-акаунт'
+                                : 'Сменить Google-аккаунт'}
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <div className="min-w-0 flex-1 text-[11px] font-semibold leading-relaxed text-emerald-950">
+                            🔒{' '}
+                            {lang === 'pl'
+                              ? 'Działa również z prywatnymi arkuszami („Tylko do odczytu” / „Udostępniono kilku osobom”) — połącz swoje konto Google (tylko odczyt).'
+                              : lang === 'ua'
+                                ? 'Працює навіть із закритими таблицями («Тільки перегляд» / «Доступно кільком користувачам») — підключіть ваш Google-акаунт (тільки читання).'
+                                : 'Работает даже с закрытыми таблицами («Только просмотр» / «Доступно нескольким пользователям») — подключите ваш Google-аккаунт (только чтение).'}
+                          </div>
+                          <GoogleConnectButton
+                            loading={connectingGoogle}
+                            disabled={syncingGoogleSheet || parsingFile}
+                            onClick={() =>
+                              void handleConnectGoogleSheets({
+                                forceConsent: needsGoogleConnect,
+                                autoLoadAfterConnect: true,
+                              })
+                            }
+                            label={
+                              lang === 'pl'
+                                ? 'Połącz z Google Sheets'
+                                : lang === 'ua'
+                                  ? 'Підключити Google Таблиці'
+                                  : 'Подключить Google Таблицы'
+                            }
+                          />
+                        </>
+                      )}
+                    </div>
 
                     {parseError && (
-                      <div className="mt-3 flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
-                        <span>{parseError}</span>
+                      <div className="mt-3 space-y-2.5 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-3 text-xs font-bold text-rose-800">
+                        <div className="flex items-start gap-2">
+                          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                          <span>{parseError}</span>
+                        </div>
+                        {needsGoogleConnect && (
+                          <GoogleConnectButton
+                            loading={connectingGoogle}
+                            disabled={syncingGoogleSheet || parsingFile}
+                            onClick={() =>
+                              void handleConnectGoogleSheets({
+                                forceConsent: true,
+                                autoLoadAfterConnect: true,
+                              })
+                            }
+                            label={
+                              lang === 'pl'
+                                ? 'Zaloguj przez Google i pobierz arkusz'
+                                : lang === 'ua'
+                                  ? 'Увійти через Google і завантажити таблицю'
+                                  : 'Войти через Google и загрузить таблицу'
+                            }
+                          />
+                        )}
                       </div>
                     )}
                   </div>
@@ -1371,9 +1673,30 @@ export function VacancyBulkImportModal({
                     )}
 
                     {parseError && (
-                      <div className="flex w-full items-center gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-800">
-                        <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                        <span>{parseError}</span>
+                      <div className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-800">
+                        <div className="flex items-center gap-2">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                          <span>{parseError}</span>
+                        </div>
+                        {needsGoogleConnect && (
+                          <GoogleConnectButton
+                            loading={connectingGoogle}
+                            disabled={syncingGoogleSheet}
+                            onClick={() =>
+                              void handleConnectGoogleSheets({
+                                forceConsent: true,
+                                autoLoadAfterConnect: true,
+                              })
+                            }
+                            label={
+                              lang === 'pl'
+                                ? 'Połącz ponownie Google'
+                                : lang === 'ua'
+                                  ? 'Підключити Google ще раз'
+                                  : 'Подключить Google ещё раз'
+                            }
+                          />
+                        )}
                       </div>
                     )}
 

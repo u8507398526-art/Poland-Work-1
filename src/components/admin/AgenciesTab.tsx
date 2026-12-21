@@ -12,10 +12,13 @@ import {
   Edit3,
   Factory,
   FileSpreadsheet,
+  Link2,
+  Loader2,
   Lock,
   MessageCircle,
   Phone,
   Plus,
+  RefreshCw,
   Save,
   Search,
   Send,
@@ -26,6 +29,20 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import {
+  auth,
+  clearGoogleSheetsAccessToken,
+  getGoogleSheetsAccessToken,
+  getGoogleSheetsTokenEmail,
+  requestGoogleSheetsAccessToken,
+} from '../../firebase';
+import {
+  extractGoogleSpreadsheetTarget,
+  fetchGoogleSpreadsheetTabs,
+  GoogleSheetsReadError,
+} from '../../services/googleSheetsService';
+import { GoogleConnectButton } from '../GoogleConnectButton';
+import { GOOGLE_SHEET_URL_STORAGE_KEY } from './VacancyBulkImportModal';
 import {
   CandidatePayout,
   Language,
@@ -280,6 +297,15 @@ export function AgenciesTab({
   const [importFileName, setImportFileName] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [googleSheetUrl, setGoogleSheetUrl] = useState<string>(() => {
+    try {
+      return (window.localStorage.getItem(GOOGLE_SHEET_URL_STORAGE_KEY) || '').trim();
+    } catch {
+      return '';
+    }
+  });
+  const [syncingGoogleSheet, setSyncingGoogleSheet] = useState(false);
+  const [needsGoogleReauth, setNeedsGoogleReauth] = useState(false);
 
   const isSelectedSheetVacancies = useMemo(() => {
     if (importSheets.length > 0) {
@@ -552,12 +578,132 @@ export function AgenciesTab({
     }
   };
 
+  const handleLoadHandoverFromGoogleSheet = async (forceConsent = false) => {
+    const targetUrl = googleSheetUrl.trim();
+    if (!targetUrl) {
+      setImportError(
+        lang === 'pl'
+          ? 'Wklej link do Arkusza Google (https://docs.google.com/spreadsheets/d/...).'
+          : lang === 'ua'
+            ? 'Вставте посилання на Google Таблицю (https://docs.google.com/spreadsheets/d/...).'
+            : 'Вставьте ссылку на Google Таблицу (https://docs.google.com/spreadsheets/d/...).'
+      );
+      return;
+    }
+
+    const target = extractGoogleSpreadsheetTarget(targetUrl);
+    if (!target) {
+      setImportError(
+        lang === 'pl'
+          ? 'Link musi zaczynać się od https://docs.google.com/spreadsheets/d/...'
+          : lang === 'ua'
+            ? 'Посилання має починатися з https://docs.google.com/spreadsheets/d/...'
+            : 'Ссылка должна начинаться с https://docs.google.com/spreadsheets/d/...'
+      );
+      return;
+    }
+
+    setSyncingGoogleSheet(true);
+    setImportError(null);
+    setNeedsGoogleReauth(false);
+
+    try {
+      let accessToken = forceConsent ? null : getGoogleSheetsAccessToken();
+      let connectedEmail = getGoogleSheetsTokenEmail() || auth.currentUser?.email || null;
+
+      if (!accessToken) {
+        const authRes = await requestGoogleSheetsAccessToken({ forceConsent });
+        accessToken = authRes.accessToken;
+        connectedEmail = authRes.email || auth.currentUser?.email || null;
+      }
+
+      const sheetData = await fetchGoogleSpreadsheetTabs(
+        targetUrl,
+        accessToken,
+        lang,
+        connectedEmail
+      );
+
+      const converted: HandoverSheet[] = sheetData.tabs
+        .filter((tab) => tab.matrix.length > 0)
+        .map((tab) => ({
+          name: tab.name,
+          matrix: tab.matrix,
+          isVacancySheet: isLikelyVacanciesSheet(tab.matrix, tab.name),
+        }));
+
+      if (converted.length === 0) {
+        setImportError(
+          lang === 'pl'
+            ? 'Nie znaleziono danych w Arkuszu Google.'
+            : lang === 'ua'
+              ? 'У Google Таблиці не знайдено даних.'
+              : 'В Google Таблице не найдено данных.'
+        );
+        return;
+      }
+
+      try {
+        window.localStorage.setItem(GOOGLE_SHEET_URL_STORAGE_KEY, targetUrl);
+      } catch {
+        // ignore storage errors
+      }
+
+      const bestIdx = pickBestHandoverSheetIndex(converted);
+      setImportFileName(`${sheetData.title} (Google Sheets)`);
+      setImportSheets(converted);
+      setActiveSheetIdx(bestIdx);
+      setImportRawText('');
+      onShowToast(
+        lang === 'pl'
+          ? `Pobrano zakładki z Google Sheets (${converted.length})`
+          : lang === 'ua'
+            ? `Завантажено вкладки з Google Таблиці (${converted.length})`
+            : `Загружены листы из Google Таблицы (${converted.length})`
+      );
+    } catch (err) {
+      if (err instanceof GoogleSheetsReadError) {
+        if (err.code === 'AUTH_REQUIRED') {
+          clearGoogleSheetsAccessToken();
+          setNeedsGoogleReauth(true);
+        } else if (err.code === 'FORBIDDEN') {
+          setNeedsGoogleReauth(true);
+        }
+        setImportError(err.message);
+      } else {
+        const msg = err instanceof Error ? err.message : String(err || '');
+        const lower = msg.toLowerCase();
+        if (lower.includes('popup-closed-by-user') || lower.includes('cancelled-popup-request')) {
+          setImportError(
+            lang === 'pl'
+              ? 'Okno logowania Google zostało zamknięte. Spróbuj ponownie.'
+              : lang === 'ua'
+                ? 'Вікно входу Google було закрито. Спробуйте ще раз.'
+                : 'Окно входа Google было закрыто. Попробуйте ещё раз.'
+          );
+        } else {
+          setImportError(
+            msg ||
+              (lang === 'pl'
+                ? 'Nie udało się pobrać Google Sheets.'
+                : lang === 'ua'
+                  ? 'Не вдалося завантажити Google Таблицю.'
+                  : 'Не удалось загрузить Google Таблицу.')
+          );
+        }
+      }
+    } finally {
+      setSyncingGoogleSheet(false);
+    }
+  };
+
   const resetImportModal = () => {
     setImportRawText('');
     setImportSheets([]);
     setActiveSheetIdx(0);
     setImportFileName('');
     setImportError(null);
+    setNeedsGoogleReauth(false);
   };
 
   const handleApplyHandoverImport = async () => {
@@ -1448,9 +1594,71 @@ export function AgenciesTab({
                   </ul>
                 </div>
 
+                {/* Direct Google Sheets Link Loader (works for private "View only" sheets too) */}
+                <div className="space-y-2.5 rounded-2xl border-2 border-emerald-400/70 bg-emerald-50/80 p-3.5">
+                  <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-950">
+                    <Link2 className="h-4 w-4 text-emerald-700" />
+                    <span>
+                      {lang === 'pl'
+                        ? 'Pobierz zakładkę „Передача кандидатов” prosto z Google Sheets'
+                        : lang === 'ua'
+                          ? 'Завантажити вкладку «Передача кандидатів» прямо з Google Таблиці'
+                          : 'Загрузить вкладку «Передача кандидатов» прямо из Google Таблицы'}
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <input
+                      type="url"
+                      value={googleSheetUrl}
+                      disabled={syncingGoogleSheet}
+                      onChange={(e) => setGoogleSheetUrl(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          void handleLoadHandoverFromGoogleSheet(false);
+                        }
+                      }}
+                      placeholder="https://docs.google.com/spreadsheets/d/..."
+                      className="min-h-[40px] flex-1 rounded-xl border border-emerald-500/45 bg-white px-3 py-2 text-xs font-semibold text-[#2E1065] placeholder:text-[#8E73A8] focus:border-emerald-600 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={syncingGoogleSheet || !googleSheetUrl.trim()}
+                      onClick={() => void handleLoadHandoverFromGoogleSheet(false)}
+                      className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white shadow-xs transition-colors hover:bg-emerald-700 disabled:opacity-60 whitespace-nowrap"
+                    >
+                      {syncingGoogleSheet ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <RefreshCw className="h-4 w-4" />
+                      )}
+                      <span>
+                        {lang === 'pl'
+                          ? 'Pobierz z Google'
+                          : lang === 'ua'
+                            ? 'Завантажити з Google'
+                            : 'Загрузить из Google'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
                 {importError && (
-                  <div className="rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700">
-                    {importError}
+                  <div className="space-y-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-700">
+                    <div>{importError}</div>
+                    {needsGoogleReauth && (
+                      <GoogleConnectButton
+                        loading={syncingGoogleSheet}
+                        onClick={() => void handleLoadHandoverFromGoogleSheet(true)}
+                        label={
+                          lang === 'pl'
+                            ? 'Połącz Google Sheets i pobierz ponownie'
+                            : lang === 'ua'
+                              ? 'Підключити Google Таблиці та повторити'
+                              : 'Подключить Google Таблицы и повторить'
+                        }
+                      />
+                    )}
                   </div>
                 )}
 

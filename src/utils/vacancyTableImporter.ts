@@ -346,7 +346,7 @@ export function detectCountryFromText(text: string): CountryCode | null {
   return null;
 }
 
-function detectCountryForSheet(sheetName: string, matrix: string[][]): CountryCode | null {
+export function detectCountryForSheet(sheetName: string, matrix: string[][]): CountryCode | null {
   const fromName = detectCountryFromText(sheetName);
   if (fromName) return fromName;
 

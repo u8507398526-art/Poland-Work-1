@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { signInWithPopup, signOut, type User } from 'firebase/auth';
 import { AlertTriangle, Loader2, Lock, LogIn, RefreshCw, X } from 'lucide-react';
-import { auth, googleProvider } from '../firebase';
+import { auth, captureGoogleAccessTokenFromResult, googleProvider } from '../firebase';
 import { translations } from '../i18n/translations';
 import { Language } from '../types';
 
@@ -75,7 +75,8 @@ export function AdminLoginModal({
     setError('');
     setLoading(true);
     try {
-      await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, googleProvider);
+      captureGoogleAccessTokenFromResult(result);
       if (onRetryAdminCheck) {
         const ok = await onRetryAdminCheck();
         if (ok) {
@@ -96,7 +97,8 @@ export function AdminLoginModal({
     setLoading(true);
     try {
       await signOut(auth);
-      await signInWithPopup(auth, googleProvider);
+      const result = await signInWithPopup(auth, googleProvider);
+      captureGoogleAccessTokenFromResult(result);
       if (onRetryAdminCheck) {
         const ok = await onRetryAdminCheck();
         if (ok) {
