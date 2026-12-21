@@ -13,7 +13,10 @@ interface VercelLikeResponse {
   setHeader?: (name: string, value: string) => void;
 }
 
-const BOOTSTRAPPED_ADMIN_EMAIL = 'u8507398526@gmail.com';
+const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
+  'u8507398526@gmail.com',
+  'gurtowaia.n@gmail.com',
+]);
 const MAX_DOWNLOAD_BYTES = 12 * 1024 * 1024; // 12 MB safety cap
 const FETCH_TIMEOUT_MS = 15000;
 const MAX_REDIRECTS = 4;
@@ -56,7 +59,7 @@ async function verifyAdminFirebaseToken(idToken: string): Promise<boolean> {
     };
     const user = data.users?.[0];
     if (!user?.email || user.emailVerified !== true) return false;
-    return user.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+    return BOOTSTRAPPED_ADMIN_EMAILS.has(user.email.toLowerCase());
   } catch {
     return false;
   }

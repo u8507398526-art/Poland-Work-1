@@ -20,7 +20,10 @@ interface LocalizedPayload {
   ru: string;
 }
 
-const BOOTSTRAPPED_ADMIN_EMAIL = 'u8507398526@gmail.com';
+const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
+  'u8507398526@gmail.com',
+  'gurtowaia.n@gmail.com',
+]);
 
 function clampString(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
@@ -60,7 +63,7 @@ async function verifyAdminFirebaseToken(idToken: string): Promise<boolean> {
     };
     const user = data.users?.[0];
     if (!user?.email || user.emailVerified !== true) return false;
-    return user.email.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase();
+    return BOOTSTRAPPED_ADMIN_EMAILS.has(user.email.toLowerCase());
   } catch {
     return false;
   }

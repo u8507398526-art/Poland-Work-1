@@ -269,6 +269,10 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
 }
 
 export const BOOTSTRAPPED_ADMIN_EMAIL = 'u8507398526@gmail.com';
+export const BOOTSTRAPPED_ADMIN_EMAILS = [
+  'u8507398526@gmail.com',
+  'gurtowaia.n@gmail.com',
+] as const;
 
 export interface AdminVerifyResult {
   isAdmin: boolean;
