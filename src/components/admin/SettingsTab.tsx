@@ -639,6 +639,15 @@ export function SettingsTab({
                 placeholder="@helpwork_hr"
                 className={inputBase}
               />
+              {/^[\d+\s()-]{7,}$/.test(tgHandle.trim()) && (
+                <p className="mt-1 text-[11px] leading-snug font-semibold text-amber-900">
+                  {lang === 'pl'
+                    ? 'Lepiej podać @username — link t.me/+telefon może nie otwierać czatu przy ukrytym numerze.'
+                    : lang === 'ua'
+                      ? 'Краще вказати @username — посилання t.me/+телефон може не відкриватися, якщо номер прихований.'
+                      : 'Лучше указать @username — ссылка t.me/+телефон может не открываться, если номер скрыт в настройках Telegram.'}
+                </p>
+              )}
             </div>
 
             <div>

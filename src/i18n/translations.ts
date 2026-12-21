@@ -448,7 +448,7 @@ export const translations: Record<Language, TranslationDict> = {
       hourlyRate: 'Ставка нетто (зл/час)',
       hoursPerMonth: 'Часов в месяц',
       pitZeroToggle: 'Мне до 26 лет / статус студента (льгота PIT-0)',
-      pitZeroHint: 'Освобождение от подоходного налога добавляет в среднем +12% к ставке нетто.',
+      pitZeroHint: 'Освобождение от подоходного налога добавляет в среднем +13,6% к ставке нетто.',
       housingToggle: 'Жильё от работодателя (ориентировочная доплата)',
       housingDeduction: 'Вычет за жильё (зл/мес)',
       housingCustomPlaceholder: 'Своя сумма',
@@ -484,7 +484,7 @@ export const translations: Record<Language, TranslationDict> = {
         },
         {
           q: 'Как работает льгота PIT-0 до 26 лет?',
-          a: 'В Польше сотрудники младше 26 лет освобождены от подоходного налога PIT (до лимита 85 528 зл в год), благодаря чему ставка нетто на руки выше примерно на 10–12%.',
+          a: 'В Польше сотрудники младше 26 лет освобождены от подоходного налога PIT (до лимита 85 528 зл в год), благодаря чему ставка нетто на руки выше примерно на 12–14%.',
         },
         {
           q: 'Сколько стоят услуги агентства Help Work для кандидата?',
@@ -874,7 +874,7 @@ export const translations: Record<Language, TranslationDict> = {
       hourlyRate: 'Ставка нетто (зл/год)',
       hoursPerMonth: 'Годин на місяць',
       pitZeroToggle: 'Мені до 26 років / статус студента (пільга PIT-0)',
-      pitZeroHint: 'Звільнення від податку на дохід додає в середньому +12% до ставки нетто.',
+      pitZeroHint: 'Звільнення від податку на дохід додає в середньому +13,6% до ставки нетто.',
       housingToggle: 'Житло від роботодавця (орієнтовна доплата)',
       housingDeduction: 'Вирахування за житло (зл/міс)',
       housingCustomPlaceholder: 'Своя сума',
@@ -910,7 +910,7 @@ export const translations: Record<Language, TranslationDict> = {
         },
         {
           q: 'Як працює пільга PIT-0 до 26 років?',
-          a: 'У Польщі працівники віком до 26 років звільнені від податку PIT (до ліміту 85 528 зл на рік), завдяки чому ставка нетто на руки вища приблизно на 10–12%.',
+          a: 'У Польщі працівники віком до 26 років звільнені від податку PIT (до ліміту 85 528 зл на рік), завдяки чому ставка нетто на руки вища приблизно на 12–14%.',
         },
         {
           q: 'Скільки коштують послуги агентства Help Work для кандидата?',
@@ -1300,7 +1300,7 @@ export const translations: Record<Language, TranslationDict> = {
       hourlyRate: 'Stawka netto (zł/h)',
       hoursPerMonth: 'Godzin w miesiącu',
       pitZeroToggle: 'Wiek poniżej 26 lat / status studenta (ulga PIT-0)',
-      pitZeroHint: 'Zwolnienie z podatku dochodowego podnosi stawkę netto średnio o +12%.',
+      pitZeroHint: 'Zwolnienie z podatku dochodowego podnosi stawkę netto średnio o +13,6%.',
       housingToggle: 'Zakwaterowanie od pracodawcy (orientacyjna dopłata)',
       housingDeduction: 'Dopłata za mieszkanie (zł/mies.)',
       housingCustomPlaceholder: 'Własna kwota',
@@ -1336,7 +1336,7 @@ export const translations: Record<Language, TranslationDict> = {
         },
         {
           q: 'Jak działa ulga PIT-0 dla osób do 26. roku życia?',
-          a: 'Osoby poniżej 26 lat są w Polsce zwolnione z podatku PIT do limitu 85 528 zł rocznie, co zwiększa stawkę na rękę o ok. 10–12%.',
+          a: 'Osoby poniżej 26 lat są w Polsce zwolnione z podatku PIT do limitu 85 528 zł rocznie, co zwiększa stawkę na rękę o ok. 12–14%.',
         },
         {
           q: 'Czy usługi agencji Help Work są płatne dla kandydatów?',

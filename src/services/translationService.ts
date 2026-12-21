@@ -1,3 +1,4 @@
+import { auth } from '../firebase';
 import { Language, LocalizedText } from '../types';
 
 export interface VacancyTranslationRequest {
@@ -18,9 +19,17 @@ export interface VacancyTranslationResult {
 export async function translateVacancyFields(
   payload: VacancyTranslationRequest
 ): Promise<VacancyTranslationResult> {
+  const idToken = await auth.currentUser?.getIdToken();
+  if (!idToken) {
+    throw new Error('Требуется вход администратора CRM для автоперевода.');
+  }
+
   const response = await fetch('/api/translate-vacancy', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
     body: JSON.stringify(payload),
   });
 

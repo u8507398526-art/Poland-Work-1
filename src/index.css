@@ -40,17 +40,16 @@ html {
   background-color: var(--bg-paper);
 }
 
-/* Keep the BIGGEST headings & brand wild, bouncy, and alternative (Shantell Sans) */
+/* Crisp Manrope headings for instant legibility; Shantell Sans stays on the brand mark */
 h1,
-h2:not(.font-sans),
+h2 {
+  font-family: var(--font-sans);
+  letter-spacing: -0.02em;
+}
+
 .font-display {
   font-family: var(--font-display);
   font-variation-settings: "BNCE" 94, "INFM" 100;
-}
-
-h1 {
-  font-variation-settings: "BNCE" 100, "INFM" 100;
-  letter-spacing: -0.015em;
 }
 
 /* Soft parchment halo so dark headings sitting directly on crumpled paper stay super legible */
@@ -287,23 +286,14 @@ h1 {
   will-change: transform, opacity;
 }
 
-/* Gentle levitation for floating vacancy cards */
-@keyframes cardLevitate {
-  0%, 100% {
-    transform: translate3d(0, 0, 0);
-  }
-  50% {
-    transform: translate3d(0, -5px, 0);
-  }
-}
-
+/* Calm hover/focus elevation for vacancy cards (no constant idle motion) */
 .vacancy-levitate {
-  animation: cardLevitate 7s ease-in-out infinite;
-  will-change: transform;
+  transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.vacancy-levitate:hover {
-  animation-play-state: paused;
+.vacancy-levitate:hover,
+.vacancy-levitate:focus-within {
+  transform: translate3d(0, -4px, 0);
 }
 
 /* Custom subtle lavender-plum scrollbar */

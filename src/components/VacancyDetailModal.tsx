@@ -241,6 +241,14 @@ export function VacancyDetailModal({
                 <h2 className="mt-2 font-sans text-xl leading-snug font-extrabold tracking-tight text-[#2E1065] sm:text-2xl">
                   {pickLocalized(vacancy.title, lang)}
                 </h2>
+                {lang !== 'ru' &&
+                  Boolean(vacancy.title.ru?.trim()) &&
+                  vacancy.title[lang]?.trim() === vacancy.title.ru.trim() &&
+                  /[а-яёА-ЯЁ]/.test(vacancy.title.ru) && (
+                    <span className="mt-1.5 inline-flex items-center rounded-md border border-amber-500/50 bg-amber-100/85 px-2.5 py-0.5 text-xs font-bold text-amber-950">
+                      {lang === 'pl' ? 'Opis w języku rosyjskim' : 'Текст російською'}
+                    </span>
+                  )}
                 <div className="mt-2 font-mono text-lg font-bold text-[#7E22CE] tabular-nums">
                   {pickLocalized(vacancy.salary, lang)}
                 </div>

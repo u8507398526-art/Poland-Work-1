@@ -1,8 +1,12 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import fs from 'fs';
+import path from 'path';
 
 interface VercelLikeRequest {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
 }
 
 interface VercelLikeResponse {
@@ -24,6 +28,103 @@ interface TranslateVacancyResponse {
   fullDescription: LocalizedPayload;
 }
 
+const BOOTSTRAPPED_ADMIN_EMAILS = new Set([
+  'u8507398526@gmail.com',
+  'gurtowaia.n@gmail.com',
+]);
+
+const translateRateMap = new Map<string, number[]>();
+const TRANSLATE_RATE_WINDOW_MS = 60 * 1000;
+const TRANSLATE_RATE_MAX = 30;
+const TRANSLATE_TIMEOUT_MS = 25_000;
+
+function isTranslateRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const recent = (translateRateMap.get(ip) || []).filter(
+    (ts) => now - ts < TRANSLATE_RATE_WINDOW_MS
+  );
+  if (recent.length >= TRANSLATE_RATE_MAX) {
+    translateRateMap.set(ip, recent);
+    return true;
+  }
+  recent.push(now);
+  translateRateMap.set(ip, recent);
+  if (translateRateMap.size > 300) {
+    for (const [key, timestamps] of translateRateMap.entries()) {
+      const kept = timestamps.filter((ts) => now - ts < TRANSLATE_RATE_WINDOW_MS);
+      if (kept.length === 0) translateRateMap.delete(key);
+      else translateRateMap.set(key, kept);
+    }
+  }
+  return false;
+}
+
+function getClientIp(req: VercelLikeRequest): string {
+  const raw = req.headers?.['x-forwarded-for'] || req.headers?.['X-Forwarded-For'];
+  const header = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof header === 'string' && header.trim()) {
+    return header.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
+}
+
+function getFirebasePublicApiKey(): string {
+  const fromEnv = (process.env.FIREBASE_WEB_API_KEY || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    const configPath = path.resolve(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      const parsed = JSON.parse(fs.readFileSync(configPath, 'utf8')) as { apiKey?: string };
+      return typeof parsed.apiKey === 'string' ? parsed.apiKey.trim() : '';
+    }
+  } catch {
+    // Ignore config read errors
+  }
+  return '';
+}
+
+async function verifyAdminFirebaseToken(idToken: string): Promise<boolean> {
+  const apiKey = getFirebasePublicApiKey();
+  if (!apiKey || !idToken || idToken.length > 4096) return false;
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(apiKey)}`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!res.ok) return false;
+    const data = (await res.json()) as {
+      users?: Array<{ email?: string; emailVerified?: boolean }>;
+    };
+    const user = data.users?.[0];
+    if (!user?.email || user.emailVerified !== true) return false;
+    return BOOTSTRAPPED_ADMIN_EMAILS.has(user.email.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error('TRANSLATE_TIMEOUT');
+          err.name = 'TimeoutError';
+          reject(err);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 function clampString(value: unknown, maxLen: number): string {
   if (typeof value !== 'string') return '';
   return value.trim().slice(0, maxLen);
@@ -40,6 +141,9 @@ const LOCALIZED_OBJECT_SCHEMA = {
 };
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse) {
+  res.setHeader?.('Cache-Control', 'no-store');
+  res.setHeader?.('X-Content-Type-Options', 'nosniff');
+
   if (req.method !== 'POST') {
     res.setHeader?.('Allow', 'POST');
     res.status(405).json({ error: 'Method Not Allowed' });
@@ -47,6 +151,22 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
   }
 
   try {
+    const rawAuth = req.headers?.authorization || req.headers?.Authorization;
+    const authHeader = Array.isArray(rawAuth) ? rawAuth[0] || '' : rawAuth || '';
+    const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+    const isVerifiedAdmin = await verifyAdminFirebaseToken(idToken);
+    if (!isVerifiedAdmin) {
+      res.status(403).json({ error: 'Доступ разрешён только администратору CRM.' });
+      return;
+    }
+
+    if (isTranslateRateLimited(getClientIp(req))) {
+      res.status(429).json({
+        error: 'Слишком много запросов на перевод. Подождите минуту и попробуйте снова.',
+      });
+      return;
+    }
+
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       res.status(500).json({ error: 'GEMINI_API_KEY is not configured in Vercel Environment Variables.' });
@@ -73,6 +193,11 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
 
     if (!title && !salary && !shortDescription && !fullDescription) {
       res.status(400).json({ error: 'Nothing to translate. Enter at least a title or description.' });
+      return;
+    }
+
+    if (title.length + salary.length + shortDescription.length + fullDescription.length > 6000) {
+      res.status(400).json({ error: 'Слишком длинный текст для одного запроса (макс. 6000 символов).' });
       return;
     }
 
@@ -107,7 +232,7 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       'Rules:',
       '- Automatically detect the input language; keep the original language version accurate and polished.',
       '- Preserve all numbers, salary figures, currency amounts, schedules, bullet points, emojis, and line breaks.',
-      '- Adapt currency/unit labels naturally: e.g. "зл/год нетто" (ua), "zł/h netto" (pl), "зл/час нетто" (ru).',
+      '- Adapt hourly currency/unit labels naturally: "зл/год нетто" (ua — година/hour), "zł/godz. netto" or "zł/h netto" (pl), "зл/час нетто" (ru). Same for EUR: "€/год" (ua), "€/godz." (pl), "€/час" (ru).',
       '- Keep standard Polish legal/work terms recognizable (Umowa zlecenie, Umowa o pracę, PESEL UKR, UDT, BHP, Sanepid).',
       '- If an input field is empty, return empty strings for all three languages of that field.',
       '- Strictly respect maximum lengths: title <= 200 chars, salary <= 120 chars, shortDescription <= 600 chars, fullDescription <= 4000 chars.',
@@ -138,18 +263,21 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
         await new Promise((resolve) => setTimeout(resolve, attempt.delayMs));
       }
       try {
-        const response = await ai.models.generateContent({
-          model: attempt.model,
-          contents: prompt,
-          config: {
-            systemInstruction,
-            responseMimeType: 'application/json',
-            ...(attempt.useThinking
-              ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-              : {}),
-            responseSchema,
-          },
-        });
+        const response = await withTimeout(
+          ai.models.generateContent({
+            model: attempt.model,
+            contents: prompt,
+            config: {
+              systemInstruction,
+              responseMimeType: 'application/json',
+              ...(attempt.useThinking
+                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                : {}),
+              responseSchema,
+            },
+          }),
+          TRANSLATE_TIMEOUT_MS
+        );
         const candidateText = (response.text ?? '').trim();
         if (candidateText) {
           rawText = candidateText;
@@ -159,6 +287,9 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       } catch (err) {
         lastError = err;
         const msg = err instanceof Error ? err.message : String(err);
+        if (err instanceof Error && err.name === 'TimeoutError') {
+          break;
+        }
         const isTransient =
           /503|429|500|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|temporarily/i.test(
             msg
@@ -170,6 +301,13 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
     }
 
     if (!rawText) {
+      const isTimeout = lastError instanceof Error && lastError.name === 'TimeoutError';
+      if (isTimeout) {
+        res.status(504).json({
+          error: 'Превышено время ожидания перевода (25 сек). Попробуйте нажать «Перевести» ещё раз.',
+        });
+        return;
+      }
       const errMsg = lastError instanceof Error ? lastError.message : '';
       const isOverloaded = /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded/i.test(
         errMsg

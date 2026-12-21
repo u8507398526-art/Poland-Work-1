@@ -50,7 +50,6 @@ export function FloatingVacancyCard({
   city,
   category,
   lang,
-  index,
   isFavorite = false,
   onToggleFavorite,
   onOpenDetail,
@@ -59,7 +58,7 @@ export function FloatingVacancyCard({
   onShareCopied,
 }: FloatingVacancyCardProps) {
   const dict = translations[lang];
-  const cardRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLElement>(null);
   const [tilt, setTilt] = useState({ rotateX: 0, rotateY: 0, scale: 1 });
   const [copied, setCopied] = useState(false);
 
@@ -70,6 +69,13 @@ export function FloatingVacancyCard({
   const categoryName = category ? pickLocalized(category.name, lang) : '';
   const salary = pickLocalized(vacancy.salary, lang);
   const shortDesc = pickLocalized(vacancy.shortDescription, lang);
+
+  const isUntranslatedRussian =
+    lang !== 'ru' &&
+    Boolean(vacancy.title.ru?.trim()) &&
+    vacancy.title[lang]?.trim() === vacancy.title.ru.trim() &&
+    /[а-яёА-ЯЁ]/.test(vacancy.title.ru);
+
   const arrivalDateLabel = vacancy.nextArrivalDate
     ? formatDayMonth(vacancy.nextArrivalDate, lang)
     : '';
@@ -85,7 +91,8 @@ export function FloatingVacancyCard({
   ]
     .filter(Boolean)
     .join(' · ');
-  const isLowSpots = typeof vacancy.spotsLeft === 'number' && vacancy.spotsLeft > 0 && vacancy.spotsLeft <= 3;
+  const isLowSpots =
+    typeof vacancy.spotsLeft === 'number' && vacancy.spotsLeft > 0 && vacancy.spotsLeft <= 3;
   const acceptedCitizenshipsCompact = formatAcceptedCitizenshipsCompact(
     vacancy.acceptedCitizenships,
     vacancy.acceptedCitizenshipOther,
@@ -97,15 +104,15 @@ export function FloatingVacancyCard({
     lang
   );
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+  const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
     const rect = cardRef.current?.getBoundingClientRect();
     if (!rect) return;
     const x = (e.clientX - rect.left) / rect.width - 0.5;
     const y = (e.clientY - rect.top) / rect.height - 0.5;
     setTilt({
-      rotateX: Number((-y * 7).toFixed(2)),
-      rotateY: Number((x * 7).toFixed(2)),
-      scale: 1.015,
+      rotateX: Number((-y * 5).toFixed(2)),
+      rotateY: Number((x * 5).toFixed(2)),
+      scale: 1.012,
     });
   };
 
@@ -152,28 +159,18 @@ export function FloatingVacancyCard({
       transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
       className="vacancy-levitate h-full"
       style={{
-        animationDelay: `${(index % 4) * -1.4}s`,
         perspective: '1100px',
       }}
     >
-      <div
+      <article
         ref={cardRef}
-        role="button"
-        tabIndex={0}
-        onClick={() => onOpenDetail(vacancy)}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            onOpenDetail(vacancy);
-          }
-        }}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
         style={{
           transform: `rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg) scale3d(${tilt.scale}, ${tilt.scale}, 1)`,
           transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
         }}
-        className="vacancy-card-surface group flex h-full cursor-pointer flex-col justify-between rounded-2xl p-6 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9333EA]"
+        className="vacancy-card-surface group relative flex h-full flex-col justify-between rounded-2xl p-6 text-left"
       >
         <div>
           {/* Clean top location, category & active vacancy number */}
@@ -192,7 +189,7 @@ export function FloatingVacancyCard({
                 </>
               )}
             </div>
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="relative z-10 flex shrink-0 items-center gap-1.5">
               {vacancyNumber !== undefined && (
                 <span className="rounded-lg border border-purple-300/80 bg-[#F3E8FF]/95 px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#6B21A8] tabular-nums">
                   № {vacancyNumber}
@@ -243,10 +240,22 @@ export function FloatingVacancyCard({
             </div>
           </div>
 
-          {/* Vacancy Title — crisp Manrope for effortless scanning */}
+          {/* Vacancy Title — semantic stretched button for accessible full-card opening */}
           <h3 className="mt-2.5 font-sans text-[18px] leading-snug font-extrabold tracking-tight text-[#2E1065] transition-colors group-hover:text-[#7E22CE]">
-            {title}
+            <button
+              type="button"
+              onClick={() => onOpenDetail(vacancy)}
+              className="w-full cursor-pointer text-left after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9333EA]"
+            >
+              {title}
+            </button>
           </h3>
+
+          {isUntranslatedRussian && (
+            <span className="mt-1.5 inline-flex items-center rounded-md border border-amber-500/50 bg-amber-100/85 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+              {lang === 'pl' ? 'Opis w języku rosyjskim' : 'Текст російською'}
+            </span>
+          )}
 
           {/* Salary highlight */}
           <div className="mt-2.5 font-mono text-base font-bold text-[#7E22CE] tabular-nums">
@@ -306,8 +315,8 @@ export function FloatingVacancyCard({
           </p>
         </div>
 
-        {/* Footer actions */}
-        <div className="mt-6 flex items-center gap-2 border-t border-amber-900/15 pt-4">
+        {/* Footer actions — elevated above stretched title button so siblings are never nested */}
+        <div className="relative z-10 mt-6 flex items-center gap-2 border-t border-amber-900/15 pt-4">
           <button
             type="button"
             onClick={handleApplyClick}
@@ -342,7 +351,7 @@ export function FloatingVacancyCard({
             )}
           </button>
         </div>
-      </div>
+      </article>
     </motion.div>
   );
 }

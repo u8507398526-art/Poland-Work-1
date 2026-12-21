@@ -20,7 +20,7 @@ interface SalaryCalculatorAndFaqProps {
 
 const HOUR_PRESETS = [168, 200, 220, 240, 260];
 const HOUSING_PRESETS = [0, 450, 600, 700, 800];
-const DEFAULT_RATES: CurrencyRates = { plnToEur: 0.233, plnToUah: 10.4 };
+const DEFAULT_RATES: CurrencyRates = { plnToEur: 0.2247, plnToUah: 10.89 };
 
 export function SalaryCalculatorAndFaq({
   lang,
@@ -51,7 +51,7 @@ export function SalaryCalculatorAndFaq({
   const parsedHousing = Number.parseInt(housingCostInput, 10);
   const housingCost = Number.isFinite(parsedHousing) && parsedHousing > 0 ? Math.min(parsedHousing, 5000) : 0;
 
-  const effectiveRate = isUnder26 ? Number((hourlyRate * 1.12).toFixed(2)) : hourlyRate;
+  const effectiveRate = isUnder26 ? Number((hourlyRate * 1.136).toFixed(2)) : hourlyRate;
   const grossNetBeforeHousing = Math.round(effectiveRate * hours);
   const deduction = usesEmployerHousing ? housingCost : 0;
   const monthlyPln = Math.max(0, grossNetBeforeHousing - deduction);

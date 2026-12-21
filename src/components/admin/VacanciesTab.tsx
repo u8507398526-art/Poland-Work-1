@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   Archive,
@@ -224,6 +224,130 @@ export function VacanciesTab({
   const [autoTranslateOnSave, setAutoTranslateOnSave] = useState(true);
   const [translating, setTranslating] = useState(false);
   const [translateError, setTranslateError] = useState<string | null>(null);
+
+  // Bulk translation state for untranslated active vacancies
+  const [bulkTranslating, setBulkTranslating] = useState(false);
+  const [bulkTranslateProgress, setBulkTranslateProgress] = useState<{
+    done: number;
+    total: number;
+    succeeded: number;
+    failed: number;
+    currentTitle: string;
+  } | null>(null);
+  const bulkTranslateStopRef = useRef(false);
+
+  const untranslatedActiveVacancies = useMemo(() => {
+    const hasCyrillic = (str: string) => /[а-яёА-ЯЁ]/.test(str);
+    return vacancies.filter((v) => {
+      if (v.status !== 'active') return false;
+      const ruTitle = v.title.ru?.trim() || '';
+      const plTitle = v.title.pl?.trim() || '';
+      const uaTitle = v.title.ua?.trim() || '';
+      const ruDesc = v.fullDescription.ru?.trim() || '';
+      const plDesc = v.fullDescription.pl?.trim() || '';
+      const uaDesc = v.fullDescription.ua?.trim() || '';
+      const plUntranslated =
+        (Boolean(ruTitle) && (!plTitle || plTitle === ruTitle) && hasCyrillic(ruTitle)) ||
+        (Boolean(ruDesc) && (!plDesc || plDesc === ruDesc) && hasCyrillic(ruDesc));
+      const uaUntranslated =
+        (Boolean(ruTitle) && (!uaTitle || uaTitle === ruTitle)) ||
+        (Boolean(ruDesc) && ruDesc.length > 40 && (!uaDesc || uaDesc === ruDesc));
+      return plUntranslated || uaUntranslated;
+    });
+  }, [vacancies]);
+
+  const handleBulkTranslateUntranslated = async () => {
+    if (bulkTranslating || untranslatedActiveVacancies.length === 0) return;
+    const queue = [...untranslatedActiveVacancies];
+    bulkTranslateStopRef.current = false;
+    setBulkTranslating(true);
+    let succeeded = 0;
+    let failed = 0;
+    setBulkTranslateProgress({
+      done: 0,
+      total: queue.length,
+      succeeded: 0,
+      failed: 0,
+      currentTitle: pickLocalized(queue[0].title, lang),
+    });
+
+    for (let i = 0; i < queue.length; i += 1) {
+      if (bulkTranslateStopRef.current) break;
+      const vac = queue[i];
+      const srcTitle = vac.title.ru?.trim() || vac.title.ua?.trim() || vac.title.pl?.trim() || '';
+      const srcSalary = vac.salary.ru?.trim() || vac.salary.ua?.trim() || vac.salary.pl?.trim() || '';
+      const srcShort =
+        vac.shortDescription.ru?.trim() ||
+        vac.shortDescription.ua?.trim() ||
+        vac.shortDescription.pl?.trim() ||
+        '';
+      const srcFull =
+        vac.fullDescription.ru?.trim() ||
+        vac.fullDescription.ua?.trim() ||
+        vac.fullDescription.pl?.trim() ||
+        '';
+
+      setBulkTranslateProgress({
+        done: i,
+        total: queue.length,
+        succeeded,
+        failed,
+        currentTitle: srcTitle,
+      });
+
+      try {
+        const translated = await translateVacancyFields({
+          title: srcTitle,
+          salary: srcSalary,
+          shortDescription: srcShort,
+          fullDescription: srcFull,
+          sourceLang: 'ru',
+        });
+        await onSaveVacancy(
+          {
+            ...vac,
+            title: translated.title,
+            salary: translated.salary,
+            shortDescription: translated.shortDescription,
+            fullDescription: translated.fullDescription,
+          },
+          undefined,
+          { silent: true }
+        );
+        succeeded += 1;
+      } catch {
+        failed += 1;
+      }
+
+      setBulkTranslateProgress({
+        done: i + 1,
+        total: queue.length,
+        succeeded,
+        failed,
+        currentTitle: srcTitle,
+      });
+
+      if (i + 1 < queue.length && !bulkTranslateStopRef.current) {
+        await new Promise((resolve) => setTimeout(resolve, 650));
+      }
+    }
+
+    setBulkTranslating(false);
+    const stopped = bulkTranslateStopRef.current;
+    onShowToast(
+      stopped
+        ? lang === 'pl'
+          ? `Zatrzymano tłumaczenie: przetłumaczono ${succeeded} z ${queue.length}`
+          : lang === 'ua'
+            ? `Переклад зупинено: перекладено ${succeeded} з ${queue.length}`
+            : `Перевод остановлен: переведено ${succeeded} из ${queue.length}`
+        : lang === 'pl'
+          ? `Gotowe! Przetłumaczono ${succeeded} ofert${failed > 0 ? ` (błędy: ${failed})` : ''}`
+          : lang === 'ua'
+            ? `Готово! Перекладено ${succeeded} вакансій${failed > 0 ? ` (помилок: ${failed})` : ''}`
+            : `Готово! Переведено ${succeeded} вакансий${failed > 0 ? ` (ошибок: ${failed})` : ''}`
+    );
+  };
 
   // AI Quick Parser state (paste raw text from agency Telegram/Viber)
   const [showAiParser, setShowAiParser] = useState(false);
@@ -1198,6 +1322,35 @@ export function VacanciesTab({
               </span>
             </button>
 
+            {untranslatedActiveVacancies.length > 0 && (
+              <button
+                type="button"
+                disabled={bulkTranslating}
+                onClick={handleBulkTranslateUntranslated}
+                className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border border-purple-400/70 bg-[#F3E8FF] px-3.5 py-2 text-sm font-bold text-[#6B21A8] shadow-xs transition-colors hover:bg-[#E9D5FF] disabled:opacity-60 whitespace-nowrap"
+                title={
+                  lang === 'pl'
+                    ? 'Automatycznie przetłumacz wszystkie oferty bez wersji PL/UA'
+                    : lang === 'ua'
+                      ? 'Автоматично перекласти всі вакансії без версії UA/PL'
+                      : 'Автоматически перевести все активные вакансии без перевода на UA и PL'
+                }
+              >
+                {bulkTranslating ? (
+                  <Loader2 className="h-4 w-4 animate-spin text-[#7E22CE]" />
+                ) : (
+                  <Languages className="h-4 w-4 text-[#7E22CE]" />
+                )}
+                <span>
+                  {lang === 'pl'
+                    ? `Przetłumacz brakujące (${untranslatedActiveVacancies.length})`
+                    : lang === 'ua'
+                      ? `Перекласти без перекладу (${untranslatedActiveVacancies.length})`
+                      : `Перевести без перевода (${untranslatedActiveVacancies.length})`}
+                </span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={openCreate}
@@ -1208,6 +1361,70 @@ export function VacanciesTab({
             </button>
           </div>
         </div>
+
+        {bulkTranslateProgress && (bulkTranslating || bulkTranslateProgress.done > 0) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-purple-300/80 bg-[#F3E8FF]/90 px-4 py-3 text-xs font-bold text-[#2E1065]">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {bulkTranslating && <Loader2 className="h-3.5 w-3.5 animate-spin text-[#7E22CE]" />}
+                <span>
+                  {bulkTranslating
+                    ? lang === 'pl'
+                      ? `Tłumaczenie: ${bulkTranslateProgress.done}/${bulkTranslateProgress.total}`
+                      : lang === 'ua'
+                        ? `Переклад: ${bulkTranslateProgress.done}/${bulkTranslateProgress.total}`
+                        : `Перевод: ${bulkTranslateProgress.done}/${bulkTranslateProgress.total}`
+                    : lang === 'pl'
+                      ? `Zakończono: ${bulkTranslateProgress.succeeded}/${bulkTranslateProgress.total}`
+                      : lang === 'ua'
+                        ? `Завершено: ${bulkTranslateProgress.succeeded}/${bulkTranslateProgress.total}`
+                        : `Завершено: ${bulkTranslateProgress.succeeded}/${bulkTranslateProgress.total}`}
+                </span>
+                {bulkTranslateProgress.failed > 0 && (
+                  <span className="text-rose-700">
+                    ({lang === 'pl' ? 'błędy' : lang === 'ua' ? 'помилок' : 'ошибок'}:{' '}
+                    {bulkTranslateProgress.failed})
+                  </span>
+                )}
+              </div>
+              {bulkTranslating && bulkTranslateProgress.currentTitle && (
+                <p className="mt-0.5 truncate text-[11px] font-medium text-[#5B3E82]">
+                  {bulkTranslateProgress.currentTitle}
+                </p>
+              )}
+              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-purple-200">
+                <div
+                  className="h-full rounded-full bg-[#9333EA] transition-all duration-300"
+                  style={{
+                    width: `${Math.round(
+                      (bulkTranslateProgress.done / Math.max(1, bulkTranslateProgress.total)) * 100
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            {bulkTranslating ? (
+              <button
+                type="button"
+                onClick={() => {
+                  bulkTranslateStopRef.current = true;
+                }}
+                className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-extrabold text-rose-800 hover:bg-rose-100"
+              >
+                {lang === 'pl' ? 'Zatrzymaj' : lang === 'ua' ? 'Зупинити' : 'Остановить'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setBulkTranslateProgress(null)}
+                className="rounded-xl border border-purple-300 bg-white/80 px-2.5 py-1 text-xs font-bold text-[#6B21A8] hover:bg-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Fast 1-click Sphere & Sanepid priority filter chips */}
         <div className="flex flex-wrap items-center gap-1.5 border-t border-amber-900/15 pt-3">

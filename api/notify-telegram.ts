@@ -1,12 +1,48 @@
 interface VercelLikeRequest {
   method?: string;
   body?: unknown;
+  headers?: Record<string, string | string[] | undefined>;
+  socket?: { remoteAddress?: string };
 }
 
 interface VercelLikeResponse {
   status: (code: number) => VercelLikeResponse;
   json: (body: unknown) => void;
   setHeader?: (name: string, value: string) => void;
+}
+
+const notifyRateMap = new Map<string, number[]>();
+const NOTIFY_RATE_WINDOW_MS = 60 * 60 * 1000; // 1 hour
+const NOTIFY_RATE_MAX = 5;
+
+function isNotifyRateLimited(ip: string): boolean {
+  const now = Date.now();
+  const recent = (notifyRateMap.get(ip) || []).filter(
+    (ts) => now - ts < NOTIFY_RATE_WINDOW_MS
+  );
+  if (recent.length >= NOTIFY_RATE_MAX) {
+    notifyRateMap.set(ip, recent);
+    return true;
+  }
+  recent.push(now);
+  notifyRateMap.set(ip, recent);
+  if (notifyRateMap.size > 500) {
+    for (const [key, timestamps] of notifyRateMap.entries()) {
+      const kept = timestamps.filter((ts) => now - ts < NOTIFY_RATE_WINDOW_MS);
+      if (kept.length === 0) notifyRateMap.delete(key);
+      else notifyRateMap.set(key, kept);
+    }
+  }
+  return false;
+}
+
+function getClientIp(req: VercelLikeRequest): string {
+  const raw = req.headers?.['x-forwarded-for'] || req.headers?.['X-Forwarded-For'];
+  const header = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof header === 'string' && header.trim()) {
+    return header.split(',')[0].trim();
+  }
+  return req.socket?.remoteAddress || 'unknown';
 }
 
 function clampString(value: unknown, maxLen: number): string {
@@ -37,6 +73,9 @@ function buildSafeTelegramHref(username: string, phone: string): string {
 }
 
 export default async function handler(req: VercelLikeRequest, res: VercelLikeResponse) {
+  res.setHeader?.('Cache-Control', 'no-store');
+  res.setHeader?.('X-Content-Type-Options', 'nosniff');
+
   if (req.method !== 'POST') {
     res.setHeader?.('Allow', 'POST');
     res.status(405).json({ sent: false, reason: 'method_not_allowed' });
@@ -44,6 +83,24 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
   }
 
   try {
+    let body: Record<string, unknown> = {};
+    if (typeof req.body === 'string') {
+      body = JSON.parse(req.body) as Record<string, unknown>;
+    } else if (req.body && typeof req.body === 'object') {
+      body = req.body as Record<string, unknown>;
+    }
+
+    // Silent honeypot filter for automated bots
+    if (typeof body.website === 'string' && body.website.trim().length > 0) {
+      res.status(200).json({ sent: false, reason: 'filtered' });
+      return;
+    }
+
+    if (isNotifyRateLimited(getClientIp(req))) {
+      res.status(429).json({ sent: false, reason: 'rate_limited' });
+      return;
+    }
+
     const botToken = (process.env.TELEGRAM_BOT_TOKEN || '').trim();
     const chatId = (process.env.TELEGRAM_CHAT_ID || '').trim();
 
@@ -52,17 +109,15 @@ export default async function handler(req: VercelLikeRequest, res: VercelLikeRes
       return;
     }
 
-    let body: Record<string, unknown> = {};
-    if (typeof req.body === 'string') {
-      body = JSON.parse(req.body) as Record<string, unknown>;
-    } else if (req.body && typeof req.body === 'object') {
-      body = req.body as Record<string, unknown>;
-    }
-
     const fullName = clampString(body.fullName, 150);
     const phone = clampString(body.phone, 40);
     const digits = sanitizeDigits(phone);
-    if (fullName.length < 2 || digits.length < 7 || body.rodoAccepted !== true) {
+    if (
+      fullName.length < 2 ||
+      digits.length < 7 ||
+      digits.length > 16 ||
+      body.rodoAccepted !== true
+    ) {
       res.status(400).json({ sent: false, reason: 'invalid_payload' });
       return;
     }

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react';
-import { MessageCircle, Phone, Send, ShieldCheck, X } from 'lucide-react';
+import { Mail, MessageCircle, Phone, Send, ShieldCheck, X } from 'lucide-react';
 import { AgencyContacts, Language } from '../types';
 import {
   buildTelegramLink,
@@ -29,89 +29,94 @@ interface RodoContent {
   closeLabel: string;
 }
 
+const RODO_CONTACT_EMAIL = 'u8507398526@gmail.com';
+
 const RODO_CONTENT: Record<Language, RodoContent> = {
   ru: {
     title: 'Политика конфиденциальности и RODO',
-    subtitle: 'Информация об обработке персональных данных кандидатов (Регламент ЕС 2016/679 — RODO / GDPR)',
-    updated: 'Актуальная редакция для Help Work',
+    subtitle:
+      'Информация об обработке персональных данных кандидатов (ст. 13 Регламента ЕС 2016/679 — RODO / GDPR)',
+    updated: 'Актуальная редакция для Help Work (ЕС / Польша)',
     sections: [
       {
         heading: '1. Администратор персональных данных',
-        body: 'Администратором ваших персональных данных является агентство по трудоустройству Help Work. Мы обрабатываем данные исключительно в целях подбора легальных вакансий и сопровождения трудоустройства на территории Польши и стран Евросоюза.',
+        body: `Администратором ваших персональных данных является рекрутинговый сервис Help Work (связь по вопросам защиты данных: ${RODO_CONTACT_EMAIL}, а также телефон и мессенджеры ниже). Мы обрабатываем данные исключительно в целях подбора легальных вакансий и сопровождения трудоустройства в Польше и странах Европейского союза.`,
       },
       {
         heading: '2. Какие данные мы собираем',
-        body: 'Мы собираем только те сведения, которые вы добровольно указываете в анкете кандидата: имя и фамилия, номер телефона, мессенджеры (Telegram, WhatsApp, Viber), возраст, текущий город, желаемая сфера работы, опыт, статус пребывания в ЕС, знание языка, наличие водительских прав, потребность в жилье и ваш комментарий.',
+        body: 'Мы собираем только те сведения, которые вы добровольно указываете в анкете кандидата: имя и фамилия, номер телефона, мессенджеры (Telegram, WhatsApp, Viber), возраст, гражданство, текущий город, желаемая сфера работы, опыт, статус пребывания в ЕС, знание языка, наличие водительских прав, потребность в жилье и ваш комментарий. Подача данных добровольна, но необходима для связи и подбора вакансии.',
       },
       {
-        heading: '3. Цель и правовое основание обработки',
-        body: 'Обработка осуществляется на основании вашего добровольного согласия (ст. 6 п. 1 лит. a RODO) и для действий, предшествующих заключению трудового договора или договора поручения (ст. 6 п. 1 лит. b RODO). Данные используются для связи с вами, подбора подходящей вакансии и согласования выхода на работу с проверенным работодателем.',
+        heading: '3. Цель, правовое основание и срок хранения',
+        body: 'Обработка осуществляется на основании вашего добровольного согласия (ст. 6 п. 1 лит. a RODO) и для действий, предшествующих заключению трудового договора или договора поручения (ст. 6 п. 1 лит. b RODO). Данные хранятся до завершения рекрутации либо до момента отзыва вашего согласия, но не дольше 24 месяцев с даты подачи анкеты.',
       },
       {
-        heading: '4. Передача и хранение данных',
-        body: 'Персональные данные могут передаваться исключительно проверенным работодателям в Польше и странах ЕС, участвующим в процессе вашего трудоустройства, а также уполномоченным рекрутерам Help Work. Мы не продаём и не передаём ваши данные третьим лицам для сторонней рекламы. Данные хранятся до завершения рекрутации либо до момента отзыва вашего согласия (но не дольше 24 месяцев).',
+        heading: '4. Получатели данных и передача за пределы ЕЭЗ',
+        body: 'Данные могут передаваться исключительно проверенным работодателям и партнёрским агентствам в Польше и ЕС, участвующим в вашем трудоустройстве, а также техническим поставщикам инфраструктуры: Google Cloud / Firebase (безопасное хранение заявок) и Telegram (оперативные уведомления рекрутера). При передаче данных поставщикам за пределами ЕЭЗ применяются стандартные договорные положения (SCC) и механизмы защиты данных согласно главе V RODO. Мы никогда не продаём данные для сторонней рекламы.',
       },
       {
-        heading: '5. Ваши права согласно RODO',
-        body: 'Вы имеете право в любой момент запросить доступ к своим данным, их исправление, ограничение обработки или полное удаление из базы кандидатов, а также отозвать ранее данное согласие. Отзыв согласия не влияет на законность обработки, выполненной до его отзыва.',
+        heading: '5. Ваши права и право на жалобу в надзорный орган (UODO)',
+        body: 'Согласно RODO вы имеете право запросить доступ к своим данным, их исправление, перенос, ограничение обработки или полное удаление, а также в любой момент отозвать согласие без влияния на законность обработки до отзыва. Вы также имеете право подать жалобу в надзорный орган по защите данных — Председателю Управления по защите персональных данных Польши (Prezes Urzędu Ochrony Danych Osobowych — UODO, ul. Stawki 2, 00-193 Warszawa, uodo.gov.pl, ст. 77 RODO).',
       },
     ],
-    contactHeading: 'Контакты по вопросам удаления или изменения данных:',
+    contactHeading: 'Контакты по вопросам удаления, изменения данных и RODO:',
     closeLabel: 'Понятно, закрыть',
   },
   ua: {
     title: 'Політика конфіденційності та RODO',
-    subtitle: 'Інформація про обробку персональних даних кандидатів (Регламент ЄС 2016/679 — RODO / GDPR)',
-    updated: 'Актуальна редакція для Help Work',
+    subtitle:
+      'Інформація про обробку персональних даних кандидатів (ст. 13 Регламенту ЄС 2016/679 — RODO / GDPR)',
+    updated: 'Актуальна редакція для Help Work (ЄС / Польща)',
     sections: [
       {
         heading: '1. Адміністратор персональних даних',
-        body: 'Адміністратором ваших персональних даних є агентство з працевлаштування Help Work. Ми обробляємо дані виключно з метою підбору легальних вакансій та супроводу працевлаштування на території Польщі та країн Євросоюзу.',
+        body: `Адміністратором ваших персональних даних є рекрутинговий сервіс Help Work (контакт з питань захисту даних: ${RODO_CONTACT_EMAIL}, а також телефон і месенджери нижче). Ми обробляємо дані виключно з метою підбору легальних вакансій та супроводу працевлаштування у Польщі та країнах Європейського Союзу.`,
       },
       {
         heading: '2. Які дані ми збираємо',
-        body: 'Ми збираємо лише ті відомості, які ви добровільно вказуєте в анкеті кандидата: ім’я та прізвище, номер телефону, месенджери (Telegram, WhatsApp, Viber), вік, поточне місто, бажана сфера роботи, досвід, статус перебування в ЄС, рівень мови, водійські права, потреба у житлі та ваш коментар.',
+        body: 'Ми збираємо лише ті відомості, які ви добровільно вказуєте в анкеті кандидата: ім’я та прізвище, номер телефону, месенджери (Telegram, WhatsApp, Viber), вік, громадянство, поточне місто, бажана сфера роботи, досвід, статус перебування в ЄС, рівень мови, водійські права, потреба у житлі та ваш коментар. Надання даних є добровільним, але необхідним для зв’язку та підбору вакансії.',
       },
       {
-        heading: '3. Мета та правова підстава обробки',
-        body: 'Обробка здійснюється на підставі вашої добровільної згоди (ст. 6 ч. 1 літ. a RODO) та для дій, що передують укладенню договору (ст. 6 ч. 1 літ. b RODO). Дані використовуються для зв’язку з вами, підбору відповідної вакансії та узгодження виходу на роботу з перевіреним роботодавцем.',
+        heading: '3. Мета, правова підстава та строк зберігання',
+        body: 'Обробка здійснюється на підставі вашої добровільної згоди (ст. 6 ч. 1 літ. a RODO) та для дій, що передують укладенню договору (ст. 6 ч. 1 літ. b RODO). Дані зберігаються до завершення рекрутації або до моменту відкликання згоди, але не довше 24 місяців з дати подання анкети.',
       },
       {
-        heading: '4. Передача та зберігання даних',
-        body: 'Персональні дані можуть передаватися виключно перевіреним роботодавцям у Польщі та країнах ЄС, які беруть участь у вашому працевлаштуванні, а також уповноваженим рекрутерам Help Work. Ми не продаємо та не передаємо ваші дані третім особам для сторонньої реклами. Дані зберігаються до завершення рекрутації або до моменту відкликання згоди (але не довше 24 місяців).',
+        heading: '4. Отримувачі даних та передача за межі ЄЕЗ',
+        body: 'Дані можуть передаватися виключно перевіреним роботодавцям і партнерським агентствам у Польщі та ЄС, які беруть участь у вашому працевлаштуванні, а також технічним постачальникам інфраструктури: Google Cloud / Firebase (захищене зберігання анкет) і Telegram (оперативні сповіщення рекрутера). При передачі даних постачальникам за межами ЄЕЗ застосовуються стандартні договірні положення (SCC) та гарантії глави V RODO. Ми ніколи не продаємо дані для сторонньої реклами.',
       },
       {
-        heading: '5. Ваші права згідно з RODO',
-        body: 'Ви маєте право в будь-який момент запросити доступ до своїх даних, їх виправлення, обмеження обробки або повне видалення з бази кандидатів, а також відкликати раніше надану згоду.',
+        heading: '5. Ваші права та право на скаргу до наглядового органу (UODO)',
+        body: 'Згідно з RODO ви маєте право запросити доступ до своїх даних, їх виправлення, перенесення, обмеження обробки або повне видалення, а також у будь-який момент відкликати згоду без впливу на законність обробки до її відкликання. Ви також маєте право подати скаргу до органу захисту даних — Голови Управління захисту персональних даних Польщі (Prezes Urzędu Ochrony Danych Osobowych — UODO, ul. Stawki 2, 00-193 Warszawa, uodo.gov.pl, ст. 77 RODO).',
       },
     ],
-    contactHeading: 'Контакти з питань видалення або зміни даних:',
+    contactHeading: 'Контакти з питань видалення, зміни даних та RODO:',
     closeLabel: 'Зрозуміло, закрити',
   },
   pl: {
     title: 'Polityka prywatności i klauzula RODO',
-    subtitle: 'Informacja o przetwarzaniu danych osobowych kandydatów (Rozporządzenie UE 2016/679 — RODO)',
-    updated: 'Aktualna wersja dla Help Work',
+    subtitle:
+      'Klauzula informacyjna o przetwarzaniu danych osobowych kandydatów (art. 13 Rozporządzenia UE 2016/679 — RODO)',
+    updated: 'Aktualna wersja dla Help Work (UE / Polska)',
     sections: [
       {
         heading: '1. Administrator danych osobowych',
-        body: 'Administratorem Twoich danych osobowych jest agencja zatrudnienia Help Work. Przetwarzamy dane wyłącznie w celu prowadzenia legalnych procesów rekrutacyjnych i wsparcia zatrudnienia na terytorium Polski oraz krajów Unii Europejskiej.',
+        body: `Administratorem Twoich danych osobowych jest serwis rekrutacyjny Help Work (kontakt w sprawach ochrony danych: ${RODO_CONTACT_EMAIL} oraz telefon i komunikatory poniżej). Przetwarzamy dane wyłącznie w celu prowadzenia legalnych procesów rekrutacyjnych i wsparcia zatrudnienia na terytorium Polski oraz krajów Unii Europejskiej.`,
       },
       {
         heading: '2. Zakres przetwarzanych danych',
-        body: 'Przetwarzamy wyłącznie dane dobrowolnie podane w formularzu kandydata: imię i nazwisko, numer telefonu, komunikatory (Telegram, WhatsApp, Viber), wiek, aktualne miasto, preferowana branża, doświadczenie, status pobytu, znajomość języka, prawo jazdy, zapotrzebowanie na zakwaterowanie oraz komentarz.',
+        body: 'Przetwarzamy wyłącznie dane dobrowolnie podane w formularzu kandydata: imię i nazwisko, numer telefonu, komunikatory (Telegram, WhatsApp, Viber), wiek, obywatelstwo, aktualne miasto, preferowana branża, doświadczenie, status pobytu, znajomość języka, prawo jazdy, zapotrzebowanie na zakwaterowanie oraz komentarz. Podanie danych jest dobrowolne, ale niezbędne do kontaktu i dopasowania oferty.',
       },
       {
-        heading: '3. Cel i podstawa prawna przetwarzania',
-        body: 'Dane przetwarzane są na podstawie Twojej dobrowolnej zgody (art. 6 ust. 1 lit. a RODO) oraz w celu podjęcia działań przed zawarciem umowy (art. 6 ust. 1 lit. b RODO) — w szczególności do kontaktu rekrutacyjnego, dopasowania oferty pracy i koordynacji zatrudnienia.',
+        heading: '3. Cel, podstawa prawna i okres przechowywania',
+        body: 'Dane przetwarzane są na podstawie Twojej dobrowolnej zgody (art. 6 ust. 1 lit. a RODO) oraz w celu podjęcia działań przed zawarciem umowy (art. 6 ust. 1 lit. b RODO). Dane są przechowywane do zakończenia rekrutacji lub do cofnięcia zgody, nie dłużej jednak niż 24 miesiące od daty wysłania zgłoszenia.',
       },
       {
-        heading: '4. Udostępnianie i okres przechowywania danych',
-        body: 'Dane mogą być udostępniane wyłącznie zweryfikowanym pracodawcom w Polsce i krajach UE uczestniczącym w procesie rekrutacji oraz upoważnionym rekruterom Help Work. Nie sprzedajemy danych podmiotom trzecim. Dane są przechowywane do zakończenia rekrutacji lub do cofnięcia zgody (nie dłużej niż 24 miesiące).',
+        heading: '4. Odbiorcy danych i transfer poza EOG',
+        body: 'Dane mogą być udostępniane wyłącznie zweryfikowanym pracodawcom i partnerskim agencjom zatrudnienia w Polsce i UE uczestniczącym w procesie rekrutacji, a także dostawcom infrastruktury technicznej: Google Cloud / Firebase (bezpieczne przechowywanie zgłoszeń) oraz Telegram (powiadomienia dla rekrutera). W przypadku przekazywania danych dostawcom poza Europejski Obszar Gospodarczy stosowane są standardowe klauzule umowne (SCC) oraz zabezpieczenia rozdziału V RODO. Nie sprzedajemy danych podmiotom trzecim.',
       },
       {
-        heading: '5. Twoje prawa wynikające z RODO',
-        body: 'Masz prawo żądać dostępu do swoich danych, ich sprostowania, usunięcia lub ograniczenia przetwarzania, a także cofnąć zgodę w dowolnym momencie bez wpływu na zgodność z prawem przetwarzania dokonanego przed jej cofnięciem.',
+        heading: '5. Twoje prawa i prawo skargi do organu nadzorczego (UODO)',
+        body: 'Masz prawo żądać dostępu do swoich danych, ich sprostowania, przenoszenia, usunięcia lub ograniczenia przetwarzania, a także cofnąć zgodę w dowolnym momencie bez wpływu na zgodność z prawem przetwarzania dokonanego przed jej cofnięciem. Przysługuje Ci również prawo wniesienia skargi do organu nadzorczego — Prezesa Urzędu Ochrony Danych Osobowych (UODO, ul. Stawki 2, 00-193 Warszawa, uodo.gov.pl, art. 77 RODO).',
       },
     ],
     contactHeading: 'Kontakt w sprawach danych osobowych (RODO):',
@@ -209,6 +214,13 @@ export function RodoPrivacyModal({
               <div className="rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/80 p-4">
                 <p className="text-xs font-bold text-[#2E1065]">{content.contactHeading}</p>
                 <div className="mt-2.5 flex flex-wrap gap-2">
+                  <a
+                    href={`mailto:${RODO_CONTACT_EMAIL}`}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-purple-300 bg-[#F3E8FF] px-3 py-1.5 font-mono text-xs font-bold text-[#4C1D95] hover:bg-[#E9D5FF]"
+                  >
+                    <Mail className="h-3.5 w-3.5" />
+                    <span>{RODO_CONTACT_EMAIL}</span>
+                  </a>
                   {telHref && (
                     <a
                       href={telHref}

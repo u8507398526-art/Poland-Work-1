@@ -11,7 +11,6 @@ import {
   Language,
   Vacancy,
 } from '../types';
-import { addDaysToIso } from '../utils/dateUtils';
 
 const STORAGE_KEY = 'polandwork_crm_db_v2';
 
@@ -113,13 +112,18 @@ export const DEFAULT_CITIES: City[] = [
 
 export function ensureEuropeanCities(cities: City[]): City[] {
   const validCodes = new Set<string>(EUROPEAN_COUNTRIES.map((c) => c.code));
-  // Strip deprecated Norway cities so they don't clutter dropdowns or tabs
-  const normalized = cities
-    .filter((c) => !c.countryCode || validCodes.has(c.countryCode))
-    .map((c) => ({
-      ...c,
-      countryCode: (c.countryCode && validCodes.has(c.countryCode) ? c.countryCode : 'PL') as CountryCode,
-    }));
+  // Strip deprecated Norway cities and deduplicate same-country cities with identical names
+  const seenKeys = new Set<string>();
+  const normalized: City[] = [];
+  for (const c of cities) {
+    if (c.countryCode && !validCodes.has(c.countryCode)) continue;
+    const countryCode = (c.countryCode && validCodes.has(c.countryCode) ? c.countryCode : 'PL') as CountryCode;
+    const normName = (c.name?.ru || c.name?.pl || c.name?.ua || c.id).trim().toLowerCase().replace(/\s+/g, ' ');
+    const dedupKey = `${countryCode}:${normName}`;
+    if (seenKeys.has(dedupKey)) continue;
+    seenKeys.add(dedupKey);
+    normalized.push({ ...c, countryCode });
+  }
 
   const existingIds = new Set(normalized.map((c) => c.id));
   const result: City[] = [...normalized];
@@ -166,15 +170,14 @@ export const DEFAULT_CONTACTS: AgencyContacts = {
   whatsapp: '+38 097 508 90 11',
   viber: '+48 451 641 095',
   workingHours: {
-    ru: 'Пн–Сб: 08:00–20:00',
-    ua: 'Пн–Сб: 08:00–20:00',
-    pl: 'Pon–Sob: 08:00–20:00',
+    ru: 'Пн–Сб: 08:00–19:00',
+    ua: 'Пн–Сб: 08:00–19:00',
+    pl: 'Pon–Sob: 08:00–19:00',
   },
 };
 
 export function createSeedDatabase(): AppDatabase {
   const now = new Date();
-  const todayIso = now.toISOString();
   const yesterdayIso = new Date(now.getTime() - 86400000).toISOString();
   const threeDaysAgoIso = new Date(now.getTime() - 3 * 86400000).toISOString();
   const weekAgoIso = new Date(now.getTime() - 7 * 86400000).toISOString();
@@ -350,196 +353,11 @@ export function createSeedDatabase(): AppDatabase {
     },
   ];
 
-  const candidates: Candidate[] = [
-    {
-      id: 'cand-1',
-      createdAt: weekAgoIso,
-      vacancyId: 'vac-driver-poznan',
-      vacancyTitleSnapshot: 'Водитель категории C+E (Польша / Германия)',
-      fullName: 'Олег Марченко',
-      phone: '+48 512 440 891',
-      messengers: { telegram: true, whatsapp: true, viber: true },
-      telegramUsername: '@oleg_marchenko_pl',
-      age: 38,
-      currentCity: 'Познань',
-      categoryId: 'drivers',
-      customSphere: '',
-      experience: '4 года на тягаче C+E по маршрутам Польша — Германия — Нидерланды, штора и рефрижератор, есть Код 95.',
-      documentStatus: 'work_visa',
-      polishLevel: 'conversational',
-      sanepid: 'no',
-      hasDriverLicense: true,
-      driverCategories: ['B', 'C', 'C+E'],
-      hasOwnCar: true,
-      needsHousing: false,
-      comment: 'Работает в системе 2/1, отличный водитель.',
-      rodoAccepted: true,
-      status: 'employed',
-      recruiterNotes: 'Трудоустроен с прошлого месяца. Срочно подать документы на карту побыту до окончания визы!',
-      documentExpiryDate: addDaysToIso(5),
-      documentExpiryType: 'work_visa',
-      nextCallDate: addDaysToIso(1),
-      contactLogs: [
-        {
-          id: 'log-101',
-          date: threeDaysAgoIso,
-          channel: 'telegram',
-          text: 'Отправили список документов для подачи на карту побыту, обещал прислать сканы завтра.',
-        },
-        {
-          id: 'log-102',
-          date: weekAgoIso,
-          channel: 'phone',
-          text: 'Подписал Umowa o pracę и вышел в первый рейс Познань — Гамбург.',
-        },
-      ],
-    },
-    {
-      id: 'cand-2',
-      createdAt: threeDaysAgoIso,
-      vacancyId: 'vac-production-wroclaw',
-      vacancyTitleSnapshot: 'Оператор линии на производстве автоэлектроники',
-      fullName: 'Ірина Ткачук',
-      phone: '+48 698 214 530',
-      messengers: { telegram: true, whatsapp: true, viber: false },
-      telegramUsername: '@iryna_tkachuk',
-      age: 29,
-      currentCity: 'Вроцлав',
-      categoryId: 'production',
-      customSphere: '',
-      experience: '1,5 года оператор контроля качества на заводе кабельных жгутов под Вроцлавом, аккуратная и внимательная.',
-      documentStatus: 'karta_pobytu',
-      polishLevel: 'basic',
-      sanepid: 'has',
-      hasDriverLicense: true,
-      driverCategories: ['B'],
-      hasOwnCar: false,
-      needsHousing: true,
-      comment: 'Вышла на объект вместе с мужем.',
-      rodoAccepted: true,
-      status: 'employed',
-      recruiterNotes: 'Хорошие отзывы от бригадира. Напомнить о продлении карты побыту и подготовить załącznik nr 1.',
-      documentExpiryDate: addDaysToIso(17),
-      documentExpiryType: 'karta_pobytu',
-      nextCallDate: addDaysToIso(3),
-      contactLogs: [
-        {
-          id: 'log-201',
-          date: yesterdayIso,
-          channel: 'whatsapp',
-          text: 'Уточнили дату подачи в ужонд во Вроцлаве, готовим пакет документов.',
-        },
-      ],
-    },
-    {
-      id: 'cand-3',
-      createdAt: todayIso,
-      vacancyId: 'vac-warehouse-warsaw',
-      vacancyTitleSnapshot: 'Работник склада брендовой одежды (E-commerce)',
-      fullName: 'Дмитрий Савченко',
-      phone: '+48 731 908 215',
-      messengers: { telegram: true, whatsapp: false, viber: true },
-      telegramUsername: '@dima_sav_wwa',
-      age: 26,
-      currentCity: 'Варшава',
-      categoryId: 'warehouse',
-      customSphere: '',
-      experience: 'Работал 8 месяцев комплектовщиком на складе продуктов со сканером, также умею работать с электророхлей.',
-      documentStatus: 'pesel_ukr',
-      polishLevel: 'basic',
-      sanepid: 'willing',
-      hasDriverLicense: true,
-      driverCategories: ['B', 'UDT'],
-      hasOwnCar: false,
-      needsHousing: true,
-      comment: 'Готов выйти на работу уже в понедельник, ищу от 220 часов в месяц.',
-      rodoAccepted: true,
-      status: 'new',
-      recruiterNotes: 'Свежая заявка сегодня — перезвонить до 15:00, есть UDT, можно предложить также склад в Гданьске.',
-      documentExpiryDate: '',
-      documentExpiryType: 'pesel_ukr',
-      nextCallDate: addDaysToIso(0),
-      contactLogs: [],
-    },
-    {
-      id: 'cand-4',
-      createdAt: todayIso,
-      vacancyId: 'vac-cleaning-krakow',
-      vacancyTitleSnapshot: 'Горничная в бутик-отель 4* (Центр Кракова)',
-      fullName: 'Наталія Бондар',
-      phone: '+48 574 662 109',
-      messengers: { telegram: false, whatsapp: true, viber: true },
-      telegramUsername: '',
-      age: 42,
-      currentCity: 'Краков',
-      categoryId: 'cleaning',
-      customSphere: '',
-      experience: '3 года горничной в отелях Кракова и Закопане, есть действующая książeczka sanepidowska.',
-      documentStatus: 'pesel_ukr',
-      polishLevel: 'conversational',
-      sanepid: 'has',
-      hasDriverLicense: false,
-      driverCategories: [],
-      hasOwnCar: false,
-      needsHousing: false,
-      comment: 'Интересует только дневная смена с 8:00, живу в районе Подгуже.',
-      rodoAccepted: true,
-      status: 'in_progress',
-      recruiterNotes: 'Отправили данные менеджеру отеля, согласовываем пробный день в четверг.',
-      documentExpiryDate: '',
-      documentExpiryType: 'pesel_ukr',
-      nextCallDate: addDaysToIso(2),
-      contactLogs: [
-        {
-          id: 'log-401',
-          date: todayIso,
-          channel: 'viber',
-          text: 'Провели первичную консультацию, подтвердила наличие санкнижки и готовность к утренней смене.',
-        },
-      ],
-    },
-    {
-      id: 'cand-5',
-      createdAt: yesterdayIso,
-      vacancyId: null,
-      vacancyTitleSnapshot: '',
-      fullName: 'Максим Кравчук',
-      phone: '+48 601 384 720',
-      messengers: { telegram: true, whatsapp: true, viber: false },
-      telegramUsername: '@maks_kravchuk',
-      age: 34,
-      currentCity: 'Катовице',
-      categoryId: 'construction',
-      customSphere: '',
-      experience: '6 лет в отделке интерьеров: гипсокартон, шпаклёвка, покраска, укладка ламината. Есть права кат. B.',
-      documentStatus: 'biometrics',
-      polishLevel: 'basic',
-      sanepid: 'no',
-      hasDriverLicense: true,
-      driverCategories: ['B'],
-      hasOwnCar: true,
-      needsHousing: true,
-      comment: 'Ищу стабильную бригаду в Катовице или Вроцлаве, готов приступить через неделю.',
-      rodoAccepted: true,
-      status: 'reserve',
-      recruiterNotes: 'Сильный специалист, свой автомобиль. Биометрия заканчивается через 24 дня — нужно заранее подать на карту.',
-      documentExpiryDate: addDaysToIso(24),
-      documentExpiryType: 'biometrics',
-      nextCallDate: addDaysToIso(4),
-      contactLogs: [
-        {
-          id: 'log-501',
-          date: yesterdayIso,
-          channel: 'phone',
-          text: 'Договорились созвониться в пятницу по объекту в Катовице.',
-        },
-      ],
-    },
-  ];
+  const candidates: Candidate[] = [];
 
   const adminConfig: AdminConfig = {
-    username: 'admin',
-    password: 'admin123',
+    username: '',
+    password: '',
     telegram: {
       botToken: '',
       chatId: '',
@@ -586,8 +404,8 @@ class StorageService {
           contactLogs: Array.isArray(c.contactLogs) ? c.contactLogs : [],
         })),
         adminConfig: {
-          username: parsed.adminConfig?.username || 'admin',
-          password: parsed.adminConfig?.password || 'admin123',
+          username: parsed.adminConfig?.username || '',
+          password: '',
           telegram: {
             botToken: parsed.adminConfig?.telegram?.botToken || '',
             chatId: parsed.adminConfig?.telegram?.chatId || '',

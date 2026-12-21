@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
@@ -35,9 +35,12 @@ import { ApplicationModal } from './components/ApplicationModal';
 import { QuickJobQuizModal, type QuizPrefill } from './components/QuickJobQuizModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { AdminLoginModal } from './components/AdminLoginModal';
-import { AdminPanel } from './components/admin/AdminPanel';
 import { CurrencyRates, SalaryCalculatorAndFaq } from './components/SalaryCalculatorAndFaq';
 import { FloatingContactWidget } from './components/FloatingContactWidget';
+
+const AdminPanel = lazy(() =>
+  import('./components/admin/AdminPanel').then((mod) => ({ default: mod.AdminPanel }))
+);
 import { RodoPrivacyModal } from './components/RodoPrivacyModal';
 import {
   CalculatorVacancyPreset,
@@ -378,11 +381,70 @@ export default function App() {
           return { plnToEur: Number(parsed.plnToEur), plnToUah: Number(parsed.plnToUah) };
         }
       }
+      const cachedPublic = localStorage.getItem('helpwork_public_nbp_rates_v1');
+      if (cachedPublic) {
+        const parsed = JSON.parse(cachedPublic) as {
+          plnToEur?: number;
+          plnToUah?: number;
+        };
+        if (parsed?.plnToEur && parsed.plnToEur > 0 && parsed?.plnToUah && parsed.plnToUah > 0) {
+          return { plnToEur: Number(parsed.plnToEur), plnToUah: Number(parsed.plnToUah) };
+        }
+      }
     } catch {
       // ignore storage errors
     }
-    return { plnToEur: 0.233, plnToUah: 10.4 };
+    return { plnToEur: 0.2247, plnToUah: 10.89 };
   });
+
+  // Automatically refresh public EUR/UAH rates from official NBP Table A (24h browser cache)
+  useEffect(() => {
+    let cancelled = false;
+    const CACHE_KEY = 'helpwork_public_nbp_rates_v1';
+    const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+    try {
+      if (localStorage.getItem('polandwork_currency_rates')) {
+        return;
+      }
+      const cachedRaw = localStorage.getItem(CACHE_KEY);
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw) as { fetchedAt?: number };
+        if (parsed?.fetchedAt && Date.now() - parsed.fetchedAt < CACHE_TTL_MS) {
+          return;
+        }
+      }
+    } catch {
+      // ignore storage read error
+    }
+
+    fetch('https://api.nbp.pl/api/exchangerates/tables/A/?format=json')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !Array.isArray(data) || !data[0]?.rates) return;
+        const rates = data[0].rates as Array<{ code?: string; mid?: number }>;
+        const eurMid = rates.find((r) => r.code === 'EUR')?.mid;
+        const uahMid = rates.find((r) => r.code === 'UAH')?.mid;
+        if (eurMid && eurMid > 0 && uahMid && uahMid > 0) {
+          const next: CurrencyRates = {
+            plnToEur: Number((1 / eurMid).toFixed(4)),
+            plnToUah: Number((1 / uahMid).toFixed(2)),
+          };
+          setCurrencyRates(next);
+          try {
+            localStorage.setItem(CACHE_KEY, JSON.stringify({ ...next, fetchedAt: Date.now() }));
+          } catch {
+            // ignore storage write error
+          }
+        }
+      })
+      .catch(() => {
+        // Keep up-to-date NBP defaults silently on offline/network errors
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const deepLinkHandledRef = useRef<string | null>(null);
 
@@ -843,6 +905,28 @@ export default function App() {
     return map;
   }, [activeVacancies]);
 
+  // Keep canonical, og:url, and absolute og:image / twitter:image synced with live origin
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const origin = window.location.origin;
+    if (!origin || origin === 'null') return;
+
+    const canonicalUrl = `${origin}/`;
+    const absoluteOgImage = `${origin}/og-preview.jpg`;
+
+    const canonicalEl = document.querySelector('link[rel="canonical"]');
+    if (canonicalEl) canonicalEl.setAttribute('href', canonicalUrl);
+
+    const ogUrlEl = document.querySelector('meta[property="og:url"]');
+    if (ogUrlEl) ogUrlEl.setAttribute('content', canonicalUrl);
+
+    const ogImgEl = document.querySelector('meta[property="og:image"]');
+    if (ogImgEl) ogImgEl.setAttribute('content', absoluteOgImage);
+
+    const twImgEl = document.querySelector('meta[name="twitter:image"]');
+    if (twImgEl) twImgEl.setAttribute('content', absoluteOgImage);
+  }, []);
+
   // Dynamic Schema.org JobPosting JSON-LD for Google Search & Google Jobs indexing
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -860,6 +944,35 @@ export default function App() {
         ? window.location.origin
         : '';
 
+    const parseBaseSalary = (salaryRaw: string, countryCode: CountryCode) => {
+      const text = salaryRaw.replace(/\u00A0/g, ' ');
+      const numMatch = text.match(/(\d[\d\s.,]{0,10})/);
+      if (!numMatch) return undefined;
+      const numeric = Number.parseFloat(numMatch[1].replace(/\s+/g, '').replace(',', '.'));
+      if (!Number.isFinite(numeric) || numeric <= 0) return undefined;
+      const currency = /€|eur|евро|євро/i.test(text)
+        ? 'EUR'
+        : /kc|kč|czk|крон/i.test(text)
+          ? 'CZK'
+          : countryCode === 'DE' ||
+              countryCode === 'LT' ||
+              countryCode === 'BE' ||
+              countryCode === 'ES' ||
+              countryCode === 'FR'
+            ? 'EUR'
+            : 'PLN';
+      const isMonthly = /мес|міс|mies|month/i.test(text) || numeric >= 500;
+      return {
+        '@type': 'MonetaryAmount',
+        currency,
+        value: {
+          '@type': 'QuantitativeValue',
+          value: numeric,
+          unitText: isMonthly ? 'MONTH' : 'HOUR',
+        },
+      };
+    };
+
     const itemList = {
       '@context': 'https://schema.org',
       '@type': 'ItemList',
@@ -870,8 +983,15 @@ export default function App() {
         const countryCode = getCityCountryCode(city);
         const locality = city ? pickLocalized(city.name, lang) : '';
         const title = pickLocalized(v.title, lang);
+        const salaryText = pickLocalized(v.salary, lang);
         const description =
           pickLocalized(v.fullDescription, lang) || pickLocalized(v.shortDescription, lang);
+        const postedDate = new Date(v.createdAt || Date.now());
+        const validThroughDate = new Date(
+          (Number.isNaN(postedDate.getTime()) ? Date.now() : postedDate.getTime()) +
+            30 * 24 * 60 * 60 * 1000
+        );
+        const baseSalary = parseBaseSalary(salaryText, countryCode);
 
         return {
           '@type': 'ListItem',
@@ -881,11 +1001,14 @@ export default function App() {
             title,
             description,
             datePosted: (v.createdAt || new Date().toISOString()).slice(0, 10),
+            validThrough: validThroughDate.toISOString().slice(0, 10),
             employmentType: 'FULL_TIME',
             hiringOrganization: {
               '@type': 'Organization',
               name: 'Help Work',
+              ...(origin ? { sameAs: origin } : {}),
             },
+            ...(baseSalary ? { baseSalary } : {}),
             jobLocation: {
               '@type': 'Place',
               address: {
@@ -1584,56 +1707,64 @@ export default function App() {
 
       <div className="relative z-10">
       {isAdminView && isAdmin ? (
-        <AdminPanel
-          lang={lang}
-          onChangeLang={setLang}
-          adminEmail={currentUser?.email || ''}
-          db={db}
-          vacancyNotes={vacancyNotes}
-          agencies={agencies}
-          payouts={payouts}
-          messageTemplates={messageTemplates}
-          handoverIntro={handoverIntro}
-          currencyRates={currencyRates}
-          onSaveCurrencyRates={handleSaveCurrencyRates}
-          onExitToSite={() => setIsAdminView(false)}
-          onPreviewDirectForm={(countryCode) => {
-            setInitialFormCountries(countryCode ? [countryCode] : []);
-            setApplyVacancy(null);
-            setApplyFavoritesMode(false);
-            setApplyPickMode(false);
-            setApplyQuizPrefill(null);
-            setIsAdminView(false);
-            setDirectFormMode(true);
-            setApplyModalOpen(true);
-          }}
-          onLogout={handleLogout}
-          onSaveVacancy={handleSaveVacancy}
-          onSaveVacancyNote={handleSaveVacancyNote}
-          onDuplicateVacancy={handleDuplicateVacancy}
-          onToggleArchive={handleToggleArchive}
-          onRefreshVacancy={handleRefreshVacancy}
-          onDecrementVacancySpots={handleDecrementVacancySpots}
-          onDeleteVacancy={handleDeleteVacancy}
-          onCreateCandidate={handleCreateCandidateFromAdmin}
-          onUpdateCandidate={handleUpdateCandidate}
-          onDeleteCandidate={handleDeleteCandidate}
-          onSaveAgency={handleSaveAgency}
-          onDeleteAgency={handleDeleteAgency}
-          onSavePayout={handleSavePayout}
-          onDeletePayout={handleDeletePayout}
-          onSaveContacts={handleSaveContacts}
-          onUpdateTelegram={handleUpdateTelegram}
-          onSaveMessageTemplates={handleSaveMessageTemplates}
-          onSaveHandoverIntro={handleSaveHandoverIntro}
-          onSaveCities={handleSaveCities}
-          onSaveCategories={handleSaveCategories}
-          onImportDatabase={handleImportDatabase}
-          onResetDemo={handleResetDemo}
-          initialMatchCandidateId={pendingMatchCandidateId}
-          onClearInitialMatch={() => setPendingMatchCandidateId(null)}
-          onShowToast={showToast}
-        />
+        <Suspense
+          fallback={
+            <div className="flex min-h-screen items-center justify-center px-4 text-sm font-bold text-[#4C1D95]">
+              Загрузка CRM…
+            </div>
+          }
+        >
+          <AdminPanel
+            lang={lang}
+            onChangeLang={setLang}
+            adminEmail={currentUser?.email || ''}
+            db={db}
+            vacancyNotes={vacancyNotes}
+            agencies={agencies}
+            payouts={payouts}
+            messageTemplates={messageTemplates}
+            handoverIntro={handoverIntro}
+            currencyRates={currencyRates}
+            onSaveCurrencyRates={handleSaveCurrencyRates}
+            onExitToSite={() => setIsAdminView(false)}
+            onPreviewDirectForm={(countryCode) => {
+              setInitialFormCountries(countryCode ? [countryCode] : []);
+              setApplyVacancy(null);
+              setApplyFavoritesMode(false);
+              setApplyPickMode(false);
+              setApplyQuizPrefill(null);
+              setIsAdminView(false);
+              setDirectFormMode(true);
+              setApplyModalOpen(true);
+            }}
+            onLogout={handleLogout}
+            onSaveVacancy={handleSaveVacancy}
+            onSaveVacancyNote={handleSaveVacancyNote}
+            onDuplicateVacancy={handleDuplicateVacancy}
+            onToggleArchive={handleToggleArchive}
+            onRefreshVacancy={handleRefreshVacancy}
+            onDecrementVacancySpots={handleDecrementVacancySpots}
+            onDeleteVacancy={handleDeleteVacancy}
+            onCreateCandidate={handleCreateCandidateFromAdmin}
+            onUpdateCandidate={handleUpdateCandidate}
+            onDeleteCandidate={handleDeleteCandidate}
+            onSaveAgency={handleSaveAgency}
+            onDeleteAgency={handleDeleteAgency}
+            onSavePayout={handleSavePayout}
+            onDeletePayout={handleDeletePayout}
+            onSaveContacts={handleSaveContacts}
+            onUpdateTelegram={handleUpdateTelegram}
+            onSaveMessageTemplates={handleSaveMessageTemplates}
+            onSaveHandoverIntro={handleSaveHandoverIntro}
+            onSaveCities={handleSaveCities}
+            onSaveCategories={handleSaveCategories}
+            onImportDatabase={handleImportDatabase}
+            onResetDemo={handleResetDemo}
+            initialMatchCandidateId={pendingMatchCandidateId}
+            onClearInitialMatch={() => setPendingMatchCandidateId(null)}
+            onShowToast={showToast}
+          />
+        </Suspense>
       ) : (
         <motion.div
           key={lang}
@@ -1641,19 +1772,19 @@ export default function App() {
           animate={{ opacity: 1 }}
           transition={{ duration: 0.2 }}
         >
-          {/* Sticky Top Bar (compact, 3 clean zones) */}
+          {/* Sticky Top Bar (compact, 3 clean zones — fits 390px mobile with zero horizontal overflow) */}
           <header className="sticky top-0 z-30 border-b border-purple-400/35 bg-[#F7EDD8]/84 backdrop-blur-md">
-            <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:gap-8 lg:px-8">
+            <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3 lg:gap-8 lg:px-8">
               {/* Zone 1: Single-line Brand Wordmark */}
               <a
                 href="#"
-                className="brand-mark text-xl font-extrabold tracking-tight text-[#2E1065] whitespace-nowrap shrink-0 sm:text-2xl"
+                className="brand-mark text-lg font-extrabold tracking-tight text-[#2E1065] whitespace-nowrap shrink-0 sm:text-2xl"
               >
                 Help <span className="text-[#9333EA]">Work</span>
               </a>
 
               {/* Zone 2: Clean nav links + language switcher */}
-              <div className="flex items-center gap-5 lg:gap-7">
+              <div className="flex min-w-0 items-center gap-2 sm:gap-5 lg:gap-7">
                 <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-[#5B3E82]">
                   <a
                     href="#vacancies"
@@ -1692,7 +1823,7 @@ export default function App() {
                       key={code}
                       type="button"
                       onClick={() => setLang(code)}
-                      className={`rounded-lg px-2.5 py-1 text-xs font-extrabold uppercase transition-all whitespace-nowrap ${
+                      className={`rounded-lg px-2 py-1 text-[11px] font-extrabold uppercase transition-all whitespace-nowrap sm:px-2.5 sm:text-xs ${
                         lang === code
                           ? 'bg-[#9333EA] text-white shadow-xs'
                           : 'text-[#6B4C8A] hover:text-[#2E1065]'
@@ -1705,12 +1836,12 @@ export default function App() {
               </div>
 
               {/* Zone 3: Primary Action (+ quick CRM return button for already-signed-in admin) */}
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 {isAdmin && (
                   <button
                     type="button"
                     onClick={() => setIsAdminView(true)}
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-purple-400/70 bg-[#F3E8FF] px-3 py-2 text-xs font-extrabold text-[#4C1D95] transition-colors hover:bg-[#E9D5FF] whitespace-nowrap shrink-0"
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-purple-400/70 bg-[#F3E8FF] px-2.5 py-1.5 text-[11px] font-extrabold text-[#4C1D95] transition-colors hover:bg-[#E9D5FF] sm:min-h-[40px] sm:gap-1.5 sm:px-3 sm:py-2 sm:text-xs whitespace-nowrap shrink-0"
                   >
                     <Lock className="h-3.5 w-3.5 text-[#9333EA]" />
                     <span>CRM</span>
@@ -1719,9 +1850,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => openApplication(null)}
-                  className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-3.5 py-2 text-xs font-bold text-white shadow-sm shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] sm:px-4 sm:text-sm whitespace-nowrap shrink-0"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-2.5 py-1.5 text-xs font-bold text-white shadow-sm shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] sm:min-h-[40px] sm:gap-2 sm:px-4 sm:py-2 sm:text-sm whitespace-nowrap shrink-0"
                 >
-                  <UserPlus className="h-4 w-4 shrink-0" />
+                  <UserPlus className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                   <span className="hidden sm:inline">{dict.nav.leaveResume}</span>
                   <span className="sm:hidden">{dict.vacancy.apply}</span>
                 </button>
@@ -1828,7 +1959,7 @@ export default function App() {
               </div>
               <div className="glass-panel rounded-2xl px-5 py-4">
                 <div className="font-mono text-2xl font-extrabold text-[#9333EA] tabular-nums">
-                  {db.cities.length}
+                  {db.cities.filter((c) => c.id !== 'poland-wide').length}
                 </div>
                 <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
                   {dict.hero.statCities}

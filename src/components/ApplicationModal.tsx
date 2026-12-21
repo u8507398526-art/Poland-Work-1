@@ -374,6 +374,7 @@ export function ApplicationModal({
   const [comment, setComment] = useState('');
   const [referredBy, setReferredBy] = useState('');
   const [rodoAccepted, setRodoAccepted] = useState(false);
+  const [websiteHp, setWebsiteHp] = useState('');
 
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -664,6 +665,7 @@ export function ApplicationModal({
     setComment('');
     setReferredBy(defaultReferredBy || '');
     setRodoAccepted(false);
+    setWebsiteHp('');
     setError('');
   };
 
@@ -812,6 +814,14 @@ export function ApplicationModal({
 
     if (!rodoAccepted) {
       setError(dict.form.rodoError);
+      return;
+    }
+
+    // Silent honeypot trap for automated spam bots
+    if (websiteHp.trim().length > 0) {
+      setSubmittedApplicantName(fullName.trim());
+      setSubmitted(true);
+      resetForm();
       return;
     }
 
@@ -1285,6 +1295,21 @@ export function ApplicationModal({
               </motion.div>
             ) : (
               <form onSubmit={handleSubmit} className="flex flex-1 flex-col overflow-hidden">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none fixed -left-[9999px] top-auto h-px w-px overflow-hidden opacity-0"
+                >
+                  <label htmlFor="hw-company-website">Website</label>
+                  <input
+                    id="hw-company-website"
+                    name="website"
+                    type="text"
+                    tabIndex={-1}
+                    autoComplete="off"
+                    value={websiteHp}
+                    onChange={(e) => setWebsiteHp(e.target.value)}
+                  />
+                </div>
                 <div className="space-y-5 overflow-y-auto px-6 py-5">
                   {/* Auto-saved Draft Restored Banner */}
                   {draftRestored && (

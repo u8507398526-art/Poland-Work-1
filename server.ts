@@ -68,28 +68,64 @@ interface RuntimeTelegramConfig {
 // Server-memory cache populated only by a verified Firebase Admin (never written to disk, never returned to clients)
 let runtimeTelegramConfig: RuntimeTelegramConfig | null = null;
 
-// Lightweight per-IP rate limiter for public /api/notify-telegram (max 8 alerts per 10 min per IP)
+// Lightweight per-IP rate limiter for public /api/notify-telegram (max 5 alerts per hour per IP)
 const notifyRateMap = new Map<string, number[]>();
-const NOTIFY_RATE_WINDOW_MS = 10 * 60 * 1000;
-const NOTIFY_RATE_MAX = 8;
+const NOTIFY_RATE_WINDOW_MS = 60 * 60 * 1000;
+const NOTIFY_RATE_MAX = 5;
 
-function isRateLimited(ip: string): boolean {
+const translateRateMap = new Map<string, number[]>();
+const TRANSLATE_RATE_WINDOW_MS = 60 * 1000;
+const TRANSLATE_RATE_MAX = 30;
+const TRANSLATE_TIMEOUT_MS = 25_000;
+
+function checkRateLimit(
+  bucket: Map<string, number[]>,
+  ip: string,
+  windowMs: number,
+  maxRequests: number
+): boolean {
   const now = Date.now();
-  const recent = (notifyRateMap.get(ip) || []).filter((ts) => now - ts < NOTIFY_RATE_WINDOW_MS);
-  if (recent.length >= NOTIFY_RATE_MAX) {
-    notifyRateMap.set(ip, recent);
+  const recent = (bucket.get(ip) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= maxRequests) {
+    bucket.set(ip, recent);
     return true;
   }
   recent.push(now);
-  notifyRateMap.set(ip, recent);
-  if (notifyRateMap.size > 500) {
-    for (const [key, timestamps] of notifyRateMap.entries()) {
-      const kept = timestamps.filter((ts) => now - ts < NOTIFY_RATE_WINDOW_MS);
-      if (kept.length === 0) notifyRateMap.delete(key);
-      else notifyRateMap.set(key, kept);
+  bucket.set(ip, recent);
+  if (bucket.size > 500) {
+    for (const [key, timestamps] of bucket.entries()) {
+      const kept = timestamps.filter((ts) => now - ts < windowMs);
+      if (kept.length === 0) bucket.delete(key);
+      else bucket.set(key, kept);
     }
   }
   return false;
+}
+
+function isRateLimited(ip: string): boolean {
+  return checkRateLimit(notifyRateMap, ip, NOTIFY_RATE_WINDOW_MS, NOTIFY_RATE_MAX);
+}
+
+function isTranslateRateLimited(ip: string): boolean {
+  return checkRateLimit(translateRateMap, ip, TRANSLATE_RATE_WINDOW_MS, TRANSLATE_RATE_MAX);
+}
+
+async function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          const err = new Error('TRANSLATE_TIMEOUT');
+          err.name = 'TimeoutError';
+          reject(err);
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 function getFirebasePublicApiKey(): string {
@@ -161,7 +197,7 @@ function formatServerCandidateTelegramHtml(
   const fullName = clampString(body.fullName, 150);
   const phone = clampString(body.phone, 40);
   const digits = sanitizeDigits(phone);
-  if (fullName.length < 2 || digits.length < 7 || body.rodoAccepted !== true) {
+  if (fullName.length < 2 || digits.length < 7 || digits.length > 16 || body.rodoAccepted !== true) {
     return { valid: false, html: '' };
   }
   const rawCandidateId = clampString(body.candidateId, 128);
@@ -243,6 +279,12 @@ function formatServerCandidateTelegramHtml(
 
 async function createServer() {
   const app = express();
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
   app.use(express.json({ limit: '1mb' }));
 
   // Verified Admin-only endpoint to sync Telegram bot settings into server RAM for preview/Node runtime
@@ -269,7 +311,17 @@ async function createServer() {
 
   // Public candidate notification relay — keeps Telegram Bot Token strictly on the server
   app.post('/api/notify-telegram', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
+      const bodyObj =
+        req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+
+      // Silent honeypot filter for automated bots
+      if (typeof bodyObj.website === 'string' && bodyObj.website.trim().length > 0) {
+        res.status(200).json({ sent: false, reason: 'filtered' });
+        return;
+      }
+
       const forwarded = typeof req.headers['x-forwarded-for'] === 'string'
         ? req.headers['x-forwarded-for'].split(',')[0].trim()
         : req.socket.remoteAddress || 'unknown';
@@ -294,9 +346,6 @@ async function createServer() {
 
       const botToken = useEnv ? envToken : runtimeTelegramConfig!.botToken;
       const chatId = useEnv ? envChatId : runtimeTelegramConfig!.chatId;
-
-      const bodyObj =
-        req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
       const envAppUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
       const protoHeader = req.headers['x-forwarded-proto'];
       const proto = typeof protoHeader === 'string' ? protoHeader.split(',')[0].trim() : req.protocol;
@@ -337,7 +386,26 @@ async function createServer() {
   });
 
   app.post('/api/translate-vacancy', async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
     try {
+      const authHeader = req.headers.authorization || '';
+      const idToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
+      const isVerifiedAdmin = await verifyAdminFirebaseToken(idToken);
+      if (!isVerifiedAdmin) {
+        res.status(403).json({ error: 'Доступ разрешён только администратору CRM.' });
+        return;
+      }
+
+      const forwarded = typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0].trim()
+        : req.socket.remoteAddress || 'unknown';
+      if (isTranslateRateLimited(forwarded)) {
+        res.status(429).json({
+          error: 'Слишком много запросов на перевод. Подождите минуту и попробуйте снова.',
+        });
+        return;
+      }
+
       const title = clampString(req.body?.title, 200);
       const salary = clampString(req.body?.salary, 120);
       const shortDescription = clampString(req.body?.shortDescription, 600);
@@ -351,6 +419,11 @@ async function createServer() {
 
       if (!title && !salary && !shortDescription && !fullDescription) {
         res.status(400).json({ error: 'Nothing to translate. Enter at least a title or description.' });
+        return;
+      }
+
+      if (title.length + salary.length + shortDescription.length + fullDescription.length > 6000) {
+        res.status(400).json({ error: 'Слишком длинный текст для одного запроса (макс. 6000 символов).' });
         return;
       }
 
@@ -378,7 +451,7 @@ async function createServer() {
         'Rules:',
         '- Automatically detect the input language; keep the original language version accurate and polished.',
         '- Preserve all numbers, salary figures, currency amounts, schedules, bullet points, emojis, and line breaks.',
-        '- Adapt currency/unit labels naturally: e.g. "зл/год нетто" (ua), "zł/h netto" (pl), "зл/час нетто" (ru).',
+        '- Adapt hourly currency/unit labels naturally: "зл/год нетто" (ua — година/hour), "zł/godz. netto" or "zł/h netto" (pl), "зл/час нетто" (ru). Same for EUR: "€/год" (ua), "€/godz." (pl), "€/час" (ru).',
         '- Keep standard Polish legal/work terms recognizable (Umowa zlecenie, Umowa o pracę, PESEL UKR, UDT, BHP, Sanepid).',
         '- If an input field is empty, return empty strings for all three languages of that field.',
         '- Strictly respect maximum lengths: title <= 200 chars, salary <= 120 chars, shortDescription <= 600 chars, fullDescription <= 4000 chars.',
@@ -409,18 +482,21 @@ async function createServer() {
           await new Promise((resolve) => setTimeout(resolve, attempt.delayMs));
         }
         try {
-          const response = await ai.models.generateContent({
-            model: attempt.model,
-            contents: prompt,
-            config: {
-              systemInstruction,
-              responseMimeType: 'application/json',
-              ...(attempt.useThinking
-                ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
-                : {}),
-              responseSchema,
-            },
-          });
+          const response = await withTimeout(
+            ai.models.generateContent({
+              model: attempt.model,
+              contents: prompt,
+              config: {
+                systemInstruction,
+                responseMimeType: 'application/json',
+                ...(attempt.useThinking
+                  ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } }
+                  : {}),
+                responseSchema,
+              },
+            }),
+            TRANSLATE_TIMEOUT_MS
+          );
           const candidateText = (response.text ?? '').trim();
           if (candidateText) {
             rawText = candidateText;
@@ -430,6 +506,9 @@ async function createServer() {
         } catch (err) {
           lastError = err;
           const msg = err instanceof Error ? err.message : String(err);
+          if (err instanceof Error && err.name === 'TimeoutError') {
+            break;
+          }
           const isTransient =
             /503|429|500|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|temporarily/i.test(
               msg
@@ -441,6 +520,12 @@ async function createServer() {
       }
 
       if (!rawText) {
+        if (lastError instanceof Error && lastError.name === 'TimeoutError') {
+          res.status(504).json({
+            error: 'Превышено время ожидания перевода (25 сек). Попробуйте нажать «Перевести» ещё раз.',
+          });
+          return;
+        }
         const errMsg = lastError instanceof Error ? lastError.message : '';
         const isOverloaded = /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded/i.test(
           errMsg
