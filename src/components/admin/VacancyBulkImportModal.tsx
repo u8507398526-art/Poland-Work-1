@@ -740,10 +740,10 @@ export function VacancyBulkImportModal({
     const lower = raw.toLowerCase();
     if (lower.includes('popup-closed-by-user') || lower.includes('cancelled-popup-request')) {
       return lang === 'pl'
-        ? 'Okno logowania Google zostało zamknięte. Kliknij ponownie, aby połączyć Google Sheets.'
+        ? 'Okno logowania Google zostało zamknięte. Jeśli Google pokazał „Dostęp zablokowany” dla drugiego konta — dodaj ten e-mail do Test Users w Google Cloud lub wgraj plik Excel (.xlsx).'
         : lang === 'ua'
-          ? 'Вікно входу Google було закрито. Натисніть ще раз, щоб підключити Google Таблиці.'
-          : 'Окно входа Google было закрыто. Нажмите ещё раз, чтобы подключить Google Таблицы.';
+          ? 'Вікно входу Google було закрито. Якщо Google показав «Доступ заблоковано» для другої пошти — додайте її в Test users у Google Cloud або завантажте файл Excel (.xlsx).'
+          : 'Окно входа Google было закрыто. Если Google показал «Доступ заблокирован» для второй почты — используйте u8507398526@gmail.com, либо добавьте вторую почту в Test users в Google Cloud, либо загрузите файл Excel (.xlsx).';
     }
     if (lower.includes('popup-blocked')) {
       return lang === 'pl'

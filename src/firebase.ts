@@ -17,7 +17,6 @@ const app = initializeApp(firebaseConfig);
 export const firestoreDb = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
-GOOGLE_WORKSPACE_SCOPES.forEach((scope) => googleProvider.addScope(scope));
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 // Strictly in-memory OAuth access token cache (never written to localStorage/sessionStorage)

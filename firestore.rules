@@ -19,10 +19,10 @@ service cloud.firestore {
     function isBootstrappedAdmin() {
       return isVerifiedUser() &&
         request.auth.token.email is string &&
-        request.auth.token.email.lower() in [
-          'u8507398526@gmail.com',
-          'gurtowaia.n@gmail.com'
-        ];
+        (
+          request.auth.token.email.lower() == 'u8507398526@gmail.com' ||
+          request.auth.token.email.lower() == 'gurtowaia.n@gmail.com'
+        );
     }
 
     function isAdmin() {
