@@ -364,8 +364,8 @@ export function ApplicationModal({
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [messengers, setMessengers] = useState({
-    telegram: true,
-    whatsapp: true,
+    telegram: false,
+    whatsapp: false,
     viber: false,
   });
   const [telegramUsername, setTelegramUsername] = useState('');
@@ -681,7 +681,7 @@ export function ApplicationModal({
   const resetForm = () => {
     setFullName('');
     setPhone('');
-    setMessengers({ telegram: true, whatsapp: true, viber: false });
+    setMessengers({ telegram: false, whatsapp: false, viber: false });
     setTelegramUsername('');
     setApplicantType('');
     setCitizenship('');
@@ -1618,9 +1618,18 @@ export function ApplicationModal({
 
                       {/* Messengers */}
                       <div>
-                        <span className="mb-2 block text-xs font-bold text-[#2E1065]">
-                          {dict.form.messengers}
-                        </span>
+                        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="text-xs font-bold text-[#2E1065]">
+                            {dict.form.messengers}
+                          </span>
+                          <span className="text-[11px] font-medium text-[#6B4C8A]">
+                            {lang === 'pl'
+                              ? 'Zaznacz, gdzie wygodniej się skontaktować'
+                              : lang === 'ua'
+                                ? 'Позначте, де зручніше зв’язатися'
+                                : 'Отметьте, где удобнее связаться'}
+                          </span>
+                        </div>
                         <div className="flex flex-wrap gap-2">
                           {(['telegram', 'whatsapp', 'viber'] as const).map((m) => {
                             const checked = messengers[m];
