@@ -1218,7 +1218,10 @@ export function CandidatesTab({
     window.setTimeout(() => setAgencyCardCopied(false), 2200);
   };
 
-  const persistCandidatePayoutIfFilled = async (candidate: Candidate) => {
+  const persistCandidatePayoutIfFilled = async (
+    candidate: Candidate,
+    nextStatus: CandidateStatus
+  ) => {
     const parsedAmount = parseFloat(draftPayoutAmount.replace(',', '.'));
     const hasAmount = Number.isFinite(parsedAmount) && parsedAmount > 0;
     const parsedTerm = parseInt(draftPayoutTermDays, 10);
@@ -1230,20 +1233,25 @@ export function CandidatesTab({
         ? addDaysToIsoDate(draftPayoutEmploymentDate || draftPayoutArrivalDate, paymentTermDays)
         : '');
 
-    const hasDatesOrNote = Boolean(
-      draftPayoutAgency.trim() ||
-        draftPayoutArrivalDate ||
-        draftPayoutEmploymentDate ||
-        draftPayoutDueDate ||
-        draftPayoutPaidDate ||
-        draftPayoutNote.trim() ||
-        draftPayoutIsPaid ||
-        paymentTermDays > 0 ||
-        draftPayoutWorkStage !== 'departed'
-    );
-
-    if (!selectedCandidatePayout && !hasAmount && !hasDatesOrNote) {
-      return;
+    // Never auto-create a payout record until the candidate is actually marked "employed"
+    // and never trigger creation purely from an auto-prefilled company/agency name.
+    if (!selectedCandidatePayout) {
+      if (nextStatus !== 'employed') {
+        return;
+      }
+      const hasExplicitPayoutDetails = Boolean(
+        hasAmount ||
+          draftPayoutArrivalDate ||
+          draftPayoutEmploymentDate ||
+          draftPayoutDueDate ||
+          draftPayoutPaidDate ||
+          draftPayoutNote.trim() ||
+          draftPayoutIsPaid ||
+          paymentTermDays > 0
+      );
+      if (!hasExplicitPayoutDetails) {
+        return;
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -1285,7 +1293,7 @@ export function CandidatesTab({
       nextCallDate: draftNextCallDate,
       contactLogs: draftContactLogs,
     });
-    await persistCandidatePayoutIfFilled(selectedCandidate);
+    await persistCandidatePayoutIfFilled(selectedCandidate, draftStatus);
     onShowToast(ct.savedToast);
   };
 
@@ -3022,6 +3030,51 @@ export function CandidatesTab({
                     </span>
                   </div>
 
+                  {!selectedCandidatePayout && draftStatus !== 'employed' ? (
+                    <p className="rounded-xl border border-amber-300/70 bg-[#FAF0D7]/80 px-3 py-2.5 text-xs font-medium leading-relaxed text-[#4A2B73]">
+                      {lang === 'pl'
+                        ? 'Rozliczenie otworzy się po zmianie statusu kandydata na «Zatrudniony». Przy statusie «W trakcie», «Nowy» lub «Rezerwa» kandydat nie trafia do rozliczeń.'
+                        : lang === 'ua'
+                          ? 'Облік виплати відкриється після переведення кандидата в статус «Працевлаштований». Поки статус «У роботі», «Новий» або «Резерв», кандидат у «Виплати» не потрапляє.'
+                          : 'Учёт выплаты откроется после перевода кандидата в статус «Трудоустроен». Пока статус «В работе», «Новый» или «Резерв», кандидат в «Выплаты» не попадает.'}
+                    </p>
+                  ) : (
+                    <>
+                      {selectedCandidatePayout && draftStatus !== 'employed' && (
+                        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-300 bg-rose-50/90 px-3 py-2 text-xs font-semibold text-rose-900">
+                          <span>
+                            {lang === 'pl'
+                              ? 'Ten kandydat nie ma statusu «Zatrudniony», ale ma zapis rozliczenia.'
+                              : lang === 'ua'
+                                ? 'Кандидат ще не в статусі «Працевлаштований», але для нього вже створено запис у «Виплатах».'
+                                : 'Кандидат ещё не в статусе «Трудоустроен», но для него уже есть запись в «Выплатах».'}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await onDeletePayout(selectedCandidatePayout.id);
+                              onShowToast(
+                                lang === 'pl'
+                                  ? 'Rozliczenie usunięte'
+                                  : lang === 'ua'
+                                    ? 'Запис виплати видалено'
+                                    : 'Запись выплаты удалена'
+                              );
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-700 whitespace-nowrap"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            <span>
+                              {lang === 'pl'
+                                ? 'Usuń z rozliczeń'
+                                : lang === 'ua'
+                                  ? 'Прибрати з виплат'
+                                  : 'Убрать из выплат'}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+
                   {/* Partner Recruiting Agency + Auto-Fill Directory Chips */}
                   <div className="space-y-1.5">
                     <label className="mb-1 flex items-center gap-1.5 text-[11px] font-bold text-amber-950">
@@ -3485,6 +3538,8 @@ export function CandidatesTab({
                         </span>
                       </button>
                     </div>
+                  )}
+                    </>
                   )}
                 </div>
 
