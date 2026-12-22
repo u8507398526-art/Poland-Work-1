@@ -19,6 +19,7 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Stethoscope,
   Upload,
@@ -56,7 +57,11 @@ import {
 import { formatDayMonth } from '../../utils/dateUtils';
 import { getCountryByCode } from '../../services/storageService';
 import {
+  buildLocalizedSalary,
+  ColumnMappingKey,
+  ColumnMappingOverride,
   detectCountryForSheet,
+  detectSheetColumns,
   mapMatrixToImportedVacancies,
   ParsedImportedVacancy,
   readSpreadsheetSheets,
@@ -146,6 +151,12 @@ export function VacancyBulkImportModal({
   const [search, setSearch] = useState<string>('');
   const [citizenshipFilter, setCitizenshipFilter] = useState<'' | CitizenshipCode | 'UNSPECIFIED'>('');
 
+  const [columnMapping, setColumnMapping] = useState<ColumnMappingOverride>({});
+  const [showColumnMapper, setShowColumnMapper] = useState<boolean>(false);
+  const [rowOverrides, setRowOverrides] = useState<
+    Record<string, { salary?: string; fullDescription?: string }>
+  >({});
+
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
   const [importedKeys, setImportedKeys] = useState<Set<string>>(new Set());
   const [previewKey, setPreviewKey] = useState<string | null>(null);
@@ -167,15 +178,46 @@ export function VacancyBulkImportModal({
     addedCities: string[];
   } | null>(null);
 
+  const detectedSchema = useMemo(() => {
+    if (!rawMatrix || rawMatrix.length < 2) return null;
+    return detectSheetColumns(rawMatrix, `${fileName} ${activeSheet?.name || ''}`);
+  }, [rawMatrix, fileName, activeSheet?.name]);
+
   const parsedRows = useMemo<ParsedImportedVacancy[]>(() => {
     if (!rawMatrix || rawMatrix.length < 2) return [];
-    return mapMatrixToImportedVacancies(rawMatrix, {
+    const base = mapMatrixToImportedVacancies(rawMatrix, {
       agencyTag,
       existingCities: cities,
       categories,
       existingVacancies,
       defaultStatus,
       sheetName: activeSheet?.name,
+      columnMapping,
+    });
+    if (Object.keys(rowOverrides).length === 0) return base;
+    return base.map((row) => {
+      const ov = rowOverrides[row.rowKey];
+      if (!ov) return row;
+      const nextSalary =
+        ov.salary !== undefined
+          ? buildLocalizedSalary(ov.salary.trim() || 'Уточняйте у рекрутера')
+          : row.vacancy.salary;
+      const nextFull =
+        ov.fullDescription !== undefined
+          ? {
+              ru: ov.fullDescription.slice(0, 3950),
+              ua: ov.fullDescription.slice(0, 3950),
+              pl: ov.fullDescription.slice(0, 3950),
+            }
+          : row.vacancy.fullDescription;
+      return {
+        ...row,
+        vacancy: {
+          ...row.vacancy,
+          salary: nextSalary,
+          fullDescription: nextFull,
+        },
+      };
     });
   }, [
     rawMatrix,
@@ -185,6 +227,8 @@ export function VacancyBulkImportModal({
     categories,
     existingVacancies,
     defaultStatus,
+    columnMapping,
+    rowOverrides,
   ]);
 
   const baseFilteredRows = useMemo(() => {
@@ -597,6 +641,8 @@ export function VacancyBulkImportModal({
   const handleSwitchSheet = (idx: number) => {
     if (importing || updatingChanged || archivingClosed || idx === activeSheetIdx) return;
     setActiveSheetIdx(idx);
+    setColumnMapping({});
+    setRowOverrides({});
     setSelectedKeys(new Set());
     setImportedKeys(new Set());
     setUpdatedBySyncIds(new Set());
@@ -607,6 +653,13 @@ export function VacancyBulkImportModal({
     setPreviewKey(null);
     setSearch('');
     setCitizenshipFilter('');
+    const targetSheet = sheets[idx];
+    if (targetSheet?.matrix) {
+      const detected = detectSheetColumns(targetSheet.matrix, `${fileName} ${targetSheet.name}`);
+      if (detected.detectedAgencyTag) {
+        setAgencyTag(detected.detectedAgencyTag);
+      }
+    }
   };
 
   const handleFile = async (file: File) => {
@@ -625,9 +678,19 @@ export function VacancyBulkImportModal({
               : 'Файл пустой или не содержит строк с вакансиями.'
         );
       }
+      const detected = detectSheetColumns(
+        validSheets[0].matrix,
+        `${file.name} ${validSheets[0].name}`
+      );
+      if (detected.detectedAgencyTag) {
+        setAgencyTag(detected.detectedAgencyTag);
+      }
       setFileName(file.name);
       setSheets(validSheets);
       setActiveSheetIdx(0);
+      setColumnMapping({});
+      setShowColumnMapper(false);
+      setRowOverrides({});
       setSelectedKeys(new Set());
       setImportedKeys(new Set());
       setUpdatedBySyncIds(new Set());
@@ -705,11 +768,22 @@ export function VacancyBulkImportModal({
       // Ignore restricted storage
     }
 
+    const detected = detectSheetColumns(
+      validSheets[preferredIdx].matrix,
+      `${result.title} ${validSheets[preferredIdx].name}`
+    );
+    if (detected.detectedAgencyTag) {
+      setAgencyTag(detected.detectedAgencyTag);
+    }
+
     setGoogleSheetUrl(targetUrl);
     onSavedSheetUrlChange?.(targetUrl);
     setFileName(`${result.title} (Google Sheets)`);
     setSheets(validSheets);
     setActiveSheetIdx(preferredIdx);
+    setColumnMapping({});
+    setShowColumnMapper(false);
+    setRowOverrides({});
     setSelectedKeys(new Set());
     setImportedKeys(new Set());
     setUpdatedBySyncIds(new Set());
@@ -1784,7 +1858,129 @@ export function VacancyBulkImportModal({
                             : `Скрыть дубли (${stats.duplicates})`}
                       </span>
                     </label>
+
+                    {/* Collapsible Column Mapping Button */}
+                    {detectedSchema && detectedSchema.headers.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setShowColumnMapper((prev) => !prev)}
+                        className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold transition-colors ${
+                          showColumnMapper || Object.keys(columnMapping).length > 0
+                            ? 'border-[#9333EA] bg-[#F3E8FF] text-[#6B21A8]'
+                            : 'border-amber-900/20 bg-[#FFF8E6] text-[#4A2B73] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                        }`}
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                        <span>
+                          {lang === 'pl'
+                            ? 'Kolumny tabeli'
+                            : lang === 'ua'
+                              ? 'Колонки таблиці'
+                              : 'Колонки таблицы'}
+                        </span>
+                        {Object.keys(columnMapping).length > 0 && (
+                          <span className="rounded bg-[#9333EA] px-1 text-[10px] font-extrabold text-white">
+                            {Object.keys(columnMapping).length}
+                          </span>
+                        )}
+                        {showColumnMapper ? (
+                          <ChevronUp className="h-3 w-3" />
+                        ) : (
+                          <ChevronDown className="h-3 w-3" />
+                        )}
+                      </button>
+                    )}
                   </div>
+
+                  {/* Collapsible Manual Column Mapper (for any agency spreadsheet format) */}
+                  {showColumnMapper && detectedSchema && detectedSchema.headers.length > 0 && (
+                    <div className="rounded-2xl border border-purple-300/80 bg-[#FFFDF7] p-3">
+                      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs font-extrabold text-[#2E1065]">
+                          {lang === 'pl'
+                            ? 'Dopasowanie kolumn (automatycznie wykryte — możesz zmienić ręcznie)'
+                            : lang === 'ua'
+                              ? 'Відповідність колонок (визначено автоматично — можна змінити вручну)'
+                              : 'Сопоставление колонок (определено автоматически — можно поправить вручную)'}
+                        </div>
+                        {Object.keys(columnMapping).length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setColumnMapping({})}
+                            className="rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2.5 py-1 text-[11px] font-bold text-[#5B3E82] hover:bg-[#F3E8FF]"
+                          >
+                            {lang === 'pl'
+                              ? 'Resetuj auto'
+                              : lang === 'ua'
+                                ? 'Скинути авто'
+                                : 'Сбросить авто'}
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                        {(
+                          [
+                            { key: 'title', label: 'Название вакансии', isPrivate: false },
+                            { key: 'place', label: 'Место работы / Город', isPrivate: false },
+                            { key: 'region', label: 'Регион (хаб)', isPrivate: false },
+                            { key: 'salary', label: 'Ставка (витрина)', isPrivate: false },
+                            { key: 'fullDesc', label: 'Полное описание', isPrivate: false },
+                            { key: 'b2b', label: '🔒 Оплата партнеру / B2B', isPrivate: true },
+                            { key: 'privateNote', label: '🔒 Примечание (CRM)', isPrivate: true },
+                            { key: 'audience', label: 'Пол (М / Ж / П)', isPrivate: false },
+                            { key: 'citizenships', label: 'Гражданство', isPrivate: false },
+                            { key: 'housingType', label: 'Жильё', isPrivate: false },
+                            { key: 'nightShifts', label: 'Ночные смены', isPrivate: false },
+                            { key: 'hours', label: 'Кол-во часов', isPrivate: false },
+                            { key: 'spots', label: 'Места', isPrivate: false },
+                            { key: 'arrival', label: 'Выходы / Заезд', isPrivate: false },
+                            { key: 'age', label: 'Возраст', isPrivate: false },
+                          ] as { key: ColumnMappingKey; label: string; isPrivate: boolean }[]
+                        ).map((field) => {
+                          const effectiveIdx =
+                            columnMapping[field.key] !== undefined
+                              ? (columnMapping[field.key] as number)
+                              : detectedSchema.mapping[field.key];
+                          return (
+                            <label
+                              key={field.key}
+                              className={`flex flex-col gap-1 rounded-xl border px-2 py-1.5 text-[11px] ${
+                                field.isPrivate
+                                  ? 'border-amber-300/80 bg-amber-50/70'
+                                  : 'border-amber-900/15 bg-[#FFF9ED]'
+                              }`}
+                            >
+                              <span
+                                className={`truncate font-bold ${
+                                  field.isPrivate ? 'text-amber-950' : 'text-[#4A2B73]'
+                                }`}
+                              >
+                                {field.label}
+                              </span>
+                              <select
+                                value={effectiveIdx}
+                                onChange={(e) => {
+                                  const nextVal = parseInt(e.target.value, 10);
+                                  setColumnMapping((prev) => ({
+                                    ...prev,
+                                    [field.key]: nextVal,
+                                  }));
+                                }}
+                                className="w-full rounded-lg border border-amber-900/20 bg-white px-1.5 py-1 text-[11px] font-semibold text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                              >
+                                <option value={-1}>— Нет в таблице —</option>
+                                {detectedSchema.headers.map((h) => (
+                                  <option key={h.index} value={h.index}>
+                                    {h.index + 1}. {h.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Quick Selection + Search Row */}
                   <div className="flex flex-wrap items-center gap-2">
@@ -2502,6 +2698,65 @@ export function VacancyBulkImportModal({
                             )}
                           </div>
 
+                          {/* Quick Inline Salary Editor (especially handy for WAG sheets without public salary column) */}
+                          <div className="mt-3 rounded-xl border border-emerald-300/70 bg-emerald-50/60 p-2.5">
+                            <div className="mb-1 flex items-center justify-between gap-2">
+                              <label className="flex items-center gap-1 text-[11px] font-extrabold text-emerald-950">
+                                <Pencil className="h-3 w-3 text-emerald-700" />
+                                <span>
+                                  {lang === 'pl'
+                                    ? 'Stawka na stronie (możesz dopisać przed importem)'
+                                    : lang === 'ua'
+                                      ? 'Ставка для кандидата (можна вписати перед імпортом)'
+                                      : 'Ставка для кандидата (можно вписать перед импортом)'}
+                                </span>
+                              </label>
+                              {rowOverrides[previewItem.rowKey]?.salary !== undefined && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRowOverrides((prev) => {
+                                      const cur = { ...(prev[previewItem.rowKey] || {}) };
+                                      delete cur.salary;
+                                      const next = { ...prev };
+                                      if (Object.keys(cur).length === 0) delete next[previewItem.rowKey];
+                                      else next[previewItem.rowKey] = cur;
+                                      return next;
+                                    })
+                                  }
+                                  className="text-[10px] font-bold text-emerald-800 underline hover:text-emerald-950"
+                                >
+                                  Сбросить
+                                </button>
+                              )}
+                            </div>
+                            <input
+                              type="text"
+                              value={
+                                rowOverrides[previewItem.rowKey]?.salary !== undefined
+                                  ? rowOverrides[previewItem.rowKey].salary
+                                  : previewItem.vacancy.salary.ru
+                              }
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setRowOverrides((prev) => ({
+                                  ...prev,
+                                  [previewItem.rowKey]: {
+                                    ...prev[previewItem.rowKey],
+                                    salary: val,
+                                  },
+                                }));
+                              }}
+                              placeholder="Например: 28–30 зл/час нетто"
+                              className="w-full rounded-lg border border-emerald-400/60 bg-white px-2.5 py-1.5 text-xs font-extrabold text-emerald-950 placeholder:font-normal placeholder:text-emerald-700/60 focus:border-[#9333EA] focus:outline-none"
+                            />
+                            {previewItem.vacancy.salary.ru === 'Уточняйте у рекрутера' && (
+                              <p className="mt-1 text-[10px] font-semibold text-emerald-900/80">
+                                В этой таблице нет колонки со ставкой — можно оставить «Уточняйте у рекрутера» или вписать точную ставку прямо здесь.
+                              </p>
+                            )}
+                          </div>
+
                           {/* Tags & Conditions */}
                           <div className="mt-3 flex flex-wrap gap-1.5">
                             {previewItem.vacancy.tags.map((tag) => (
@@ -2549,14 +2804,50 @@ export function VacancyBulkImportModal({
                             </p>
                           )}
 
-                          {/* Full description */}
+                          {/* Editable Full description */}
                           <div className="mt-3">
-                            <div className="mb-1 text-[11px] font-bold uppercase tracking-wide text-[#6B4C8A]">
-                              Полное описание для кандидата
+                            <div className="mb-1 flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold uppercase tracking-wide text-[#6B4C8A]">
+                                Полное описание для кандидата
+                              </span>
+                              {rowOverrides[previewItem.rowKey]?.fullDescription !== undefined && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setRowOverrides((prev) => {
+                                      const cur = { ...(prev[previewItem.rowKey] || {}) };
+                                      delete cur.fullDescription;
+                                      const next = { ...prev };
+                                      if (Object.keys(cur).length === 0) delete next[previewItem.rowKey];
+                                      else next[previewItem.rowKey] = cur;
+                                      return next;
+                                    })
+                                  }
+                                  className="text-[10px] font-bold text-[#7E22CE] underline"
+                                >
+                                  Сбросить
+                                </button>
+                              )}
                             </div>
-                            <div className="max-h-60 overflow-y-auto whitespace-pre-wrap rounded-xl border border-amber-900/15 bg-[#FFFDF8] p-3 text-xs leading-relaxed text-[#2E1065]">
-                              {previewItem.vacancy.fullDescription.ru}
-                            </div>
+                            <textarea
+                              rows={6}
+                              value={
+                                rowOverrides[previewItem.rowKey]?.fullDescription !== undefined
+                                  ? rowOverrides[previewItem.rowKey].fullDescription
+                                  : previewItem.vacancy.fullDescription.ru
+                              }
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setRowOverrides((prev) => ({
+                                  ...prev,
+                                  [previewItem.rowKey]: {
+                                    ...prev[previewItem.rowKey],
+                                    fullDescription: val,
+                                  },
+                                }));
+                              }}
+                              className="w-full resize-y rounded-xl border border-amber-900/15 bg-[#FFFDF8] p-3 text-xs leading-relaxed text-[#2E1065] focus:border-[#9333EA] focus:outline-none"
+                            />
                           </div>
                         </div>
                       </div>
