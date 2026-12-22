@@ -127,9 +127,11 @@ service cloud.firestore {
           'citizenship', 'citizenshipOther', 'relocationReadiness',
           'preferredCountries', 'currentLocation', 'startUrgency', 'nightShiftsOk',
           'preferredHours', 'coldEnvironmentOk',
-          'experience', 'documentStatus', 'polishLevel', 'sanepid',
+          'experience', 'documentStatus', 'documentFlags', 'isStudentUnder26',
+          'polishLevel', 'sanepid',
           'hasDriverLicense', 'driverCategories', 'hasOwnCar', 'needsHousing',
           'comment', 'rodoAccepted', 'status', 'recruiterNotes', 'reputationTags',
+          'offeredVacancyIds',
           'documentExpiryDate', 'documentExpiryType', 'nextCallDate', 'contactLogs',
           'leadSource', 'referredBy'
         ]) &&
@@ -172,6 +174,15 @@ service cloud.firestore {
         (!('coldEnvironmentOk' in data) || data.coldEnvironmentOk is bool) &&
         data.experience is string && data.experience.size() <= 2000 &&
         data.documentStatus in ['pesel_ukr', 'karta_pobytu', 'work_visa', 'biometrics', 'eu_citizen', 'other'] &&
+        (!('documentFlags' in data) || (
+          data.documentFlags is list &&
+          data.documentFlags.size() <= 8 &&
+          (data.documentFlags.size() == 0 || data.documentFlags.hasOnly([
+            'biometric_passport', 'pesel_ukr', 'karta_pobytu', 'karta_pobytu_stamp',
+            'work_visa', 'karta_polaka', 'eu_citizen', 'no_passport'
+          ]))
+        )) &&
+        (!('isStudentUnder26' in data) || data.isStudentUnder26 is bool) &&
         data.polishLevel in ['none', 'basic', 'conversational', 'fluent'] &&
         data.sanepid in ['has', 'no', 'willing'] &&
         data.hasDriverLicense is bool &&
@@ -189,6 +200,11 @@ service cloud.firestore {
           data.reputationTags.size() <= 5 &&
           (data.reputationTags.size() == 0 || data.reputationTags.hasOnly(['reliable', 'no_show', 'left_early', 'no_answer', 'vip']))
         )) &&
+        (!('offeredVacancyIds' in data) || (
+          data.offeredVacancyIds is list &&
+          data.offeredVacancyIds.size() <= 50 &&
+          (data.offeredVacancyIds.size() == 0 || data.offeredVacancyIds[0] is string)
+        )) &&
         data.documentExpiryDate is string && data.documentExpiryDate.size() <= 20 &&
         data.documentExpiryType in ['work_visa', 'karta_pobytu', 'biometrics', 'pesel_ukr', 'work_permit', 'other'] &&
         data.nextCallDate is string && data.nextCallDate.size() <= 20 &&
@@ -203,6 +219,7 @@ service cloud.firestore {
         data.status == 'new' &&
         data.recruiterNotes == '' &&
         (!('reputationTags' in data) || data.reputationTags.size() == 0) &&
+        (!('offeredVacancyIds' in data) || data.offeredVacancyIds.size() == 0) &&
         data.documentExpiryDate == '' &&
         data.nextCallDate == '' &&
         data.contactLogs.size() == 0;
@@ -368,8 +385,9 @@ service cloud.firestore {
         incoming().createdAt == existing().createdAt &&
         isAdmin() &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'status', 'recruiterNotes', 'reputationTags', 'documentExpiryDate',
-          'documentExpiryType', 'nextCallDate', 'contactLogs',
+          'status', 'recruiterNotes', 'reputationTags', 'offeredVacancyIds',
+          'documentStatus', 'documentFlags', 'isStudentUnder26',
+          'documentExpiryDate', 'documentExpiryType', 'nextCallDate', 'contactLogs',
           'citizenship', 'citizenshipOther', 'leadSource', 'referredBy'
         ]);
       allow delete: if isValidId(candidateId) && isAdmin();

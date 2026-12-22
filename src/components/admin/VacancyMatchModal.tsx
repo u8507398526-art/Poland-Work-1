@@ -5,9 +5,11 @@ import {
   Briefcase,
   Calendar,
   Check,
+  CheckCircle2,
   CheckSquare,
   Copy,
   Eye,
+  GraduationCap,
   Home,
   Lock,
   MapPin,
@@ -48,7 +50,12 @@ import {
   formatCandidateCitizenship,
 } from '../../utils/citizenship';
 import { formatDayMonth, formatSpotsLeft } from '../../utils/dateUtils';
+import {
+  evaluateEuDocumentCompatibility,
+  formatCandidateDocuments,
+} from '../../utils/documents';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
+import { extractVacancyCalculatorPreset } from '../../utils/vacancySalaryParser';
 
 interface VacancyMatchModalProps {
   candidate: Candidate | null;
@@ -59,10 +66,12 @@ interface VacancyMatchModalProps {
   lang: Language;
   onClose: () => void;
   onShowToast: (msg: string) => void;
+  onUpdateCandidate?: (candidate: Candidate) => void;
 }
 
 type SanepidPriorityMode = 'sanepid_first' | 'no_sanepid_first';
 type CityMode = '__candidate_first__' | '__sort_city_asc__' | string;
+type MatchSortMode = 'match' | 'highest_rate' | 'nearest_arrival';
 
 const POLISH_RANK: Record<PolishLevel | VacancyPolishRequirement, number> = {
   none: 0,
@@ -73,8 +82,33 @@ const POLISH_RANK: Record<PolishLevel | VacancyPolishRequirement, number> = {
 
 interface VacancyEvaluation {
   score: number;
+  matchPercent: number;
+  hourlyRatePln: number;
   hasHardConflict: boolean;
   badges: { label: string; tone: 'positive' | 'warning' | 'neutral' }[];
+}
+
+function extractComparableHourlyRatePln(v: Vacancy, lang: Language): number {
+  const salaryText = pickLocalized(v.salary, lang);
+  if (/€|\beur\b/i.test(salaryText)) {
+    const rangeMatch = salaryText.match(/(\d+(?:[.,]\d{1,2})?)\s*[-–—]\s*(\d+(?:[.,]\d{1,2})?)/);
+    if (rangeMatch) {
+      const low = Number.parseFloat(rangeMatch[1].replace(',', '.'));
+      const high = Number.parseFloat(rangeMatch[2].replace(',', '.'));
+      if (!Number.isNaN(low) && !Number.isNaN(high)) {
+        const avg = (low + high) / 2;
+        return avg > 150 ? (avg / 168) * 4.3 : avg * 4.3;
+      }
+    }
+    const singleMatch = salaryText.match(/(\d+(?:[.,]\d{1,2})?)/);
+    if (singleMatch) {
+      const val = Number.parseFloat(singleMatch[1].replace(',', '.'));
+      if (!Number.isNaN(val)) {
+        return val > 150 ? (val / 168) * 4.3 : val * 4.3;
+      }
+    }
+  }
+  return extractVacancyCalculatorPreset(v, lang).hourlyRate;
 }
 
 export function VacancyMatchModal({
@@ -86,6 +120,7 @@ export function VacancyMatchModal({
   lang,
   onClose,
   onShowToast,
+  onUpdateCandidate,
 }: VacancyMatchModalProps) {
   const dict = translations[lang];
 
@@ -93,7 +128,9 @@ export function VacancyMatchModal({
   const [selectedCitizenship, setSelectedCitizenship] = useState<'' | CitizenshipCode>('');
   const [sanepidMode, setSanepidMode] = useState<SanepidPriorityMode>('sanepid_first');
   const [cityMode, setCityMode] = useState<CityMode>('__candidate_first__');
+  const [matchSortMode, setMatchSortMode] = useState<MatchSortMode>('match');
   const [hideIncompatible, setHideIncompatible] = useState(false);
+  const [hideOffered, setHideOffered] = useState(false);
   const [copiedVacancyId, setCopiedVacancyId] = useState<string | null>(null);
   const [selectedVacancyIds, setSelectedVacancyIds] = useState<string[]>([]);
   const [copiedBundle, setCopiedBundle] = useState(false);
@@ -138,12 +175,14 @@ export function VacancyMatchModal({
     setSelectedCitizenship('');
     setSanepidMode(candidate.sanepid === 'no' ? 'no_sanepid_first' : 'sanepid_first');
     setCityMode('__candidate_first__');
+    setMatchSortMode('match');
     setHideIncompatible(false);
+    setHideOffered(false);
     setCopiedVacancyId(null);
     setSelectedVacancyIds([]);
     setCopiedBundle(false);
     setShowBundlePreview(false);
-  }, [candidate, activeVacancies]);
+  }, [candidate?.id, activeVacancies]);
 
   const categoryCounts = useMemo(() => {
     const map: Record<string, number> = {};
@@ -614,13 +653,77 @@ export function VacancyMatchModal({
       }
     }
 
-    // 7c. PIT-0 bonus under 26
-    if (cand.age !== null && cand.age < 26 && v.hasPit0Bonus) {
-      score += 10;
-      badges.push({ label: `✨ ${ui.pit0Bonus}`, tone: 'positive' });
+    // 7c. Sanepid compatibility (account for conflict when candidate refused Sanepid)
+    if (v.requiresSanepid) {
+      if (cand.sanepid === 'no') {
+        score -= 30;
+        hasHardConflict = true;
+        badges.push({
+          label:
+            lang === 'pl'
+              ? '🩺 Wymagany sanepid (kandydat nie chce)'
+              : lang === 'ua'
+                ? '🩺 Потрібна санкнижка (не готовий робити)'
+                : '🩺 Нужна санкнижка (не готов делать)',
+          tone: 'warning',
+        });
+      } else if (cand.sanepid === 'has') {
+        score += 14;
+        badges.push({
+          label:
+            lang === 'pl'
+              ? '🩺 Ma sanepid'
+              : lang === 'ua'
+                ? '🩺 Є санкнижка'
+                : '🩺 Есть санкнижка',
+          tone: 'positive',
+        });
+      } else if (cand.sanepid === 'willing') {
+        score += 5;
+        badges.push({
+          label:
+            lang === 'pl'
+              ? '🩺 Gotowy wyrobić sanepid'
+              : lang === 'ua'
+                ? '🩺 Готовий зробити санкнижку'
+                : '🩺 Готов сделать санкнижку',
+          tone: 'positive',
+        });
+      }
     }
 
-    // 7d. Strictly private CRM age limit check
+    // 7d. EU / Passport documents check
+    const docCompat = evaluateEuDocumentCompatibility(cand, vCountryCode, lang);
+    score += docCompat.scoreDelta;
+    if (docCompat.status === 'hard_conflict') {
+      hasHardConflict = true;
+    }
+    if (docCompat.label) {
+      badges.push({
+        label: `📄 ${docCompat.label}`,
+        tone: docCompat.status === 'ok' ? 'positive' : 'warning',
+      });
+    }
+
+    // 7e. Student <26 & PIT-0 bonus
+    if (
+      (cand.isStudentUnder26 || (cand.age !== null && cand.age < 26)) &&
+      v.hasPit0Bonus
+    ) {
+      score += 14;
+      badges.push({
+        label: cand.isStudentUnder26
+          ? lang === 'pl'
+            ? '🎓 Student <26 (wyższa stawka / PIT-0)'
+            : lang === 'ua'
+              ? '🎓 Студент <26 (вища ставка / PIT-0)'
+              : '🎓 Студент <26 (выше ставка / PIT-0)'
+          : `✨ ${ui.pit0Bonus}`,
+        tone: 'positive',
+      });
+    }
+
+    // 7f. Strictly private CRM age limit check
     if (
       cand.age !== null &&
       typeof pNote?.maxAgeLimit === 'number' &&
@@ -635,7 +738,62 @@ export function VacancyMatchModal({
       });
     }
 
-    return { score, hasHardConflict, badges };
+    const rawPercent = Math.min(99, Math.max(18, Math.round(54 + score * 0.45)));
+    const matchPercent = hasHardConflict ? Math.min(54, rawPercent) : rawPercent;
+    const hourlyRatePln = extractComparableHourlyRatePln(v, lang);
+
+    return { score, matchPercent, hourlyRatePln, hasHardConflict, badges };
+  };
+
+  const offeredVacancyIdSet = useMemo(
+    () => new Set(candidate?.offeredVacancyIds || []),
+    [candidate?.offeredVacancyIds]
+  );
+
+  const markVacanciesAsOffered = (ids: string[]) => {
+    if (!candidate || !onUpdateCandidate || ids.length === 0) return;
+    const existing = Array.isArray(candidate.offeredVacancyIds)
+      ? candidate.offeredVacancyIds
+      : [];
+    const merged = Array.from(new Set([...ids, ...existing])).slice(0, 60);
+    if (
+      merged.length === existing.length &&
+      merged.every((item, idx) => item === existing[idx])
+    ) {
+      return;
+    }
+    onUpdateCandidate({
+      ...candidate,
+      offeredVacancyIds: merged,
+    });
+  };
+
+  const toggleVacancyOffered = (vacancyId: string) => {
+    if (!candidate || !onUpdateCandidate) return;
+    const existing = Array.isArray(candidate.offeredVacancyIds)
+      ? candidate.offeredVacancyIds
+      : [];
+    const alreadyOffered = existing.includes(vacancyId);
+    const next = alreadyOffered
+      ? existing.filter((id) => id !== vacancyId)
+      : [vacancyId, ...existing].slice(0, 60);
+    onUpdateCandidate({
+      ...candidate,
+      offeredVacancyIds: next,
+    });
+    onShowToast(
+      alreadyOffered
+        ? lang === 'pl'
+          ? 'Usunięto oznaczenie „Już proponowano”'
+          : lang === 'ua'
+            ? 'Знято позначку «Вже пропонували»'
+            : 'Снята отметка «Уже предлагали»'
+        : lang === 'pl'
+          ? 'Oznaczono jako „Już proponowano”'
+          : lang === 'ua'
+            ? 'Позначено як «Вже пропонували»'
+            : 'Отмечено как «Уже предлагали»'
+    );
   };
 
   const rankedEntries = useMemo(() => {
@@ -655,12 +813,41 @@ export function VacancyMatchModal({
         ) {
           return false;
         }
+        if (hideOffered && offeredVacancyIdSet.has(v.id)) {
+          return false;
+        }
         return true;
       })
       .map((v) => ({ vacancy: v, evalResult: evaluateVacancy(candidate, v) }))
       .filter((entry) => (!hideIncompatible ? true : !entry.evalResult.hasHardConflict));
 
     return [...filtered].sort((a, b) => {
+      // Quick sort: Highest hourly rate first
+      if (matchSortMode === 'highest_rate') {
+        if (b.evalResult.hourlyRatePln !== a.evalResult.hourlyRatePln) {
+          return b.evalResult.hourlyRatePln - a.evalResult.hourlyRatePln;
+        }
+        if (b.evalResult.matchPercent !== a.evalResult.matchPercent) {
+          return b.evalResult.matchPercent - a.evalResult.matchPercent;
+        }
+        return b.vacancy.createdAt.localeCompare(a.vacancy.createdAt);
+      }
+
+      // Quick sort: Nearest arrival date first
+      if (matchSortMode === 'nearest_arrival') {
+        const dateA = a.vacancy.nextArrivalDate || '';
+        const dateB = b.vacancy.nextArrivalDate || '';
+        if (dateA && dateB && dateA !== dateB) {
+          return dateA.localeCompare(dateB);
+        }
+        if (dateA && !dateB) return -1;
+        if (!dateA && dateB) return 1;
+        if (b.evalResult.matchPercent !== a.evalResult.matchPercent) {
+          return b.evalResult.matchPercent - a.evalResult.matchPercent;
+        }
+        return b.vacancy.createdAt.localeCompare(a.vacancy.createdAt);
+      }
+
       const cityA = cities.find((c) => c.id === a.vacancy.cityId);
       const cityB = cities.find((c) => c.id === b.vacancy.cityId);
 
@@ -672,7 +859,12 @@ export function VacancyMatchModal({
         if (cityCmp !== 0) return cityCmp;
       }
 
-      // 2. Sanepid priority (always shows ALL vacancies, just orders chosen Sanepid group first!)
+      // 2. Hard conflicts go below compatible vacancies
+      if (a.evalResult.hasHardConflict !== b.evalResult.hasHardConflict) {
+        return a.evalResult.hasHardConflict ? 1 : -1;
+      }
+
+      // 3. Sanepid priority (always shows ALL vacancies, just orders chosen Sanepid group first!)
       const sanA = Boolean(a.vacancy.requiresSanepid) ? 1 : 0;
       const sanB = Boolean(b.vacancy.requiresSanepid) ? 1 : 0;
       if (sanepidMode === 'sanepid_first' && sanB !== sanA) {
@@ -680,11 +872,6 @@ export function VacancyMatchModal({
       }
       if (sanepidMode === 'no_sanepid_first' && sanA !== sanB) {
         return sanA - sanB;
-      }
-
-      // 3. Hard conflicts go below compatible vacancies within the same Sanepid group
-      if (a.evalResult.hasHardConflict !== b.evalResult.hasHardConflict) {
-        return a.evalResult.hasHardConflict ? 1 : -1;
       }
 
       // 4. Candidate city match boost
@@ -709,7 +896,10 @@ export function VacancyMatchModal({
     selectedCitizenship,
     cityMode,
     sanepidMode,
+    matchSortMode,
     hideIncompatible,
+    hideOffered,
+    offeredVacancyIdSet,
     cities,
     vacancyNotes,
     candidateSphereIds,
@@ -793,6 +983,7 @@ export function VacancyMatchModal({
       document.body.removeChild(area);
     }
     setCopiedVacancyId(v.id);
+    markVacanciesAsOffered([v.id]);
     onShowToast(ui.copiedOffer);
     window.setTimeout(
       () => setCopiedVacancyId((prev) => (prev === v.id ? null : prev)),
@@ -908,6 +1099,7 @@ export function VacancyMatchModal({
     if (!candidate || selectedVacanciesList.length === 0) return;
     const text = buildBundleMessage(candidate, selectedVacanciesList);
     await copyTextReliable(text);
+    markVacanciesAsOffered(selectedVacanciesList.map((sv) => sv.id));
     setCopiedBundle(true);
     onShowToast(toastOverride || ui.bundleCopied);
     window.setTimeout(() => setCopiedBundle(false), 2200);
@@ -965,6 +1157,12 @@ export function VacancyMatchModal({
                         {candidate.age} {candidate.age < 26 ? '· PIT-0' : ''}
                       </span>
                     )}
+                    {candidate.isStudentUnder26 && (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400 bg-emerald-50 px-2 py-0.5 text-xs font-extrabold text-emerald-900">
+                        <GraduationCap className="h-3.5 w-3.5" />
+                        <span>{lang === 'pl' ? 'Student <26' : 'Студент <26'}</span>
+                      </span>
+                    )}
                   </div>
 
                   {/* Quick Candidate Profile Chips */}
@@ -983,6 +1181,9 @@ export function VacancyMatchModal({
                         )}
                       </span>
                     )}
+                    <span className="rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#3B1F60]">
+                      📄 {formatCandidateDocuments(candidate, lang, dict.documentStatuses, true)}
+                    </span>
                     {candidate.currentLocation && (
                       <span className="rounded-lg border border-amber-500/45 bg-amber-100/80 px-2 py-0.5 text-amber-950">
                         📍 {ui.locations[candidate.currentLocation]}
@@ -1196,6 +1397,35 @@ export function VacancyMatchModal({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {/* Quick Sort Selector: Match % / Highest Rate / Nearest Arrival */}
+                  <select
+                    value={matchSortMode}
+                    onChange={(e) => setMatchSortMode(e.target.value as MatchSortMode)}
+                    className="rounded-xl border border-purple-300 bg-[#F3E8FF] px-3 py-2 text-xs font-extrabold text-[#4C1D95] focus:border-[#9333EA] focus:outline-none"
+                  >
+                    <option value="match">
+                      {lang === 'pl'
+                        ? '✨ Najlepsze dopasowanie (%)'
+                        : lang === 'ua'
+                          ? '✨ За співпадінням (%)'
+                          : '✨ По совпадению (%)'}
+                    </option>
+                    <option value="highest_rate">
+                      {lang === 'pl'
+                        ? '💰 Najwyższa stawka'
+                        : lang === 'ua'
+                          ? '💰 Спочатку вища ставка'
+                          : '💰 Сначала выше ставка'}
+                    </option>
+                    <option value="nearest_arrival">
+                      {lang === 'pl'
+                        ? '📅 Najbliższy przyjazd'
+                        : lang === 'ua'
+                          ? '📅 Найближчий заїзд'
+                          : '📅 Ближайший заезд'}
+                    </option>
+                  </select>
+
                   <button
                     type="button"
                     onClick={() => setHideIncompatible((v) => !v)}
@@ -1207,6 +1437,24 @@ export function VacancyMatchModal({
                   >
                     {ui.hideIncompatible}
                   </button>
+
+                  {offeredVacancyIdSet.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setHideOffered((v) => !v)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                        hideOffered
+                          ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                          : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      {lang === 'pl'
+                        ? `Ukryj proponowane (${offeredVacancyIdSet.size})`
+                        : lang === 'ua'
+                          ? `Сховати запропоновані (${offeredVacancyIdSet.size})`
+                          : `Скрыть предложенные (${offeredVacancyIdSet.size})`}
+                    </button>
+                  )}
 
                   <select
                     value={cityMode}
@@ -1241,13 +1489,14 @@ export function VacancyMatchModal({
                 <div className="rounded-2xl border border-amber-900/15 bg-[#FAF0D7]/95 px-6 py-10 text-center">
                   <Briefcase className="mx-auto h-9 w-9 text-[#9333EA]/50" />
                   <p className="mt-3 text-sm font-extrabold text-[#2E1065]">{ui.empty}</p>
-                  {(selectedCategory || selectedCitizenship || hideIncompatible) && (
+                  {(selectedCategory || selectedCitizenship || hideIncompatible || hideOffered) && (
                     <button
                       type="button"
                       onClick={() => {
                         setSelectedCategory('');
                         setSelectedCitizenship('');
                         setHideIncompatible(false);
+                        setHideOffered(false);
                       }}
                       className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-[#9333EA] px-4 py-2 text-xs font-bold text-white hover:bg-[#7E22CE]"
                     >
@@ -1285,6 +1534,13 @@ export function VacancyMatchModal({
                     .join(' · ');
 
                   const isSelected = selectedVacancyIds.includes(v.id);
+                  const isAlreadyOffered = offeredVacancyIdSet.has(v.id);
+                  const matchBadgeStyle =
+                    evalResult.matchPercent >= 80
+                      ? 'border-emerald-400 bg-emerald-600 text-white'
+                      : evalResult.matchPercent >= 60
+                        ? 'border-amber-400 bg-amber-100 text-amber-950'
+                        : 'border-rose-300 bg-rose-100 text-rose-900';
 
                   return (
                     <div
@@ -1294,12 +1550,28 @@ export function VacancyMatchModal({
                           ? 'border-[#9333EA] bg-[#F3E8FF]/65 ring-2 ring-[#9333EA]/25'
                           : evalResult.hasHardConflict
                             ? 'border-amber-500/45 bg-[#FAF0D7]/80 opacity-90'
-                            : 'border-amber-900/15 bg-[#FAF0D7]/95 hover:border-[#C084FC]'
+                            : isAlreadyOffered
+                              ? 'border-purple-300/75 bg-[#F3E8FF]/35'
+                              : 'border-amber-900/15 bg-[#FAF0D7]/95 hover:border-[#C084FC]'
                       }`}
                     >
                       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
+                            {/* Color-coded Match Percentage Badge */}
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[11px] font-black tabular-nums ${matchBadgeStyle}`}
+                            >
+                              <span>{evalResult.matchPercent}%</span>
+                              <span className="font-sans text-[10px] font-bold">
+                                {lang === 'pl'
+                                  ? 'zgodności'
+                                  : lang === 'ua'
+                                    ? 'збіг'
+                                    : 'совпадение'}
+                              </span>
+                            </span>
+
                             <button
                               type="button"
                               onClick={() => toggleSelectVacancy(v.id)}
@@ -1316,6 +1588,19 @@ export function VacancyMatchModal({
                               )}
                               <span>{isSelected ? ui.inBundle : ui.addToBundle}</span>
                             </button>
+
+                            {isAlreadyOffered && (
+                              <span className="inline-flex items-center gap-1 rounded-md border border-purple-400 bg-[#EDE9FE] px-2 py-0.5 text-[11px] font-extrabold text-[#5B21B6]">
+                                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                                <span>
+                                  {lang === 'pl'
+                                    ? 'Już proponowano'
+                                    : lang === 'ua'
+                                      ? 'Вже пропонували'
+                                      : 'Уже предлагали'}
+                                </span>
+                              </span>
+                            )}
 
                             {activeNum !== undefined && (
                               <span className="rounded-md border border-purple-300 bg-[#F3E8FF] px-2 py-0.5 font-mono text-[11px] font-extrabold text-[#6B21A8] tabular-nums">
@@ -1406,6 +1691,7 @@ export function VacancyMatchModal({
                                 href={waHref}
                                 target="_blank"
                                 rel="noopener noreferrer"
+                                onClick={() => markVacanciesAsOffered([v.id])}
                                 className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#166534] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
                               >
                                 <MessageCircle className="h-3.5 w-3.5" />
@@ -1417,6 +1703,7 @@ export function VacancyMatchModal({
                                 href={tgHref}
                                 target="_blank"
                                 rel="noopener noreferrer"
+                                onClick={() => markVacanciesAsOffered([v.id])}
                                 className="inline-flex min-h-[36px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#7E22CE] px-3 py-1.5 text-xs font-bold text-white hover:opacity-90 whitespace-nowrap"
                               >
                                 <Send className="h-3.5 w-3.5" />
@@ -1437,6 +1724,33 @@ export function VacancyMatchModal({
                             )}
                             <span>{ui.copyOffer}</span>
                           </button>
+
+                          {onUpdateCandidate && (
+                            <button
+                              type="button"
+                              onClick={() => toggleVacancyOffered(v.id)}
+                              className={`inline-flex min-h-[32px] items-center justify-center gap-1 rounded-xl border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                                isAlreadyOffered
+                                  ? 'border-purple-400 bg-[#EDE9FE] text-[#5B21B6] hover:bg-rose-50 hover:text-rose-800'
+                                  : 'border-amber-900/20 bg-white/80 text-[#5B3E82] hover:border-purple-300 hover:bg-[#F3E8FF]'
+                              }`}
+                            >
+                              <CheckCircle2 className="h-3 w-3 shrink-0" />
+                              <span>
+                                {isAlreadyOffered
+                                  ? lang === 'pl'
+                                    ? 'Proponowano ✓'
+                                    : lang === 'ua'
+                                      ? 'Запропоновано ✓'
+                                      : 'Предлагали ✓'
+                                  : lang === 'pl'
+                                    ? 'Oznacz jako wysłaną'
+                                    : lang === 'ua'
+                                      ? 'Позначити запропонованою'
+                                      : 'Отметить предложенной'}
+                              </span>
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -1527,6 +1841,9 @@ export function VacancyMatchModal({
                           href={waBundleHref}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={() =>
+                            markVacanciesAsOffered(selectedVacanciesList.map((sv) => sv.id))
+                          }
                           className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl bg-[#166534] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:opacity-90 whitespace-nowrap"
                         >
                           <MessageCircle className="h-3.5 w-3.5" />

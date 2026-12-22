@@ -23,6 +23,7 @@ import {
   AppDatabase,
   ApplicantType,
   Candidate,
+  CandidateDocumentFlag,
   CandidateLocation,
   CandidatePayout,
   CandidateReputationTag,
@@ -90,6 +91,16 @@ const ALLOWED_REPUTATION_TAGS: CandidateReputationTag[] = [
   'vip',
 ];
 const ALLOWED_CITIZENSHIPS: CitizenshipCode[] = ['PL', 'UA', 'BY', 'MD', 'GE', 'OTHER'];
+const ALLOWED_DOCUMENT_FLAGS: CandidateDocumentFlag[] = [
+  'biometric_passport',
+  'pesel_ukr',
+  'karta_pobytu',
+  'karta_pobytu_stamp',
+  'work_visa',
+  'karta_polaka',
+  'eu_citizen',
+  'no_passport',
+];
 
 export function sanitizeVacancyPayload(v: Vacancy): Vacancy {
   const id = sanitizeId(v.id, 'vac');
@@ -215,6 +226,22 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
     )
   ).slice(0, 5);
 
+  const cleanedDocumentFlags = Array.from(
+    new Set(
+      (Array.isArray(c.documentFlags) ? c.documentFlags : []).filter((flag) =>
+        ALLOWED_DOCUMENT_FLAGS.includes(flag)
+      )
+    )
+  ).slice(0, 8);
+
+  const cleanedOfferedIds = Array.from(
+    new Set(
+      (Array.isArray(c.offeredVacancyIds) ? c.offeredVacancyIds : [])
+        .map((x) => clamp(x, 128))
+        .filter(Boolean)
+    )
+  ).slice(0, 50);
+
   return {
     id,
     createdAt: clamp(c.createdAt || new Date().toISOString(), 64),
@@ -248,6 +275,8 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
     coldEnvironmentOk: c.coldEnvironmentOk === undefined ? true : Boolean(c.coldEnvironmentOk),
     experience: clamp(c.experience, 2000),
     documentStatus: c.documentStatus,
+    documentFlags: cleanedDocumentFlags,
+    isStudentUnder26: Boolean(c.isStudentUnder26),
     polishLevel: c.polishLevel,
     sanepid: c.sanepid,
     hasDriverLicense: Boolean(c.hasDriverLicense),
@@ -259,6 +288,7 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
     status: c.status,
     recruiterNotes: clamp(c.recruiterNotes, 3000),
     reputationTags: cleanedReputationTags,
+    offeredVacancyIds: cleanedOfferedIds,
     documentExpiryDate: clamp(c.documentExpiryDate, 20),
     documentExpiryType: c.documentExpiryType,
     nextCallDate: clamp(c.nextCallDate, 20),
@@ -513,6 +543,13 @@ export function subscribeCandidates(
               : [],
             reputationTags: Array.isArray(raw.reputationTags)
               ? raw.reputationTags.filter((tag) => ALLOWED_REPUTATION_TAGS.includes(tag))
+              : [],
+            documentFlags: Array.isArray(raw.documentFlags)
+              ? raw.documentFlags.filter((flag) => ALLOWED_DOCUMENT_FLAGS.includes(flag))
+              : [],
+            isStudentUnder26: Boolean(raw.isStudentUnder26),
+            offeredVacancyIds: Array.isArray(raw.offeredVacancyIds)
+              ? raw.offeredVacancyIds.filter((id): id is string => typeof id === 'string')
               : [],
             leadSource: raw.leadSource || 'direct',
             referredBy: raw.referredBy || '',
@@ -1082,6 +1119,10 @@ export async function updateCandidateInCloud(candidate: Candidate): Promise<void
       status: clean.status,
       recruiterNotes: clean.recruiterNotes,
       reputationTags: clean.reputationTags || [],
+      offeredVacancyIds: clean.offeredVacancyIds || [],
+      documentStatus: clean.documentStatus,
+      documentFlags: clean.documentFlags || [],
+      isStudentUnder26: Boolean(clean.isStudentUnder26),
       documentExpiryDate: clean.documentExpiryDate,
       documentExpiryType: clean.documentExpiryType,
       nextCallDate: clean.nextCallDate,

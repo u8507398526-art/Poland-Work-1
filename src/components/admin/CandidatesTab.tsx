@@ -14,6 +14,7 @@ import {
   Copy,
   Download,
   Eye,
+  GraduationCap,
   History,
   Home,
   Kanban,
@@ -39,6 +40,7 @@ import {
 import { pickLocalized, translations } from '../../i18n/translations';
 import {
   Candidate,
+  CandidateDocumentFlag,
   CandidatePayout,
   CandidateReputationTag,
   CandidateStatus,
@@ -65,6 +67,12 @@ import {
   CITIZENSHIP_OPTIONS,
   formatCandidateCitizenship,
 } from '../../utils/citizenship';
+import {
+  CANDIDATE_DOCUMENT_OPTIONS,
+  derivePrimaryDocumentStatus,
+  formatCandidateDocuments,
+  getEffectiveDocumentFlags,
+} from '../../utils/documents';
 import { LEAD_CHANNELS, getLeadSourceLabel } from '../../utils/leadSource';
 import { buildArrivalMemoText } from '../../utils/arrivalMemo';
 import {
@@ -326,7 +334,10 @@ function buildAgencyCandidateSummary(
     c.currentCity ? `• ${labels.city}: ${c.currentCity}` : '',
     relocation ? `• ${labels.relocation}: ${relocation}` : '',
     spheres !== '—' ? `• ${labels.spheres}: ${spheres}` : '',
-    `• ${labels.docs}: ${t.documentStatuses[c.documentStatus]}`,
+    `• ${labels.docs}: ${formatCandidateDocuments(c, targetLang, t.documentStatuses)}`,
+    c.isStudentUnder26
+      ? `• ${targetLang === 'pl' ? 'Status studenta (<26)' : targetLang === 'ua' ? 'Статус студента (<26)' : 'Статус студента (<26)'}: ${t.form.yes}`
+      : '',
     `• ${labels.polish}: ${t.polishLevels[c.polishLevel]}`,
     `• ${labels.sanepid}: ${t.sanepidStatuses[c.sanepid]}`,
     `• ${labels.driver}: ${driverValue}`,
@@ -512,6 +523,8 @@ export function CandidatesTab({
   const [draftReputationTags, setDraftReputationTags] = useState<CandidateReputationTag[]>([]);
   const [draftCitizenship, setDraftCitizenship] = useState<CitizenshipCode | ''>('');
   const [draftCitizenshipOther, setDraftCitizenshipOther] = useState('');
+  const [draftDocumentFlags, setDraftDocumentFlags] = useState<CandidateDocumentFlag[]>([]);
+  const [draftIsStudentUnder26, setDraftIsStudentUnder26] = useState(false);
   const [draftExpiryDate, setDraftExpiryDate] = useState('');
   const [draftExpiryType, setDraftExpiryType] = useState<DocumentExpiryType>('work_visa');
   const [draftNextCallDate, setDraftNextCallDate] = useState('');
@@ -847,6 +860,8 @@ export function CandidatesTab({
       setDraftReputationTags(selectedCandidate.reputationTags || []);
       setDraftCitizenship(selectedCandidate.citizenship || '');
       setDraftCitizenshipOther(selectedCandidate.citizenshipOther || '');
+      setDraftDocumentFlags(getEffectiveDocumentFlags(selectedCandidate));
+      setDraftIsStudentUnder26(Boolean(selectedCandidate.isStudentUnder26));
       setDraftExpiryDate(selectedCandidate.documentExpiryDate);
       setDraftExpiryType(selectedCandidate.documentExpiryType || 'work_visa');
       setDraftNextCallDate(selectedCandidate.nextCallDate || '');
@@ -1184,6 +1199,57 @@ export function CandidatesTab({
     }
   };
 
+  const handleToggleDraftDocumentFlag = (flag: CandidateDocumentFlag) => {
+    const nextFlags = draftDocumentFlags.includes(flag)
+      ? draftDocumentFlags.filter((item) => item !== flag)
+      : flag === 'no_passport'
+        ? [...draftDocumentFlags.filter((item) => item !== 'biometric_passport'), 'no_passport' as const]
+        : flag === 'biometric_passport'
+          ? [...draftDocumentFlags.filter((item) => item !== 'no_passport'), 'biometric_passport' as const]
+          : [...draftDocumentFlags, flag];
+    setDraftDocumentFlags(nextFlags);
+    if (selectedCandidate) {
+      onUpdateCandidate({
+        ...selectedCandidate,
+        status: draftStatus,
+        recruiterNotes: draftNotes,
+        reputationTags: draftReputationTags,
+        citizenship: draftCitizenship,
+        citizenshipOther:
+          draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim().slice(0, 80) : '',
+        documentFlags: nextFlags,
+        documentStatus: derivePrimaryDocumentStatus(nextFlags),
+        isStudentUnder26: draftIsStudentUnder26,
+        documentExpiryDate: draftExpiryDate,
+        documentExpiryType: draftExpiryType,
+        nextCallDate: draftNextCallDate,
+        contactLogs: draftContactLogs,
+      });
+    }
+  };
+
+  const handleToggleDraftStudentUnder26 = (value: boolean) => {
+    setDraftIsStudentUnder26(value);
+    if (selectedCandidate) {
+      onUpdateCandidate({
+        ...selectedCandidate,
+        status: draftStatus,
+        recruiterNotes: draftNotes,
+        reputationTags: draftReputationTags,
+        citizenship: draftCitizenship,
+        citizenshipOther:
+          draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim().slice(0, 80) : '',
+        documentFlags: draftDocumentFlags,
+        documentStatus: derivePrimaryDocumentStatus(draftDocumentFlags),
+        isStudentUnder26: value,
+        documentExpiryDate: draftExpiryDate,
+        documentExpiryType: draftExpiryType,
+        nextCallDate: draftNextCallDate,
+        contactLogs: draftContactLogs,
+      });
+    }
+  };
+
   const handleCopyAgencyCard = async () => {
     if (!selectedCandidate) return;
     const text = buildAgencyCandidateSummary(
@@ -1191,6 +1257,9 @@ export function CandidatesTab({
         ...selectedCandidate,
         citizenship: draftCitizenship,
         citizenshipOther: draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim() : '',
+        documentFlags: draftDocumentFlags,
+        documentStatus: derivePrimaryDocumentStatus(draftDocumentFlags),
+        isStudentUnder26: draftIsStudentUnder26,
       },
       categories,
       agencyCardLang,
@@ -1288,6 +1357,9 @@ export function CandidatesTab({
       citizenship: draftCitizenship,
       citizenshipOther:
         draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim().slice(0, 80) : '',
+      documentFlags: draftDocumentFlags,
+      documentStatus: derivePrimaryDocumentStatus(draftDocumentFlags),
+      isStudentUnder26: draftIsStudentUnder26,
       documentExpiryDate: draftExpiryDate,
       documentExpiryType: draftExpiryType,
       nextCallDate: draftNextCallDate,
@@ -2118,7 +2190,16 @@ export function CandidatesTab({
                       <span aria-hidden="true">·</span>
                       <span>{c.currentCity || '—'}</span>
                       <span aria-hidden="true">·</span>
-                      <span>{dict.documentStatuses[c.documentStatus]}</span>
+                      <span>{formatCandidateDocuments(c, lang, dict.documentStatuses, true)}</span>
+                      {c.isStudentUnder26 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                            <GraduationCap className="h-3 w-3" />
+                            {lang === 'pl' ? 'Student <26' : 'Студент <26'}
+                          </span>
+                        </>
+                      )}
                       <span aria-hidden="true">·</span>
                       <span>PL: {dict.polishLevels[c.polishLevel]}</span>
                       <span aria-hidden="true">·</span>
@@ -2969,6 +3050,57 @@ export function CandidatesTab({
                       className="w-full rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-medium text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
                     />
                   )}
+                </div>
+
+                {/* Editable Candidate Documents & Student <26 status */}
+                <div className="space-y-3 rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/90 p-3.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#2E1065]">
+                      {lang === 'pl'
+                        ? 'Dokumenty kandydata'
+                        : lang === 'ua'
+                          ? 'Документи кандидата'
+                          : 'Документы кандидата'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-900">
+                        <GraduationCap className="h-3.5 w-3.5 text-emerald-700" />
+                        {lang === 'pl' ? 'Student <26:' : 'Студент <26:'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleDraftStudentUnder26(!draftIsStudentUnder26)}
+                        className={`rounded-lg border px-2 py-0.5 text-[11px] font-extrabold transition-colors ${
+                          draftIsStudentUnder26
+                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                            : 'border-amber-900/20 bg-white text-[#5B3E82] hover:border-emerald-400'
+                        }`}
+                      >
+                        {draftIsStudentUnder26 ? dict.form.yes : dict.form.no}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {CANDIDATE_DOCUMENT_OPTIONS.map((opt) => {
+                      const active = draftDocumentFlags.includes(opt.code);
+                      return (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => handleToggleDraftDocumentFlag(opt.code)}
+                          className={`rounded-xl border px-2.5 py-1 text-xs font-bold transition-colors ${
+                            active
+                              ? opt.code === 'no_passport'
+                                ? 'border-amber-600 bg-amber-600 text-white'
+                                : 'border-[#9333EA] bg-[#9333EA] text-white'
+                              : 'border-amber-900/20 bg-white text-[#3B1F60] hover:border-[#9333EA]'
+                          }`}
+                        >
+                          {opt.icon} {opt.shortLabel[lang]}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
                 {/* Private Admin-Only Reputation / Reliability Tags */}
@@ -3865,8 +3997,22 @@ export function CandidatesTab({
                     <div>
                       <span className="text-[#6B4C8A]">{dict.form.documentStatus}</span>
                       <p className="mt-0.5 font-bold text-[#2E1065]">
-                        {dict.documentStatuses[selectedCandidate.documentStatus]}
+                        {formatCandidateDocuments(
+                          {
+                            ...selectedCandidate,
+                            documentFlags: draftDocumentFlags,
+                            documentStatus: derivePrimaryDocumentStatus(draftDocumentFlags),
+                          },
+                          lang,
+                          dict.documentStatuses
+                        )}
                       </p>
+                      {draftIsStudentUnder26 && (
+                        <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                          <GraduationCap className="h-3 w-3" />
+                          {lang === 'pl' ? 'Student <26 (PIT-0)' : 'Студент <26 (PIT-0)'}
+                        </span>
+                      )}
                     </div>
                     <div>
                       <span className="text-[#6B4C8A]">{dict.form.polishLevel}</span>
@@ -4306,6 +4452,7 @@ export function CandidatesTab({
         lang={lang}
         onClose={() => setMatchingCandidateId(null)}
         onShowToast={onShowToast}
+        onUpdateCandidate={onUpdateCandidate}
       />
     </div>
   );

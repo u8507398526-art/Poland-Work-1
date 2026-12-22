@@ -1,13 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
   Calendar,
   Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Copy,
   FileCheck2,
+  GraduationCap,
   Heart,
   MapPin,
   MessageCircle,
@@ -22,6 +27,7 @@ import { pickLocalized, translations } from '../i18n/translations';
 import {
   ApplicantType,
   Candidate,
+  CandidateDocumentFlag,
   CandidateLocation,
   Category,
   CitizenshipCode,
@@ -48,6 +54,10 @@ import {
   CITIZENSHIP_OPTIONS,
   checkCitizenshipCompatibility,
 } from '../utils/citizenship';
+import {
+  CANDIDATE_DOCUMENT_OPTIONS,
+  derivePrimaryDocumentStatus,
+} from '../utils/documents';
 import { formatDayMonth, formatSpotsLeft } from '../utils/dateUtils';
 
 const DRAFT_STORAGE_KEY = 'helpwork_application_draft_v1';
@@ -81,6 +91,8 @@ interface SavedApplicationDraft {
   coldEnvironmentOk?: boolean;
   experience?: string;
   documentStatus?: DocumentStatus;
+  documentFlags?: CandidateDocumentFlag[];
+  isStudentUnder26?: boolean;
   polishLevel?: PolishLevel;
   sanepid?: SanepidStatus;
   hasDriverLicense?: boolean;
@@ -106,6 +118,7 @@ interface SubmittedMatchProfile {
   driverCategories: DriverCategory[];
   needsHousing: boolean;
   age: number | null;
+  isStudentUnder26: boolean;
   excludedVacancyIds: string[];
 }
 
@@ -147,16 +160,25 @@ interface ApplicationModalProps {
 }
 
 const DRIVER_CATEGORIES: DriverCategory[] = ['B', 'C', 'C+E', 'D', 'UDT'];
-const DOC_STATUSES: DocumentStatus[] = [
-  'pesel_ukr',
-  'karta_pobytu',
-  'work_visa',
-  'biometrics',
-  'eu_citizen',
-  'other',
-];
 const POLISH_LEVELS: PolishLevel[] = ['none', 'basic', 'conversational', 'fluent'];
 const SANEPID_STATUSES: SanepidStatus[] = ['has', 'no', 'willing'];
+
+function legacyDocStatusToFlags(status?: DocumentStatus): CandidateDocumentFlag[] {
+  switch (status) {
+    case 'eu_citizen':
+      return ['eu_citizen'];
+    case 'karta_pobytu':
+      return ['karta_pobytu'];
+    case 'work_visa':
+      return ['work_visa'];
+    case 'biometrics':
+      return ['biometric_passport'];
+    case 'pesel_ukr':
+      return ['pesel_ukr'];
+    default:
+      return [];
+  }
+}
 
 const QUICK_COPY: Record<
   Language,
@@ -364,7 +386,8 @@ export function ApplicationModal({
   const [preferredHours, setPreferredHours] = useState<PreferredHours>('any');
   const [coldEnvironmentOk, setColdEnvironmentOk] = useState(true);
   const [experience, setExperience] = useState('');
-  const [documentStatus, setDocumentStatus] = useState<DocumentStatus>('pesel_ukr');
+  const [documentFlags, setDocumentFlags] = useState<CandidateDocumentFlag[]>(['pesel_ukr']);
+  const [isStudentUnder26, setIsStudentUnder26] = useState(false);
   const [polishLevel, setPolishLevel] = useState<PolishLevel>('basic');
   const [sanepid, setSanepid] = useState<SanepidStatus>('no');
   const [hasDriverLicense, setHasDriverLicense] = useState(false);
@@ -376,6 +399,8 @@ export function ApplicationModal({
   const [rodoAccepted, setRodoAccepted] = useState(false);
   const [websiteHp, setWebsiteHp] = useState('');
 
+  const [formStep, setFormStep] = useState<1 | 2>(1);
+  const [showOptionalFields, setShowOptionalFields] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
@@ -384,6 +409,12 @@ export function ApplicationModal({
   const [draftRestored, setDraftRestored] = useState(false);
   const [submittedProfile, setSubmittedProfile] = useState<SubmittedMatchProfile | null>(null);
   const draftHydratedRef = useRef(false);
+  const formScrollRef = useRef<HTMLDivElement>(null);
+
+  const documentStatus = useMemo(
+    () => derivePrimaryDocumentStatus(documentFlags),
+    [documentFlags]
+  );
 
   const isMultiFavoritesMode = !vacancy && favoriteVacancies.length > 0;
 
@@ -406,6 +437,8 @@ export function ApplicationModal({
     setSubmitted(false);
     setSubmitting(false);
     setSubmittedProfile(null);
+    setFormStep(1);
+    setShowOptionalFields(Boolean(defaultReferredBy));
 
     let loadedDraft: SavedApplicationDraft | null = null;
     try {
@@ -454,7 +487,14 @@ export function ApplicationModal({
         setColdEnvironmentOk(loadedDraft.coldEnvironmentOk);
       }
       setExperience(loadedDraft.experience || '');
-      if (loadedDraft.documentStatus) setDocumentStatus(loadedDraft.documentStatus);
+      if (Array.isArray(loadedDraft.documentFlags)) {
+        setDocumentFlags(loadedDraft.documentFlags);
+      } else if (loadedDraft.documentStatus) {
+        setDocumentFlags(legacyDocStatusToFlags(loadedDraft.documentStatus));
+      }
+      if (typeof loadedDraft.isStudentUnder26 === 'boolean') {
+        setIsStudentUnder26(loadedDraft.isStudentUnder26);
+      }
       if (loadedDraft.polishLevel) setPolishLevel(loadedDraft.polishLevel);
       if (loadedDraft.sanepid) setSanepid(loadedDraft.sanepid);
       if (typeof loadedDraft.hasDriverLicense === 'boolean') {
@@ -584,6 +624,8 @@ export function ApplicationModal({
           coldEnvironmentOk,
           experience,
           documentStatus,
+          documentFlags,
+          isStudentUnder26,
           polishLevel,
           sanepid,
           hasDriverLicense,
@@ -624,6 +666,8 @@ export function ApplicationModal({
     coldEnvironmentOk,
     experience,
     documentStatus,
+    documentFlags,
+    isStudentUnder26,
     polishLevel,
     sanepid,
     hasDriverLicense,
@@ -655,7 +699,8 @@ export function ApplicationModal({
     setPreferredHours('any');
     setColdEnvironmentOk(true);
     setExperience('');
-    setDocumentStatus('pesel_ukr');
+    setDocumentFlags(['pesel_ukr']);
+    setIsStudentUnder26(false);
     setPolishLevel('basic');
     setSanepid('no');
     setHasDriverLicense(false);
@@ -666,6 +711,8 @@ export function ApplicationModal({
     setReferredBy(defaultReferredBy || '');
     setRodoAccepted(false);
     setWebsiteHp('');
+    setFormStep(1);
+    setShowOptionalFields(false);
     setError('');
   };
 
@@ -756,8 +803,12 @@ export function ApplicationModal({
           else score -= 35;
         }
 
-        if (submittedProfile.age !== null && submittedProfile.age < 26 && v.hasPit0Bonus) {
-          score += 12;
+        if (
+          (submittedProfile.isStudentUnder26 ||
+            (submittedProfile.age !== null && submittedProfile.age < 26)) &&
+          v.hasPit0Bonus
+        ) {
+          score += 14;
         }
 
         return { vacancy: v, score };
@@ -798,22 +849,69 @@ export function ApplicationModal({
     });
   };
 
+  const toggleDocumentFlag = (flag: CandidateDocumentFlag) => {
+    setDocumentFlags((prev) => {
+      if (prev.includes(flag)) {
+        return prev.filter((item) => item !== flag);
+      }
+      if (flag === 'no_passport') {
+        return [...prev.filter((item) => item !== 'biometric_passport'), 'no_passport'];
+      }
+      if (flag === 'biometric_passport') {
+        return [...prev.filter((item) => item !== 'no_passport'), 'biometric_passport'];
+      }
+      return [...prev, flag];
+    });
+  };
+
+  const scrollFormToTop = () => {
+    formScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const goToStep = (targetStep: 1 | 2) => {
+    if (targetStep === 2) {
+      if (!fullName.trim() || !phone.trim()) {
+        setError(dict.form.requiredError);
+        scrollFormToTop();
+        return;
+      }
+      if (sanitizePhoneDigits(phone).length < 9) {
+        setError(dict.form.phoneError);
+        scrollFormToTop();
+        return;
+      }
+    }
+    setError('');
+    setFormStep(targetStep);
+    scrollFormToTop();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
 
+    if (formStep === 1) {
+      goToStep(2);
+      return;
+    }
+
     if (!fullName.trim() || !phone.trim()) {
       setError(dict.form.requiredError);
+      setFormStep(1);
+      scrollFormToTop();
       return;
     }
 
     if (sanitizePhoneDigits(phone).length < 9) {
       setError(dict.form.phoneError);
+      setFormStep(1);
+      scrollFormToTop();
       return;
     }
 
     if (!rodoAccepted) {
       setError(dict.form.rodoError);
+      scrollFormToTop();
       return;
     }
 
@@ -879,6 +977,7 @@ export function ApplicationModal({
         driverCategories: hasDriverLicense ? driverCategories : [],
         needsHousing,
         age: safeAge,
+        isStudentUnder26,
         excludedVacancyIds: interestedIds,
       };
 
@@ -915,6 +1014,8 @@ export function ApplicationModal({
         coldEnvironmentOk,
         experience: experience.trim(),
         documentStatus,
+        documentFlags,
+        isStudentUnder26,
         polishLevel,
         sanepid,
         hasDriverLicense,
@@ -925,6 +1026,7 @@ export function ApplicationModal({
         rodoAccepted,
         leadSource: resolvedLeadSource,
         referredBy: cleanedReferredBy,
+        offeredVacancyIds: [],
       });
 
       clearSavedDraft();
@@ -1310,9 +1412,95 @@ export function ApplicationModal({
                     onChange={(e) => setWebsiteHp(e.target.value)}
                   />
                 </div>
-                <div className="space-y-5 overflow-y-auto px-6 py-5">
+
+                {/* Compact 2-Step Progress Bar */}
+                <div className="border-b border-amber-900/15 bg-[#EFE1B8]/75 px-4 py-2.5 sm:px-6">
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => goToStep(1)}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${
+                        formStep === 1
+                          ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                          : 'border-emerald-300 bg-emerald-50/90 text-emerald-950 hover:bg-emerald-100/80'
+                      }`}
+                    >
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-black ${
+                          formStep === 1
+                            ? 'bg-white/25 text-white'
+                            : 'bg-emerald-600 text-white'
+                        }`}
+                      >
+                        {formStep === 2 ? <Check className="h-3 w-3" /> : '1'}
+                      </span>
+                      <span className="min-w-0 leading-tight">
+                        <span className="block truncate text-xs font-extrabold">
+                          {lang === 'pl'
+                            ? 'Kontakty i dokumenty'
+                            : lang === 'ua'
+                              ? 'Контакти і документи'
+                              : 'Контакты и документы'}
+                        </span>
+                        <span
+                          className={`block text-[10px] font-semibold ${
+                            formStep === 1 ? 'text-purple-100' : 'text-emerald-800'
+                          }`}
+                        >
+                          {lang === 'pl'
+                            ? 'Krok 1 z 2 · ~20 sek'
+                            : lang === 'ua'
+                              ? 'Крок 1 з 2 · ~20 сек'
+                              : 'Шаг 1 из 2 · ~20 сек'}
+                        </span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => goToStep(2)}
+                      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-left transition-colors ${
+                        formStep === 2
+                          ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                          : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      <span
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-black ${
+                          formStep === 2
+                            ? 'bg-white/25 text-white'
+                            : 'bg-[#E9D5FF] text-[#6B21A8]'
+                        }`}
+                      >
+                        2
+                      </span>
+                      <span className="min-w-0 leading-tight">
+                        <span className="block truncate text-xs font-extrabold">
+                          {lang === 'pl'
+                            ? 'Warunki i wysyłka'
+                            : lang === 'ua'
+                              ? 'Умови та відправка'
+                              : 'Условия и отправка'}
+                        </span>
+                        <span
+                          className={`block text-[10px] font-semibold ${
+                            formStep === 2 ? 'text-purple-100' : 'text-[#6B4C8A]'
+                          }`}
+                        >
+                          {lang === 'pl'
+                            ? 'Krok 2 z 2 · ~20 sek'
+                            : lang === 'ua'
+                              ? 'Крок 2 з 2 · ~20 сек'
+                              : 'Шаг 2 из 2 · ~20 сек'}
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                <div ref={formScrollRef} className="space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
                   {/* Auto-saved Draft Restored Banner */}
-                  {draftRestored && (
+                  {draftRestored && formStep === 1 && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50/90 px-3.5 py-2 text-xs font-bold text-emerald-950">
                       <span>
                         {lang === 'pl'
@@ -1338,7 +1526,7 @@ export function ApplicationModal({
                   )}
 
                   {/* Selected Favorite Vacancies Chips (1 Application for Multiple Saved Vacancies) */}
-                  {isMultiFavoritesMode && (
+                  {isMultiFavoritesMode && formStep === 1 && (
                     <div className="space-y-2 rounded-2xl border border-rose-300/80 bg-rose-50/70 p-3.5">
                       <div className="flex items-center gap-1.5 text-xs font-extrabold text-rose-950">
                         <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-600" />
@@ -1383,7 +1571,7 @@ export function ApplicationModal({
                     </div>
                   )}
 
-                  {!vacancy && !isMultiFavoritesMode && (
+                  {!vacancy && !isMultiFavoritesMode && formStep === 1 && (
                     <div className="rounded-2xl border border-purple-300/70 bg-[#F3E8FF]/85 px-4 py-3 text-xs leading-relaxed font-semibold text-[#3B1F60]">
                       {dict.form.reserveHint}
                     </div>
@@ -1395,672 +1583,845 @@ export function ApplicationModal({
                     </div>
                   )}
 
-                  {/* Name & Phone */}
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.fullName} <span className="text-fuchsia-600">*</span>
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder={dict.form.fullNamePlaceholder}
-                        className={inputBase}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.phone} <span className="text-fuchsia-600">*</span>
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        value={phone}
-                        onChange={(e) => setPhone(e.target.value)}
-                        placeholder={dict.form.phonePlaceholder}
-                        className={`${inputBase} font-mono`}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Messengers & Telegram username */}
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                      <span className="mb-2 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.messengers}
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {(['telegram', 'whatsapp', 'viber'] as const).map((m) => {
-                          const checked = messengers[m];
-                          const label =
-                            m === 'telegram' ? 'Telegram' : m === 'whatsapp' ? 'WhatsApp' : 'Viber';
-                          return (
-                            <label
-                              key={m}
-                              className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
-                                checked
-                                  ? 'border-[#9333EA] bg-[#F3E8FF] text-[#2E1065]'
-                                  : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73]'
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={(e) =>
-                                  setMessengers((prev) => ({ ...prev, [m]: e.target.checked }))
-                                }
-                                className="h-3.5 w-3.5 accent-[#9333EA]"
-                              />
-                              {label}
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.telegramUsername}
-                      </label>
-                      <input
-                        type="text"
-                        value={telegramUsername}
-                        onChange={(e) => setTelegramUsername(e.target.value)}
-                        placeholder={dict.form.telegramPlaceholder}
-                        className={inputBase}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Always-visible Target Countries Selector right at the top of the form */}
-                  <div className="rounded-2xl border border-purple-300/80 bg-[#F3E8FF]/60 p-3.5">
-                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                      <span className="text-xs font-extrabold text-[#2E1065]">
-                        {lang === 'pl'
-                          ? 'W jakich krajach szukasz pracy?'
-                          : lang === 'ua'
-                            ? 'У яких країнах шукаєте роботу?'
-                            : 'В каких странах ищете работу?'}
-                      </span>
-                      <span className="text-[11px] font-medium text-[#6B4C8A]">
-                        {lang === 'pl'
-                          ? 'Można wybrać kilka'
-                          : lang === 'ua'
-                            ? 'Можна обрати кілька'
-                            : 'Можно выбрать несколько'}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {EUROPEAN_COUNTRIES.map((country) => {
-                        const active = preferredCountries.includes(country.code);
-                        return (
-                          <button
-                            key={country.code}
-                            type="button"
-                            onClick={() => togglePreferredCountry(country.code)}
-                            className={`min-h-[36px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
-                              active
-                                ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
-                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7] hover:bg-white'
-                            }`}
-                          >
-                            {country.flag} {pickLocalized(country.name, lang)}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* 1. Who is looking for work (Man / Woman / Couple / 2 people) */}
-                  <div>
-                    <span className="mb-2 block text-xs font-bold text-[#2E1065]">
-                      {qc.applicantTypeLabel}
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {(['man', 'woman', 'couple', 'two_people'] as const).map((type) => (
-                        <button
-                          key={type}
-                          type="button"
-                          onClick={() => setApplicantType((prev) => (prev === type ? '' : type))}
-                          className={quickBtnClass(applicantType === type)}
-                        >
-                          {qc.applicantTypes[type]}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Citizenship / Country of passport */}
-                  <div>
-                    <span className="mb-2 block text-xs font-bold text-[#2E1065]">
-                      {lang === 'pl'
-                        ? 'Obywatelstwo (kraj)'
-                        : lang === 'ua'
-                          ? 'Громадянство (країна)'
-                          : 'Гражданство (страна)'}
-                    </span>
-                    <div className="flex flex-wrap gap-2">
-                      {CITIZENSHIP_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.code}
-                          type="button"
-                          onClick={() =>
-                            setCitizenship((prev) => (prev === opt.code ? '' : opt.code))
-                          }
-                          className={quickBtnClass(citizenship === opt.code)}
-                        >
-                          {opt.flag} {opt.label[lang]}
-                        </button>
-                      ))}
-                    </div>
-                    {citizenship === 'OTHER' && (
-                      <div className="mt-2.5">
-                        <input
-                          type="text"
-                          maxLength={80}
-                          value={citizenshipOther}
-                          onChange={(e) => setCitizenshipOther(e.target.value)}
-                          placeholder={
-                            lang === 'pl'
-                              ? 'Wpisz swój kraj / obywatelstwo...'
-                              : lang === 'ua'
-                                ? 'Вкажіть вашу країну / громадянство...'
-                                : 'Укажите вашу страну / гражданство...'
-                          }
-                          className={inputBase}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Age & Current City */}
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.age}
-                      </label>
-                      <input
-                        type="number"
-                        min={18}
-                        max={75}
-                        value={age}
-                        onChange={(e) => setAge(e.target.value)}
-                        placeholder={dict.form.agePlaceholder}
-                        className={`${inputBase} tabular-nums`}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.currentCity}
-                      </label>
-                      <input
-                        type="text"
-                        value={currentCity}
-                        onChange={(e) => setCurrentCity(e.target.value)}
-                        placeholder={dict.form.currentCityPlaceholder}
-                        className={inputBase}
-                      />
-                    </div>
-                  </div>
-
-                  {/* 2 & 3. Current location + Start urgency + Relocation & Countries */}
-                  <div className="space-y-4 rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/65 p-4">
-                    <div>
-                      <span className="mb-2 block text-xs font-bold text-[#2E1065]">
-                        {qc.currentLocationLabel}
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {(['in_poland', 'in_eu', 'in_ukraine'] as CandidateLocation[]).map((loc) => (
-                          <button
-                            key={loc}
-                            type="button"
-                            onClick={() => setCurrentLocation(loc)}
-                            className={quickBtnClass(currentLocation === loc)}
-                          >
-                            {qc.locations[loc]}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="mb-2 block text-xs font-bold text-[#2E1065]">
-                        {qc.startUrgencyLabel}
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {(['asap', '1_2_weeks', 'month', 'browsing'] as StartUrgency[]).map(
-                          (urg) => (
-                            <button
-                              key={urg}
-                              type="button"
-                              onClick={() => setStartUrgency(urg)}
-                              className={quickBtnClass(startUrgency === urg)}
-                            >
-                              {qc.urgencies[urg]}
-                            </button>
-                          )
-                        )}
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="mb-2 block text-xs font-bold text-[#2E1065]">
-                        {qc.relocationLabel}
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {(['local_only', 'poland_wide', 'eu_wide'] as RelocationReadiness[]).map(
-                          (rel) => (
-                            <button
-                              key={rel}
-                              type="button"
-                              onClick={() => {
-                                setRelocationReadiness(rel);
-                                if (rel === 'eu_wide' && preferredCountries.every((c) => c === 'PL')) {
-                                  setPreferredCountries(['PL', 'DE']);
-                                }
-                              }}
-                              className={quickBtnClass(relocationReadiness === rel)}
-                            >
-                              {qc.relocations[rel]}
-                            </button>
-                          )
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* 4. Multi-select Spheres / Categories */}
-                  <div>
-                    <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-                      <span className="text-xs font-bold text-[#2E1065]">
-                        {dict.form.sphere}
-                      </span>
-                      <span className="text-[11px] font-medium text-[#6B4C8A]">
-                        {qc.multiSphereHint}
-                      </span>
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {categories.map((cat) => {
-                        const active = selectedCategoryIds.includes(cat.id);
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() => toggleCategoryId(cat.id)}
-                            className={quickBtnClass(active)}
-                          >
-                            {pickLocalized(cat.name, lang)}
-                          </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() => setCustomSphereEnabled((v) => !v)}
-                        className={quickBtnClass(customSphereEnabled)}
-                      >
-                        + {dict.form.sphereCustomOption}
-                      </button>
-                    </div>
-                    {customSphereEnabled && (
-                      <div className="mt-2.5">
-                        <input
-                          type="text"
-                          value={customSphere}
-                          onChange={(e) => setCustomSphere(e.target.value)}
-                          placeholder={dict.form.customSpherePlaceholder}
-                          className={inputBase}
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* 5 & 6. Work conditions: Night shifts, Preferred hours, Cool facility */}
-                  <div className="space-y-3 rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/65 p-4">
-                    <span className="block text-xs font-extrabold uppercase tracking-wide text-[#5B3E82]">
-                      {qc.workConditionsTitle}
-                    </span>
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                      <div>
-                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                          {qc.nightShiftsLabel}
-                        </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => setNightShiftsOk(true)}
-                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
-                              nightShiftsOk
-                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
-                            }`}
-                          >
-                            {qc.nightYes}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setNightShiftsOk(false)}
-                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
-                              !nightShiftsOk
-                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
-                            }`}
-                          >
-                            {qc.nightNo}
-                          </button>
+                  {/* ==================== STEP 1: CONTACTS, PROFILE & DOCUMENTS ==================== */}
+                  {formStep === 1 && (
+                    <div className="space-y-5">
+                      {/* Name & Phone */}
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                            {dict.form.fullName} <span className="text-fuchsia-600">*</span>
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            placeholder={dict.form.fullNamePlaceholder}
+                            className={inputBase}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                            {dict.form.phone} <span className="text-fuchsia-600">*</span>
+                          </label>
+                          <input
+                            type="tel"
+                            required
+                            value={phone}
+                            onChange={(e) => setPhone(e.target.value)}
+                            placeholder={dict.form.phonePlaceholder}
+                            className={`${inputBase} font-mono`}
+                          />
                         </div>
                       </div>
 
+                      {/* Messengers */}
                       <div>
-                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                          {qc.hoursLabel}
+                        <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                          {dict.form.messengers}
                         </span>
-                        <div className="flex flex-wrap gap-1.5">
-                          {(['any', '10_12h', '8h'] as PreferredHours[]).map((h) => (
+                        <div className="flex flex-wrap gap-2">
+                          {(['telegram', 'whatsapp', 'viber'] as const).map((m) => {
+                            const checked = messengers[m];
+                            const label =
+                              m === 'telegram' ? 'Telegram' : m === 'whatsapp' ? 'WhatsApp' : 'Viber';
+                            return (
+                              <label
+                                key={m}
+                                className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                                  checked
+                                    ? 'border-[#9333EA] bg-[#F3E8FF] text-[#2E1065]'
+                                    : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73]'
+                                }`}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={checked}
+                                  onChange={(e) =>
+                                    setMessengers((prev) => ({ ...prev, [m]: e.target.checked }))
+                                  }
+                                  className="h-3.5 w-3.5 accent-[#9333EA]"
+                                />
+                                {label}
+                              </label>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Target Countries Selector */}
+                      <div className="rounded-2xl border border-purple-300/80 bg-[#F3E8FF]/60 p-3.5">
+                        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="text-xs font-extrabold text-[#2E1065]">
+                            {lang === 'pl'
+                              ? 'W jakich krajach szukasz pracy?'
+                              : lang === 'ua'
+                                ? 'У яких країнах шукаєте роботу?'
+                                : 'В каких странах ищете работу?'}
+                          </span>
+                          <span className="text-[11px] font-medium text-[#6B4C8A]">
+                            {lang === 'pl'
+                              ? 'Można wybrać kilka'
+                              : lang === 'ua'
+                                ? 'Можна обрати кілька'
+                                : 'Можно выбрать несколько'}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {EUROPEAN_COUNTRIES.map((country) => {
+                            const active = preferredCountries.includes(country.code);
+                            return (
+                              <button
+                                key={country.code}
+                                type="button"
+                                onClick={() => togglePreferredCountry(country.code)}
+                                className={`min-h-[36px] rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
+                                  active
+                                    ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7] hover:bg-white'
+                                }`}
+                              >
+                                {country.flag} {pickLocalized(country.name, lang)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* Who is looking for work */}
+                      <div>
+                        <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                          {qc.applicantTypeLabel}
+                        </span>
+                        <div className="flex flex-wrap gap-2">
+                          {(['man', 'woman', 'couple', 'two_people'] as const).map((type) => (
                             <button
-                              key={h}
+                              key={type}
                               type="button"
-                              onClick={() => setPreferredHours(h)}
-                              className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
-                                preferredHours === h
-                                  ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                                  : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
-                              }`}
+                              onClick={() => setApplicantType((prev) => (prev === type ? '' : type))}
+                              className={quickBtnClass(applicantType === type)}
                             >
-                              {qc.hoursOptions[h]}
+                              {qc.applicantTypes[type]}
                             </button>
                           ))}
                         </div>
                       </div>
 
+                      {/* Citizenship */}
                       <div>
-                        <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                          {qc.coldLabel}
+                        <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                          {lang === 'pl'
+                            ? 'Obywatelstwo (kraj)'
+                            : lang === 'ua'
+                              ? 'Громадянство (країна)'
+                              : 'Гражданство (страна)'}
                         </span>
-                        <div className="flex flex-wrap gap-1.5">
+                        <div className="flex flex-wrap gap-2">
+                          {CITIZENSHIP_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.code}
+                              type="button"
+                              onClick={() =>
+                                setCitizenship((prev) => (prev === opt.code ? '' : opt.code))
+                              }
+                              className={quickBtnClass(citizenship === opt.code)}
+                            >
+                              {opt.flag} {opt.label[lang]}
+                            </button>
+                          ))}
+                        </div>
+                        {citizenship === 'OTHER' && (
+                          <div className="mt-2.5">
+                            <input
+                              type="text"
+                              maxLength={80}
+                              value={citizenshipOther}
+                              onChange={(e) => setCitizenshipOther(e.target.value)}
+                              placeholder={
+                                lang === 'pl'
+                                  ? 'Wpisz swój kraj / obywatelstwo...'
+                                  : lang === 'ua'
+                                    ? 'Вкажіть вашу країну / громадянство...'
+                                    : 'Укажите вашу страну / гражданство...'
+                              }
+                              className={inputBase}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Age & Current City */}
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                            {dict.form.age}
+                          </label>
+                          <input
+                            type="number"
+                            min={18}
+                            max={75}
+                            value={age}
+                            onChange={(e) => setAge(e.target.value)}
+                            placeholder={dict.form.agePlaceholder}
+                            className={`${inputBase} tabular-nums`}
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                            {dict.form.currentCity}
+                          </label>
+                          <input
+                            type="text"
+                            value={currentCity}
+                            onChange={(e) => setCurrentCity(e.target.value)}
+                            placeholder={dict.form.currentCityPlaceholder}
+                            className={inputBase}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Student under 26 status toggle */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300/80 bg-emerald-50/70 px-4 py-3">
+                        <div className="min-w-0 flex-1">
+                          <span className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-950">
+                            <GraduationCap className="h-4 w-4 shrink-0 text-emerald-700" />
+                            <span>
+                              {lang === 'pl'
+                                ? 'Status studenta (do 26 lat)'
+                                : lang === 'ua'
+                                  ? 'Статус студента (до 26 років)'
+                                  : 'Статус студента (до 26 лет)'}
+                            </span>
+                          </span>
+                          <p className="mt-0.5 text-[11px] font-medium text-emerald-800">
+                            {lang === 'pl'
+                              ? 'Wyższa stawka netto w Polsce (bez ZUS i PIT-0)'
+                              : lang === 'ua'
+                                ? 'Вища ставка в Польщі (без ZUS + PIT-0)'
+                                : 'Выше ставка на руки в Польше (без ZUS + PIT-0)'}
+                          </p>
+                        </div>
+                        <div className="inline-flex shrink-0 rounded-xl border border-emerald-400/60 bg-white/90 p-1">
                           <button
                             type="button"
-                            onClick={() => setColdEnvironmentOk(true)}
-                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
-                              coldEnvironmentOk
-                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            onClick={() => setIsStudentUnder26(true)}
+                            className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                              isStudentUnder26
+                                ? 'bg-emerald-600 text-white shadow-xs'
+                                : 'text-emerald-900 hover:bg-emerald-50'
                             }`}
                           >
-                            {qc.coldYes}
+                            {dict.form.yes}
                           </button>
                           <button
                             type="button"
-                            onClick={() => setColdEnvironmentOk(false)}
-                            className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
-                              !coldEnvironmentOk
-                                ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                                : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                            onClick={() => setIsStudentUnder26(false)}
+                            className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
+                              !isStudentUnder26
+                                ? 'bg-[#9333EA] text-white shadow-xs'
+                                : 'text-[#5B3E82] hover:bg-purple-50'
                             }`}
                           >
-                            {qc.coldNo}
+                            {dict.form.no}
                           </button>
                         </div>
                       </div>
-                    </div>
-                  </div>
 
-                  {/* Work Experience (NO education field) */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                      {dict.form.experience}
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={experience}
-                      onChange={(e) => setExperience(e.target.value)}
-                      placeholder={dict.form.experiencePlaceholder}
-                      className={inputBase}
-                    />
-                  </div>
-
-                  {/* Documents, Polish level, Sanepid */}
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.documentStatus}
-                      </label>
-                      <select
-                        value={documentStatus}
-                        onChange={(e) => setDocumentStatus(e.target.value as DocumentStatus)}
-                        className={inputBase}
-                      >
-                        {DOC_STATUSES.map((ds) => (
-                          <option key={ds} value={ds}>
-                            {dict.documentStatuses[ds]}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.polishLevel}
-                      </label>
-                      <select
-                        value={polishLevel}
-                        onChange={(e) => setPolishLevel(e.target.value as PolishLevel)}
-                        className={inputBase}
-                      >
-                        {POLISH_LEVELS.map((pl) => (
-                          <option key={pl} value={pl}>
-                            {dict.polishLevels[pl]}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.sanepid}
-                      </label>
-                      <select
-                        value={sanepid}
-                        onChange={(e) => setSanepid(e.target.value as SanepidStatus)}
-                        className={inputBase}
-                      >
-                        {SANEPID_STATUSES.map((st) => (
-                          <option key={st} value={st}>
-                            {dict.sanepidStatuses[st]}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  {/* Driver License & Housing toggles */}
-                  <div className="grid grid-cols-1 gap-4 rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/70 p-4 sm:grid-cols-2">
-                    <div>
-                      <span className="mb-2 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.hasDriverLicense}
-                      </span>
-                      <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
-                        <button
-                          type="button"
-                          onClick={() => setHasDriverLicense(true)}
-                          className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
-                            hasDriverLicense
-                              ? 'bg-[#9333EA] text-white'
-                              : 'text-[#5B3E82] hover:text-[#2E1065]'
-                          }`}
-                        >
-                          {dict.form.yes}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setHasDriverLicense(false);
-                            setDriverCategories([]);
-                            setHasOwnCar(false);
-                          }}
-                          className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
-                            !hasDriverLicense
-                              ? 'bg-[#9333EA] text-white'
-                              : 'text-[#5B3E82] hover:text-[#2E1065]'
-                          }`}
-                        >
-                          {dict.form.no}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div>
-                      <span className="mb-2 block text-xs font-bold text-[#2E1065]">
-                        {dict.form.needsHousing}
-                      </span>
-                      <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
-                        <button
-                          type="button"
-                          onClick={() => setNeedsHousing(true)}
-                          className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
-                            needsHousing
-                              ? 'bg-[#9333EA] text-white'
-                              : 'text-[#5B3E82] hover:text-[#2E1065]'
-                          }`}
-                        >
-                          {dict.form.yes}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setNeedsHousing(false)}
-                          className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
-                            !needsHousing
-                              ? 'bg-[#9333EA] text-white'
-                              : 'text-[#5B3E82] hover:text-[#2E1065]'
-                          }`}
-                        >
-                          {dict.form.no}
-                        </button>
-                      </div>
-                    </div>
-
-                    {hasDriverLicense && (
-                      <div className="border-t border-amber-900/15 pt-3 sm:col-span-2">
-                        <span className="mb-2 block text-xs font-bold text-[#2E1065]">
-                          {dict.form.driverCategories}
-                        </span>
-                        <div className="flex flex-wrap gap-2">
-                          {DRIVER_CATEGORIES.map((dc) => {
-                            const active = driverCategories.includes(dc);
+                      {/* Extended Multi-select Documents Block */}
+                      <div className="rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/70 p-4">
+                        <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="text-xs font-extrabold text-[#2E1065]">
+                            {lang === 'pl'
+                              ? 'Jakie dokumenty posiadasz?'
+                              : lang === 'ua'
+                                ? 'Які документи у вас є?'
+                                : 'Какие документы у вас есть?'}
+                          </span>
+                          <span className="text-[11px] font-medium text-[#6B4C8A]">
+                            {lang === 'pl'
+                              ? 'Można zaznaczyć kilka'
+                              : lang === 'ua'
+                                ? 'Можна відмітити кілька'
+                                : 'Можно отметить несколько'}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          {CANDIDATE_DOCUMENT_OPTIONS.map((opt) => {
+                            const active = documentFlags.includes(opt.code);
+                            const isWarningFlag = opt.code === 'no_passport';
                             return (
                               <button
-                                key={dc}
+                                key={opt.code}
                                 type="button"
-                                onClick={() => toggleDriverCategory(dc)}
-                                className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+                                onClick={() => toggleDocumentFlag(opt.code)}
+                                className={`flex min-h-[40px] items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs font-bold transition-all ${
                                   active
-                                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7]'
+                                    ? isWarningFlag
+                                      ? 'border-amber-600 bg-amber-600 text-white shadow-xs'
+                                      : 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
                                 }`}
                               >
-                                {dict.driverCategories[dc]}
+                                <span className="flex items-center gap-2">
+                                  <span>{opt.icon}</span>
+                                  <span>{opt.label[lang]}</span>
+                                </span>
+                                <span
+                                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                                    active
+                                      ? 'border-white/70 bg-white/20 text-white'
+                                      : 'border-amber-900/30 bg-white/80'
+                                  }`}
+                                >
+                                  {active && <Check className="h-3 w-3" />}
+                                </span>
                               </button>
                             );
                           })}
                         </div>
+                      </div>
+                    </div>
+                  )}
 
-                        <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#2E1065]">
+                  {/* ==================== STEP 2: WORK CONDITIONS & SUBMIT ==================== */}
+                  {formStep === 2 && (
+                    <div className="space-y-5">
+                      {/* Current location + Start urgency + Relocation */}
+                      <div className="space-y-4 rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/65 p-4">
+                        <div>
+                          <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                            {qc.currentLocationLabel}
+                          </span>
+                          <div className="flex flex-wrap gap-2">
+                            {(['in_poland', 'in_eu', 'in_ukraine'] as CandidateLocation[]).map((loc) => (
+                              <button
+                                key={loc}
+                                type="button"
+                                onClick={() => setCurrentLocation(loc)}
+                                className={quickBtnClass(currentLocation === loc)}
+                              >
+                                {qc.locations[loc]}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        <div>
+                          <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                            {qc.startUrgencyLabel}
+                          </span>
+                          <div className="flex flex-wrap gap-2">
+                            {(['asap', '1_2_weeks', 'month', 'browsing'] as StartUrgency[]).map(
+                              (urg) => (
+                                <button
+                                  key={urg}
+                                  type="button"
+                                  onClick={() => setStartUrgency(urg)}
+                                  className={quickBtnClass(startUrgency === urg)}
+                                >
+                                  {qc.urgencies[urg]}
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </div>
+
+                        <div>
+                          <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                            {qc.relocationLabel}
+                          </span>
+                          <div className="flex flex-wrap gap-2">
+                            {(['local_only', 'poland_wide', 'eu_wide'] as RelocationReadiness[]).map(
+                              (rel) => (
+                                <button
+                                  key={rel}
+                                  type="button"
+                                  onClick={() => {
+                                    setRelocationReadiness(rel);
+                                    if (rel === 'eu_wide' && preferredCountries.every((c) => c === 'PL')) {
+                                      setPreferredCountries(['PL', 'DE']);
+                                    }
+                                  }}
+                                  className={quickBtnClass(relocationReadiness === rel)}
+                                >
+                                  {qc.relocations[rel]}
+                                </button>
+                              )
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Multi-select Spheres / Categories */}
+                      <div>
+                        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="text-xs font-bold text-[#2E1065]">
+                            {dict.form.sphere}
+                          </span>
+                          <span className="text-[11px] font-medium text-[#6B4C8A]">
+                            {qc.multiSphereHint}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {categories.map((cat) => {
+                            const active = selectedCategoryIds.includes(cat.id);
+                            return (
+                              <button
+                                key={cat.id}
+                                type="button"
+                                onClick={() => toggleCategoryId(cat.id)}
+                                className={quickBtnClass(active)}
+                              >
+                                {pickLocalized(cat.name, lang)}
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={() => setCustomSphereEnabled((v) => !v)}
+                            className={quickBtnClass(customSphereEnabled)}
+                          >
+                            + {dict.form.sphereCustomOption}
+                          </button>
+                        </div>
+                        {customSphereEnabled && (
+                          <div className="mt-2.5">
+                            <input
+                              type="text"
+                              value={customSphere}
+                              onChange={(e) => setCustomSphere(e.target.value)}
+                              placeholder={dict.form.customSpherePlaceholder}
+                              className={inputBase}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Work conditions: Night shifts, Preferred hours, Cool facility */}
+                      <div className="space-y-3 rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/65 p-4">
+                        <span className="block text-xs font-extrabold uppercase tracking-wide text-[#5B3E82]">
+                          {qc.workConditionsTitle}
+                        </span>
+                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                          <div>
+                            <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                              {qc.nightShiftsLabel}
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setNightShiftsOk(true)}
+                                className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                  nightShiftsOk
+                                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                                }`}
+                              >
+                                {qc.nightYes}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setNightShiftsOk(false)}
+                                className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                  !nightShiftsOk
+                                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                                }`}
+                              >
+                                {qc.nightNo}
+                              </button>
+                            </div>
+                          </div>
+
+                          <div>
+                            <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                              {qc.hoursLabel}
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(['any', '10_12h', '8h'] as PreferredHours[]).map((h) => (
+                                <button
+                                  key={h}
+                                  type="button"
+                                  onClick={() => setPreferredHours(h)}
+                                  className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                    preferredHours === h
+                                      ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                      : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                                  }`}
+                                >
+                                  {qc.hoursOptions[h]}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <span className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                              {qc.coldLabel}
+                            </span>
+                            <div className="flex flex-wrap gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setColdEnvironmentOk(true)}
+                                className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                  coldEnvironmentOk
+                                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                                }`}
+                              >
+                                {qc.coldYes}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setColdEnvironmentOk(false)}
+                                className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                                  !coldEnvironmentOk
+                                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60]'
+                                }`}
+                              >
+                                {qc.coldNo}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Polish level & Sanepid */}
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                            {dict.form.polishLevel}
+                          </label>
+                          <select
+                            value={polishLevel}
+                            onChange={(e) => setPolishLevel(e.target.value as PolishLevel)}
+                            className={inputBase}
+                          >
+                            {POLISH_LEVELS.map((pl) => (
+                              <option key={pl} value={pl}>
+                                {dict.polishLevels[pl]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                            {dict.form.sanepid}
+                          </label>
+                          <select
+                            value={sanepid}
+                            onChange={(e) => setSanepid(e.target.value as SanepidStatus)}
+                            className={inputBase}
+                          >
+                            {SANEPID_STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {dict.sanepidStatuses[st]}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      {/* Driver License & Housing toggles */}
+                      <div className="grid grid-cols-1 gap-4 rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/70 p-4 sm:grid-cols-2">
+                        <div>
+                          <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                            {dict.form.hasDriverLicense}
+                          </span>
+                          <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
+                            <button
+                              type="button"
+                              onClick={() => setHasDriverLicense(true)}
+                              className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
+                                hasDriverLicense
+                                  ? 'bg-[#9333EA] text-white'
+                                  : 'text-[#5B3E82] hover:text-[#2E1065]'
+                              }`}
+                            >
+                              {dict.form.yes}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setHasDriverLicense(false);
+                                setDriverCategories([]);
+                                setHasOwnCar(false);
+                              }}
+                              className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
+                                !hasDriverLicense
+                                  ? 'bg-[#9333EA] text-white'
+                                  : 'text-[#5B3E82] hover:text-[#2E1065]'
+                              }`}
+                            >
+                              {dict.form.no}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
+                          <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                            {dict.form.needsHousing}
+                          </span>
+                          <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
+                            <button
+                              type="button"
+                              onClick={() => setNeedsHousing(true)}
+                              className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
+                                needsHousing
+                                  ? 'bg-[#9333EA] text-white'
+                                  : 'text-[#5B3E82] hover:text-[#2E1065]'
+                              }`}
+                            >
+                              {dict.form.yes}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setNeedsHousing(false)}
+                              className={`rounded-lg px-4 py-1.5 text-xs font-bold transition-colors ${
+                                !needsHousing
+                                  ? 'bg-[#9333EA] text-white'
+                                  : 'text-[#5B3E82] hover:text-[#2E1065]'
+                              }`}
+                            >
+                              {dict.form.no}
+                            </button>
+                          </div>
+                        </div>
+
+                        {hasDriverLicense && (
+                          <div className="border-t border-amber-900/15 pt-3 sm:col-span-2">
+                            <span className="mb-2 block text-xs font-bold text-[#2E1065]">
+                              {dict.form.driverCategories}
+                            </span>
+                            <div className="flex flex-wrap gap-2">
+                              {DRIVER_CATEGORIES.map((dc) => {
+                                const active = driverCategories.includes(dc);
+                                return (
+                                  <button
+                                    key={dc}
+                                    type="button"
+                                    onClick={() => toggleDriverCategory(dc)}
+                                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold transition-colors ${
+                                      active
+                                        ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                        : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#A855F7]'
+                                    }`}
+                                  >
+                                    {dict.driverCategories[dc]}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-[#2E1065]">
+                              <input
+                                type="checkbox"
+                                checked={hasOwnCar}
+                                onChange={(e) => setHasOwnCar(e.target.checked)}
+                                className="h-4 w-4 accent-[#9333EA]"
+                              />
+                              {dict.form.hasOwnCar}
+                            </label>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Collapsible Optional Fields Block (Telegram @, Referral, Experience, Comment) */}
+                      {(() => {
+                        const filledOptionalCount = [
+                          telegramUsername.trim(),
+                          referredBy.trim(),
+                          experience.trim(),
+                          comment.trim(),
+                        ].filter(Boolean).length;
+
+                        return (
+                          <div className="overflow-hidden rounded-2xl border border-amber-900/20 bg-[#FAF0D7]/70">
+                            <button
+                              type="button"
+                              onClick={() => setShowOptionalFields((prev) => !prev)}
+                              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-[#F3E8FF]/60"
+                            >
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span className="text-xs font-extrabold text-[#2E1065]">
+                                  {lang === 'pl'
+                                    ? 'Dodatkowo (opcjonalnie)'
+                                    : lang === 'ua'
+                                      ? 'Додатково (за бажанням)'
+                                      : 'Дополнительно (по желанию)'}
+                                </span>
+                                <span className="text-[11px] font-medium text-[#6B4C8A]">
+                                  {lang === 'pl'
+                                    ? 'Telegram @, doświadczenie, polecenie, komentarz'
+                                    : lang === 'ua'
+                                      ? 'Telegram @, досвід, рекомендація, коментар'
+                                      : 'Telegram @, опыт, рекомендация, комментарий'}
+                                </span>
+                                {filledOptionalCount > 0 && (
+                                  <span className="rounded-md bg-[#9333EA] px-1.5 py-0.5 text-[10px] font-extrabold text-white">
+                                    {filledOptionalCount}
+                                  </span>
+                                )}
+                              </div>
+                              {showOptionalFields ? (
+                                <ChevronUp className="h-4 w-4 shrink-0 text-[#6B4C8A]" />
+                              ) : (
+                                <ChevronDown className="h-4 w-4 shrink-0 text-[#6B4C8A]" />
+                              )}
+                            </button>
+
+                            {showOptionalFields && (
+                              <div className="space-y-4 border-t border-amber-900/15 bg-[#EFE1B8]/40 p-4">
+                                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                  <div>
+                                    <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                                      {dict.form.telegramUsername}
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={telegramUsername}
+                                      onChange={(e) => setTelegramUsername(e.target.value)}
+                                      placeholder={dict.form.telegramPlaceholder}
+                                      className={inputBase}
+                                    />
+                                  </div>
+
+                                  <div>
+                                    <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                                      {lang === 'pl'
+                                        ? 'Kto Cię polecił? (jeśli od znajomego)'
+                                        : lang === 'ua'
+                                          ? 'Хто вас порекомендував? (якщо від друга)'
+                                          : 'Кто вас порекомендовал? (если от друга)'}
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={referredBy}
+                                      onChange={(e) => setReferredBy(e.target.value)}
+                                      maxLength={120}
+                                      placeholder={
+                                        lang === 'pl'
+                                          ? 'Imię znajomego lub telefon...'
+                                          : lang === 'ua'
+                                            ? 'Ім’я знайомого або телефон...'
+                                            : 'Имя знакомого или телефон...'
+                                      }
+                                      className={inputBase}
+                                    />
+                                  </div>
+                                </div>
+
+                                <div>
+                                  <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                                    {dict.form.experience}
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    value={experience}
+                                    onChange={(e) => setExperience(e.target.value)}
+                                    placeholder={dict.form.experiencePlaceholder}
+                                    className={inputBase}
+                                  />
+                                </div>
+
+                                <div>
+                                  <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
+                                    {dict.form.comment}
+                                  </label>
+                                  <textarea
+                                    rows={2}
+                                    value={comment}
+                                    onChange={(e) => setComment(e.target.value)}
+                                    placeholder={dict.form.commentPlaceholder}
+                                    className={inputBase}
+                                  />
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
+                      {/* RODO Consent */}
+                      <div className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/85 p-3.5 text-xs leading-relaxed text-[#3B1F60]">
+                        <label className="flex cursor-pointer items-start gap-3">
                           <input
                             type="checkbox"
-                            checked={hasOwnCar}
-                            onChange={(e) => setHasOwnCar(e.target.checked)}
-                            className="h-4 w-4 accent-[#9333EA]"
+                            checked={rodoAccepted}
+                            onChange={(e) => setRodoAccepted(e.target.checked)}
+                            className="mt-0.5 h-4 w-4 shrink-0 accent-[#9333EA]"
                           />
-                          {dict.form.hasOwnCar}
+                          <span>
+                            {dict.form.rodoText} <span className="font-bold text-fuchsia-600">*</span>
+                          </span>
                         </label>
+                        {onOpenRodo && (
+                          <div className="mt-2 pl-7">
+                            <button
+                              type="button"
+                              onClick={onOpenRodo}
+                              className="font-bold text-[#7E22CE] underline decoration-purple-400 underline-offset-2 transition-colors hover:text-[#2E1065]"
+                            >
+                              {dict.form.readRodo}
+                            </button>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
-
-                  {/* Referral field (optional) */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                      {lang === 'pl'
-                        ? 'Kto Cię polecił? (opcjonalnie — jeśli od znajomego)'
-                        : lang === 'ua'
-                          ? 'Хто вас порекомендував? (необов’язково — якщо від друга)'
-                          : 'Кто вас порекомендовал? (необязательно — если от друга)'}
-                    </label>
-                    <input
-                      type="text"
-                      value={referredBy}
-                      onChange={(e) => setReferredBy(e.target.value)}
-                      maxLength={120}
-                      placeholder={
-                        lang === 'pl'
-                          ? 'Imię znajomego lub telefon...'
-                          : lang === 'ua'
-                            ? 'Ім’я знайомого або телефон...'
-                            : 'Имя знакомого или телефон...'
-                      }
-                      className={inputBase}
-                    />
-                  </div>
-
-                  {/* Comment */}
-                  <div>
-                    <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                      {dict.form.comment}
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={comment}
-                      onChange={(e) => setComment(e.target.value)}
-                      placeholder={dict.form.commentPlaceholder}
-                      className={inputBase}
-                    />
-                  </div>
-
-                  {/* RODO Consent */}
-                  <div className="rounded-xl border border-amber-900/20 bg-[#FAF0D7]/85 p-3.5 text-xs leading-relaxed text-[#3B1F60]">
-                    <label className="flex cursor-pointer items-start gap-3">
-                      <input
-                        type="checkbox"
-                        checked={rodoAccepted}
-                        onChange={(e) => setRodoAccepted(e.target.checked)}
-                        className="mt-0.5 h-4 w-4 shrink-0 accent-[#9333EA]"
-                      />
-                      <span>
-                        {dict.form.rodoText} <span className="font-bold text-fuchsia-600">*</span>
-                      </span>
-                    </label>
-                    {onOpenRodo && (
-                      <div className="mt-2 pl-7">
-                        <button
-                          type="button"
-                          onClick={onOpenRodo}
-                          className="font-bold text-[#7E22CE] underline decoration-purple-400 underline-offset-2 transition-colors hover:text-[#2E1065]"
-                        >
-                          {dict.form.readRodo}
-                        </button>
-                      </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
 
-                {/* Sticky Submit Footer */}
-                <div className="flex items-center justify-end gap-3 border-t border-amber-900/15 bg-[#EFE1B8]/70 px-6 py-4">
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    className="min-h-[44px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-sm font-bold text-[#3B1F60] transition-colors hover:bg-[#F3E8FF]"
-                  >
-                    {dict.vacancy.close}
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={submitting}
-                    className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-60"
-                  >
-                    <Send className="h-4 w-4" />
-                    <span>{submitting ? dict.form.submitting : dict.form.submit}</span>
-                  </button>
+                {/* Sticky Step / Submit Footer */}
+                <div className="flex items-center justify-between gap-3 border-t border-amber-900/15 bg-[#EFE1B8]/70 px-5 py-4 sm:px-6">
+                  {formStep === 1 ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={onClose}
+                        className="min-h-[44px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-sm font-bold text-[#3B1F60] transition-colors hover:bg-[#F3E8FF]"
+                      >
+                        {dict.vacancy.close}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => goToStep(2)}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA]"
+                      >
+                        <span>
+                          {lang === 'pl'
+                            ? 'Dalej: warunki pracy'
+                            : lang === 'ua'
+                              ? 'Далі: умови роботи'
+                              : 'Далее: условия работы'}
+                        </span>
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => goToStep(1)}
+                        className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-sm font-bold text-[#3B1F60] transition-colors hover:bg-[#F3E8FF]"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                        <span>
+                          {lang === 'pl' ? 'Wstecz' : lang === 'ua' ? 'Назад' : 'Назад'}
+                        </span>
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={submitting}
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-60"
+                      >
+                        <Send className="h-4 w-4" />
+                        <span>{submitting ? dict.form.submitting : dict.form.submit}</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               </form>
             )}

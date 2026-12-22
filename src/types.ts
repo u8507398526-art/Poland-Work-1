@@ -135,6 +135,16 @@ export type DocumentStatus =
   | 'eu_citizen'
   | 'other';
 
+export type CandidateDocumentFlag =
+  | 'biometric_passport'
+  | 'pesel_ukr'
+  | 'karta_pobytu'
+  | 'karta_pobytu_stamp'
+  | 'work_visa'
+  | 'karta_polaka'
+  | 'eu_citizen'
+  | 'no_passport';
+
 export type PolishLevel = 'none' | 'basic' | 'conversational' | 'fluent';
 
 export type SanepidStatus = 'has' | 'no' | 'willing';
@@ -209,6 +219,8 @@ export interface Candidate {
   coldEnvironmentOk?: boolean;
   experience: string;
   documentStatus: DocumentStatus;
+  documentFlags?: CandidateDocumentFlag[];
+  isStudentUnder26?: boolean;
   polishLevel: PolishLevel;
   sanepid: SanepidStatus;
   hasDriverLicense: boolean;
@@ -221,6 +233,7 @@ export interface Candidate {
   status: CandidateStatus;
   recruiterNotes: string;
   reputationTags?: CandidateReputationTag[];
+  offeredVacancyIds?: string[];
   documentExpiryDate: string; // YYYY-MM-DD or ''
   documentExpiryType: DocumentExpiryType;
   nextCallDate: string; // YYYY-MM-DD or ''

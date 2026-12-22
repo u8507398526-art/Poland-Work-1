@@ -1,6 +1,7 @@
 import { pickLocalized, translations } from '../i18n/translations';
 import { Candidate, Category, Language, TelegramSettings } from '../types';
 import { formatCandidateCitizenship } from '../utils/citizenship';
+import { formatCandidateDocuments } from '../utils/documents';
 import { getLeadSourceLabel } from '../utils/leadSource';
 
 export function sanitizePhoneDigits(phone: string): string {
@@ -209,7 +210,8 @@ export function formatCandidateTelegramMessage(
     relocationLabel ? `🧭 <b>Переезд:</b> ${escapeHtml(relocationLabel)}` : '',
     `💼 <b>Сферы:</b> ${escapeHtml(sphereLabel)}`,
     workConditionsLabel ? `⚙️ <b>Условия:</b> ${escapeHtml(workConditionsLabel)}` : '',
-    `📄 <b>Документы:</b> ${escapeHtml(dict.documentStatuses[candidate.documentStatus])}`,
+    `📄 <b>Документы:</b> ${escapeHtml(formatCandidateDocuments(candidate, lang, dict.documentStatuses))}`,
+    candidate.isStudentUnder26 ? `🎓 <b>Статус студента (до 26 лет):</b> ${dict.form.yes}` : '',
     `🗣 <b>Польский:</b> ${escapeHtml(dict.polishLevels[candidate.polishLevel])}`,
     `🩺 <b>Санкнижка:</b> ${escapeHtml(dict.sanepidStatuses[candidate.sanepid])}`,
     `🚘 <b>Права:</b> ${escapeHtml(driverLine)}`,
@@ -311,7 +313,15 @@ export async function sendTelegramNotification(
         workConditionsLabel,
         currentCity: candidate.currentCity,
         age: candidate.age,
-        documentLabel: dict.documentStatuses[candidate.documentStatus],
+        documentLabel: `${formatCandidateDocuments(candidate, lang, dict.documentStatuses)}${
+          candidate.isStudentUnder26
+            ? lang === 'pl'
+              ? ' · 🎓 Student <26'
+              : lang === 'ua'
+                ? ' · 🎓 Студент <26'
+                : ' · 🎓 Студент <26'
+            : ''
+        }`,
         polishLabel: dict.polishLevels[candidate.polishLevel],
         sanepidLabel: dict.sanepidStatuses[candidate.sanepid],
         driverLabel,
