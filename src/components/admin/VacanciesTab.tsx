@@ -188,6 +188,8 @@ export function VacanciesTab({
   const [statusFilter, setStatusFilter] = useState<'all' | VacancyStatus>('all');
   const [factoryFilter, setFactoryFilter] = useState('');
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'no_sanepid_first' | 'city_asc'>('newest');
+  const CRM_PAGE_SIZE = 25;
+  const [visibleLimit, setVisibleLimit] = useState(CRM_PAGE_SIZE);
   const [postVacancy, setPostVacancy] = useState<Vacancy | null>(null);
   const [matchVacancy, setMatchVacancy] = useState<Vacancy | null>(null);
   const [handoverVacancy, setHandoverVacancy] = useState<Vacancy | null>(null);
@@ -396,22 +398,19 @@ export function VacanciesTab({
     );
   }, [agencies]);
 
-  const matchCountByVacancy = useMemo(() => {
-    const map: Record<string, number> = {};
-    vacancies.forEach((v) => {
-      if (v.status === 'active') {
-        map[v.id] = matchCandidatesForVacancy(
-          v,
-          candidates,
-          cities,
-          categories,
-          lang,
-          vacancyNotes[v.id]
-        ).length;
-      }
-    });
+  const cityById = useMemo(() => {
+    const map = new Map<string, City>();
+    cities.forEach((c) => map.set(c.id, c));
     return map;
-  }, [vacancies, candidates, cities, categories, lang, vacancyNotes]);
+  }, [cities]);
+
+  const categoryById = useMemo(() => {
+    const map = new Map<string, Category>();
+    categories.forEach((c) => map.set(c.id, c));
+    return map;
+  }, [categories]);
+
+  const pickedVacancyIdSet = useMemo(() => new Set(pickedVacancyIds), [pickedVacancyIds]);
 
   const activeVacancyNumberMap = useMemo(() => {
     const map: Record<string, number> = {};
@@ -619,7 +618,7 @@ export function VacanciesTab({
         }
       }
       if (cityFilter && v.cityId !== cityFilter) return false;
-      const city = cities.find((c) => c.id === v.cityId);
+      const city = cityById.get(v.cityId);
       const cCode = getCityCountryCode(city);
       if (countryFilter && cCode !== countryFilter) return false;
       const pNote = vacancyNotes[v.id];
@@ -676,8 +675,8 @@ export function VacanciesTab({
     }
     if (sortMode === 'city_asc') {
       return [...matched].sort((a, b) => {
-        const cityA = cities.find((c) => c.id === a.cityId);
-        const cityB = cities.find((c) => c.id === b.cityId);
+        const cityA = cityById.get(a.cityId);
+        const cityB = cityById.get(b.cityId);
         const nameA = cityA ? pickLocalized(cityA.name, lang) : '';
         const nameB = cityB ? pickLocalized(cityB.name, lang) : '';
         const cmp = nameA.localeCompare(nameB);
@@ -688,7 +687,7 @@ export function VacanciesTab({
     return matched;
   }, [
     vacancies,
-    cities,
+    cityById,
     vacancyNotes,
     activeVacancyNumberMap,
     search,
@@ -701,6 +700,47 @@ export function VacanciesTab({
     sortMode,
     lang,
   ]);
+
+  // Reset pagination whenever filters/search/sorting change
+  useEffect(() => {
+    setVisibleLimit(CRM_PAGE_SIZE);
+  }, [
+    search,
+    countryFilter,
+    cityFilter,
+    categoryFilter,
+    citizenshipFilter,
+    statusFilter,
+    factoryFilter,
+    sortMode,
+  ]);
+
+  const visibleVacancies = useMemo(
+    () => filteredVacancies.slice(0, visibleLimit),
+    [filteredVacancies, visibleLimit]
+  );
+  const hiddenVacanciesCount = Math.max(0, filteredVacancies.length - visibleVacancies.length);
+
+  // Only compute candidate matches for the currently visible slice (25 rows instead of 280+)
+  const matchCountByVacancy = useMemo(() => {
+    const map: Record<string, number> = {};
+    if (candidates.length === 0) return map;
+    visibleVacancies.forEach((v) => {
+      if (v.status === 'active') {
+        map[v.id] = matchCandidatesForVacancy(
+          v,
+          candidates,
+          cities,
+          categories,
+          lang,
+          vacancyNotes[v.id]
+        ).length;
+      }
+    });
+    return map;
+  }, [visibleVacancies, candidates, cities, categories, lang, vacancyNotes]);
+
+  const todayIso = useMemo(() => new Date().toISOString().slice(0, 10), []);
 
   const editorCitiesForCountry = useMemo(() => {
     const list = cities.filter((c) => getCityCountryCode(c) === editorCountryCode);
@@ -1715,23 +1755,23 @@ export function VacanciesTab({
         </div>
       )}
 
-      {/* Vacancy List */}
+      {/* Vacancy List (paginated for instant rendering with 250+ vacancies) */}
       <div className="space-y-3">
-        {filteredVacancies.map((v) => {
-          const city = cities.find((c) => c.id === v.cityId);
-          const category = categories.find((c) => c.id === v.categoryId);
+        {visibleVacancies.map((v) => {
+          const city = cityById.get(v.cityId);
+          const category = categoryById.get(v.categoryId);
           const pNote = vacancyNotes[v.id];
           const linkedCompany = extractCompanyFromNote(pNote);
           const linkedAgency = linkedCompany ? findMatchingAgency(linkedCompany, agencies) : undefined;
           const hasHandoverChecklist = Boolean(linkedAgency?.candidateChecklist?.trim());
           const isEditingInlineNote = inlineNoteVacancyId === v.id;
           const activeNumber = activeVacancyNumberMap[v.id];
-          const isPickedForClient = pickedVacancyIds.includes(v.id);
+          const isPickedForClient = pickedVacancyIdSet.has(v.id);
 
           return (
             <div
               key={v.id}
-              className={`glass-panel rounded-2xl p-4 sm:px-5 sm:py-4 transition-all ${
+              className={`glass-panel cv-auto rounded-2xl p-4 sm:px-5 sm:py-4 transition-colors ${
                 v.status === 'archived' ? 'opacity-75' : ''
               } ${
                 isPickedForClient ? 'border-[#9333EA] ring-2 ring-purple-400/40' : ''
@@ -2133,7 +2173,6 @@ export function VacanciesTab({
                   {v.status === 'active' &&
                     onRefreshVacancy &&
                     (() => {
-                      const todayIso = new Date().toISOString().slice(0, 10);
                       const lastRef = v.updatedAt || v.createdAt;
                       const ageDays = lastRef
                         ? Math.floor((Date.now() - new Date(lastRef).getTime()) / (1000 * 60 * 60 * 24))
@@ -2302,6 +2341,57 @@ export function VacanciesTab({
             </div>
           );
         })}
+
+        {filteredVacancies.length > CRM_PAGE_SIZE && (
+          <div className="flex flex-col items-center justify-center gap-2.5 pt-4">
+            <p className="font-mono text-xs font-bold text-[#4A2B73] tabular-nums">
+              {lang === 'pl'
+                ? `Pokazano ${visibleVacancies.length} z ${filteredVacancies.length}`
+                : lang === 'ua'
+                  ? `Показано ${visibleVacancies.length} із ${filteredVacancies.length}`
+                  : `Показано ${visibleVacancies.length} из ${filteredVacancies.length}`}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {hiddenVacanciesCount > 0 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit((prev) => prev + CRM_PAGE_SIZE)}
+                    className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+                  >
+                    {lang === 'pl'
+                      ? `Pokaż kolejne ${Math.min(CRM_PAGE_SIZE, hiddenVacanciesCount)} (zostało ${hiddenVacanciesCount})`
+                      : lang === 'ua'
+                        ? `Показати ще ${Math.min(CRM_PAGE_SIZE, hiddenVacanciesCount)} (залишилось ${hiddenVacanciesCount})`
+                        : `Показать ещё ${Math.min(CRM_PAGE_SIZE, hiddenVacanciesCount)} (осталось ${hiddenVacanciesCount})`}
+                  </button>
+                  {hiddenVacanciesCount > CRM_PAGE_SIZE && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit(filteredVacancies.length)}
+                      className="inline-flex min-h-[42px] items-center rounded-xl border border-purple-300 bg-[#F3E8FF] px-4 py-2 text-xs font-extrabold text-[#6B21A8] hover:border-[#9333EA]"
+                    >
+                      {lang === 'pl'
+                        ? `Pokaż wszystkie (${filteredVacancies.length})`
+                        : lang === 'ua'
+                          ? `Показати всі (${filteredVacancies.length})`
+                          : `Показать все (${filteredVacancies.length})`}
+                    </button>
+                  )}
+                </>
+              )}
+              {visibleLimit > CRM_PAGE_SIZE && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit(CRM_PAGE_SIZE)}
+                  className="inline-flex min-h-[42px] items-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-xs font-bold text-[#3B1F60] hover:bg-[#F3E8FF]"
+                >
+                  {lang === 'pl' ? 'Zwiń' : lang === 'ua' ? 'Згорнути' : 'Свернуть'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Create / Edit Vacancy Modal */}

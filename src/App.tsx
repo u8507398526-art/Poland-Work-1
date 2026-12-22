@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
@@ -266,7 +266,7 @@ export default function App() {
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [sortBy, setSortBy] = useState<VacancySortMode>('newest');
   const [selectedTags, setSelectedTags] = useState<VacancyTag[]>([]);
-  const [visibleLimit, setVisibleLimit] = useState(20);
+  const [visibleLimit, setVisibleLimit] = useState(12);
   const [checklistTab, setChecklistTab] = useState<'docs' | 'arrival_memo'>('docs');
 
   // Public modals state
@@ -880,11 +880,11 @@ export default function App() {
     }, 2600);
   };
 
-  const openDetailVacancy = (vacancy: Vacancy) => {
+  const openDetailVacancy = useCallback((vacancy: Vacancy) => {
     setDetailVacancy(vacancy);
     deepLinkHandledRef.current = vacancy.id;
     syncVacancyUrlParam(vacancy.id);
-  };
+  }, []);
 
   const closeDetailVacancy = () => {
     setDetailVacancy(null);
@@ -894,6 +894,23 @@ export default function App() {
   const activeVacancies = useMemo(
     () => db.vacancies.filter((v) => v.status === 'active'),
     [db.vacancies]
+  );
+
+  const cityById = useMemo(() => {
+    const map = new Map<string, City>();
+    db.cities.forEach((c) => map.set(c.id, c));
+    return map;
+  }, [db.cities]);
+
+  const categoryById = useMemo(() => {
+    const map = new Map<string, Category>();
+    db.categories.forEach((c) => map.set(c.id, c));
+    return map;
+  }, [db.categories]);
+
+  const favoriteVacancyIdSet = useMemo(
+    () => new Set(favoriteVacancyIds),
+    [favoriteVacancyIds]
   );
 
   // Canonical 1..N numbering exclusively for active vacancies (archived vacancies have no number)
@@ -973,19 +990,21 @@ export default function App() {
       };
     };
 
+    const jsonLdSlice = activeVacancies.slice(0, 60);
     const itemList = {
       '@context': 'https://schema.org',
       '@type': 'ItemList',
       name: 'Help Work — Официальная работа в Польше и странах Евросоюза',
       numberOfItems: activeVacancies.length,
-      itemListElement: activeVacancies.map((v, idx) => {
-        const city = db.cities.find((c) => c.id === v.cityId);
+      itemListElement: jsonLdSlice.map((v, idx) => {
+        const city = cityById.get(v.cityId);
         const countryCode = getCityCountryCode(city);
         const locality = city ? pickLocalized(city.name, lang) : '';
         const title = pickLocalized(v.title, lang);
         const salaryText = pickLocalized(v.salary, lang);
         const description =
-          pickLocalized(v.fullDescription, lang) || pickLocalized(v.shortDescription, lang);
+          pickLocalized(v.shortDescription, lang) ||
+          pickLocalized(v.fullDescription, lang).slice(0, 500);
         const postedDate = new Date(v.createdAt || Date.now());
         const validThroughDate = new Date(
           (Number.isNaN(postedDate.getTime()) ? Date.now() : postedDate.getTime()) +
@@ -1029,17 +1048,17 @@ export default function App() {
       const existing = document.getElementById(scriptId);
       if (existing) existing.remove();
     };
-  }, [activeVacancies, db.cities, lang]);
+  }, [activeVacancies, cityById, lang]);
 
   const countryActiveCounts = useMemo(() => {
     const counts: Record<CountryCode, number> = { PL: 0, CZ: 0, LT: 0, BE: 0, DE: 0, ES: 0, FR: 0 };
     activeVacancies.forEach((v) => {
-      const city = db.cities.find((c) => c.id === v.cityId);
+      const city = cityById.get(v.cityId);
       const code = getCityCountryCode(city);
       counts[code] = (counts[code] || 0) + 1;
     });
     return counts;
-  }, [activeVacancies, db.cities]);
+  }, [activeVacancies, cityById]);
 
   // Show only countries that actually have active vacancies (so dead/empty tabs are hidden)
   const visibleCountries = useMemo(() => {
@@ -1076,10 +1095,10 @@ export default function App() {
   const countryScopedActiveVacancies = useMemo(() => {
     if (!selectedCountry) return activeVacancies;
     return activeVacancies.filter((v) => {
-      const city = db.cities.find((c) => c.id === v.cityId);
+      const city = cityById.get(v.cityId);
       return getCityCountryCode(city) === selectedCountry;
     });
-  }, [activeVacancies, db.cities, selectedCountry]);
+  }, [activeVacancies, cityById, selectedCountry]);
 
   const citizenshipActiveCounts = useMemo(() => {
     const counts: Record<CitizenshipCode, number> = {
@@ -1145,7 +1164,7 @@ export default function App() {
     const isPureNumber = /^\d+$/.test(numericQuery);
 
     const matched = activeVacancies.filter((v) => {
-      const city = db.cities.find((c) => c.id === v.cityId);
+      const city = cityById.get(v.cityId);
       const countryCode = getCityCountryCode(city);
       if (selectedCountry && countryCode !== selectedCountry) return false;
       if (selectedCityId && v.cityId !== selectedCityId) return false;
@@ -1164,7 +1183,7 @@ export default function App() {
       if (onlyDayShifts && v.shiftType !== 'day_only') return false;
       if (onlyWarm && v.temperatureType === 'cool') return false;
       if (noPolishRequired && v.polishRequirement && v.polishRequirement !== 'none') return false;
-      if (onlyFavorites && !favoriteVacancyIds.includes(v.id)) return false;
+      if (onlyFavorites && !favoriteVacancyIdSet.has(v.id)) return false;
       if (selectedTags.length > 0 && !selectedTags.every((t) => v.tags.includes(t))) {
         return false;
       }
@@ -1174,7 +1193,7 @@ export default function App() {
           return true;
         }
         const country = getCountryByCode(countryCode);
-        const category = db.categories.find((c) => c.id === v.categoryId);
+        const category = categoryById.get(v.categoryId);
         const hay = [
           num !== undefined ? `№${num} #${num} № ${num}` : '',
           v.title.ru,
@@ -1237,19 +1256,22 @@ export default function App() {
     onlyWarm,
     noPolishRequired,
     onlyFavorites,
-    favoriteVacancyIds,
+    favoriteVacancyIdSet,
     sortBy,
     selectedTags,
-    db.cities,
-    db.categories,
+    cityById,
+    categoryById,
     lang,
   ]);
 
-  const PAGE_SIZE = 20;
-  const visibleVacancies = filteredVacancies.slice(0, visibleLimit);
+  const PAGE_SIZE = 12;
+  const visibleVacancies = useMemo(
+    () => filteredVacancies.slice(0, visibleLimit),
+    [filteredVacancies, visibleLimit]
+  );
   const hiddenVacanciesCount = Math.max(0, filteredVacancies.length - visibleVacancies.length);
 
-  // Reset pagination to first 20 whenever filters or sorting change
+  // Reset pagination to first 12 whenever filters or sorting change
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
   }, [
@@ -1320,38 +1342,49 @@ export default function App() {
     }
   };
 
-  const toggleFavoriteVacancy = (vacancy: Vacancy) => {
-    const exists = favoriteVacancyIds.includes(vacancy.id);
-    if (exists) {
-      persistFavorites(favoriteVacancyIds.filter((id) => id !== vacancy.id));
-      showToast(
-        lang === 'pl'
-          ? 'Usunięto z ulubionych'
-          : lang === 'ua'
-            ? 'Прибрано з обраного'
-            : 'Убрано из избранного'
-      );
-      return;
-    }
-    if (favoriteVacancyIds.length >= 10) {
-      showToast(
-        lang === 'pl'
-          ? 'Można zapisać maksymalnie 10 ofert'
-          : lang === 'ua'
-            ? 'Можна зберегти максимум 10 вакансій'
-            : 'Можно сохранить максимум 10 вакансий'
-      );
-      return;
-    }
-    persistFavorites([...favoriteVacancyIds, vacancy.id]);
-    showToast(
-      lang === 'pl'
-        ? 'Dodano do ulubionych'
-        : lang === 'ua'
-          ? 'Додано в обране'
-          : 'Добавлено в избранное'
-    );
-  };
+  const toggleFavoriteVacancy = useCallback(
+    (vacancy: Vacancy) => {
+      setFavoriteVacancyIds((prev) => {
+        const exists = prev.includes(vacancy.id);
+        let nextIds = prev;
+        if (exists) {
+          nextIds = prev.filter((id) => id !== vacancy.id);
+          showToast(
+            lang === 'pl'
+              ? 'Usunięto z ulubionych'
+              : lang === 'ua'
+                ? 'Прибрано з обраного'
+                : 'Убрано из избранного'
+          );
+        } else if (prev.length >= 10) {
+          showToast(
+            lang === 'pl'
+              ? 'Można zapisać maksymalnie 10 ofert'
+              : lang === 'ua'
+                ? 'Можна зберегти максимум 10 вакансій'
+                : 'Можно сохранить максимум 10 вакансий'
+          );
+          return prev;
+        } else {
+          nextIds = [...prev, vacancy.id];
+          showToast(
+            lang === 'pl'
+              ? 'Dodano do ulubionych'
+              : lang === 'ua'
+                ? 'Додано в обране'
+                : 'Добавлено в избранное'
+          );
+        }
+        try {
+          localStorage.setItem('helpwork_favorite_vacancies', JSON.stringify(nextIds));
+        } catch {
+          // ignore storage errors
+        }
+        return nextIds;
+      });
+    },
+    [lang]
+  );
 
   const removeFavoriteById = (vacancyId: string) => {
     persistFavorites(favoriteVacancyIds.filter((id) => id !== vacancyId));
@@ -1361,13 +1394,21 @@ export default function App() {
     persistFavorites([]);
   };
 
-  const openApplication = (vacancy: Vacancy | null, prefill: QuizPrefill | null = null) => {
+  const openApplication = useCallback((vacancy: Vacancy | null, prefill: QuizPrefill | null = null) => {
     setApplyFavoritesMode(false);
     setApplyPickMode(false);
     setApplyQuizPrefill(prefill);
     setApplyVacancy(vacancy);
     setApplyModalOpen(true);
-  };
+  }, []);
+
+  const handleApplyFromCard = useCallback((vacancy: Vacancy) => {
+    openApplication(vacancy);
+  }, [openApplication]);
+
+  const handleShareCopiedToast = useCallback(() => {
+    showToast(translations[lang].vacancy.copied);
+  }, [lang]);
 
   const openFavoritesApplication = () => {
     setApplyQuizPrefill(null);
@@ -1385,14 +1426,14 @@ export default function App() {
     setApplyModalOpen(true);
   };
 
-  const handleCalculateVacancy = (vacancy: Vacancy) => {
+  const handleCalculateVacancy = useCallback((vacancy: Vacancy) => {
     const preset = extractVacancyCalculatorPreset(vacancy, lang);
     setCalculatorPreset(preset);
     window.setTimeout(() => {
       const el = document.getElementById('calculator');
       el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }, 60);
-  };
+  }, [lang]);
 
   const handleSaveCurrencyRates = (rates: CurrencyRates) => {
     setCurrencyRates(rates);
@@ -1920,7 +1961,7 @@ export default function App() {
 
               {/* Editorial Visual Panel */}
               <div className="lg:col-span-5">
-                <div className="glass-panel relative h-64 overflow-hidden rounded-3xl p-2 sm:h-80 lg:h-full lg:min-h-[320px]">
+                <div className="glass-panel hero-neon-frame relative h-64 overflow-hidden rounded-3xl p-2 sm:h-80 lg:h-full lg:min-h-[320px]">
                   {heroImgFailed ? (
                     <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl bg-gradient-to-br from-[#E9D5FF] via-[#F3E8FF] to-[#DDD6FE] p-6 text-center">
                       <Building2 className="h-12 w-12 text-[#7E22CE]" />
@@ -2571,30 +2612,25 @@ export default function App() {
                 </div>
               ) : (
                 <>
-                  <motion.div
-                    layout
-                    className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
-                  >
-                    <AnimatePresence mode="popLayout">
-                      {visibleVacancies.map((vacancy, idx) => (
-                        <FloatingVacancyCard
-                          key={vacancy.id}
-                          vacancy={vacancy}
-                          vacancyNumber={activeVacancyNumberMap[vacancy.id]}
-                          city={db.cities.find((c) => c.id === vacancy.cityId)}
-                          category={db.categories.find((c) => c.id === vacancy.categoryId)}
-                          lang={lang}
-                          index={idx}
-                          isFavorite={favoriteVacancyIds.includes(vacancy.id)}
-                          onToggleFavorite={toggleFavoriteVacancy}
-                          onOpenDetail={openDetailVacancy}
-                          onApply={(v) => openApplication(v)}
-                          onCalculate={handleCalculateVacancy}
-                          onShareCopied={() => showToast(dict.vacancy.copied)}
-                        />
-                      ))}
-                    </AnimatePresence>
-                  </motion.div>
+                  <div className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                    {visibleVacancies.map((vacancy, idx) => (
+                      <FloatingVacancyCard
+                        key={vacancy.id}
+                        vacancy={vacancy}
+                        vacancyNumber={activeVacancyNumberMap[vacancy.id]}
+                        city={cityById.get(vacancy.cityId)}
+                        category={categoryById.get(vacancy.categoryId)}
+                        lang={lang}
+                        index={idx}
+                        isFavorite={favoriteVacancyIdSet.has(vacancy.id)}
+                        onToggleFavorite={toggleFavoriteVacancy}
+                        onOpenDetail={openDetailVacancy}
+                        onApply={handleApplyFromCard}
+                        onCalculate={handleCalculateVacancy}
+                        onShareCopied={handleShareCopiedToast}
+                      />
+                    ))}
+                  </div>
 
                   {filteredVacancies.length > PAGE_SIZE && (
                     <div className="mt-8 flex flex-col items-center justify-center gap-3">

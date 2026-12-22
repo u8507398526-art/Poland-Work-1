@@ -1,15 +1,16 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
 import crumpledPaperImg from '../assets/images/crumpled_yellow_stained_paper_1796143508411.jpg';
 
-export function AuroraBackground() {
+export const AuroraBackground = React.memo(function AuroraBackground() {
   const [imgFailed, setImgFailed] = useState(false);
 
   return (
     <div
       aria-hidden="true"
       className="pointer-events-none fixed inset-0 z-0 overflow-hidden bg-[#ECD9B4]"
+      style={{ contain: 'strict' }}
     >
-      {/* Vivid, heavily crumpled craft paper with golden-yellow stains */}
+      {/* Warm crumpled craft paper texture */}
       {imgFailed ? (
         <div
           className="absolute inset-0"
@@ -22,37 +23,21 @@ export function AuroraBackground() {
         <img
           src={crumpledPaperImg}
           alt=""
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
-          className="h-full w-full object-cover opacity-100 contrast-[1.12] saturate-[1.1]"
+          className="h-full w-full object-cover opacity-100"
         />
       )}
 
-      {/* Subtle lavender-lilac light blooms drifting over the crumpled paper */}
+      {/* Lightweight static lavender-lilac light blooms (pure radial gradients, zero blur filter cost) */}
       <div
-        className="aurora-blob-a absolute -top-28 -left-24 h-[520px] w-[520px] rounded-full blur-[110px] mix-blend-multiply"
+        className="absolute inset-0"
         style={{
-          background:
-            'radial-gradient(circle, rgba(192,132,252,0.28) 0%, rgba(233,213,255,0.12) 55%, rgba(243,229,200,0) 78%)',
-        }}
-      />
-
-      <div
-        className="aurora-blob-b absolute top-12 -right-28 h-[580px] w-[580px] rounded-full blur-[125px] mix-blend-multiply"
-        style={{
-          background:
-            'radial-gradient(circle, rgba(168,85,247,0.2) 0%, rgba(245,208,254,0.18) 50%, rgba(243,229,200,0) 78%)',
-        }}
-      />
-
-      <div
-        className="aurora-blob-a absolute -bottom-32 right-[12%] h-[500px] w-[500px] rounded-full blur-[130px] mix-blend-multiply"
-        style={{
-          animationDelay: '-8s',
-          background:
-            'radial-gradient(circle, rgba(147,51,234,0.16) 0%, rgba(232,121,249,0.14) 48%, rgba(243,229,200,0) 78%)',
+          backgroundImage:
+            'radial-gradient(620px circle at 6% 4%, rgba(192,132,252,0.18) 0%, rgba(233,213,255,0.06) 45%, transparent 72%), radial-gradient(680px circle at 96% 18%, rgba(168,85,247,0.14) 0%, rgba(245,208,254,0.08) 42%, transparent 72%), radial-gradient(580px circle at 82% 96%, rgba(147,51,234,0.12) 0%, rgba(232,121,249,0.06) 40%, transparent 72%)',
         }}
       />
     </div>
   );
-}
+});

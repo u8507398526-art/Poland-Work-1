@@ -500,6 +500,8 @@ export function CandidatesTab({
   const [followUpTodayOnly, setFollowUpTodayOnly] = useState(false);
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'city_asc'>('newest');
+  const CANDIDATES_PAGE_SIZE = 30;
+  const [visibleLimit, setVisibleLimit] = useState(CANDIDATES_PAGE_SIZE);
   const [spotsDecrementedIds, setSpotsDecrementedIds] = useState<Record<string, boolean>>({});
 
   // Selected candidate drawer & Vacancy Matcher modal state
@@ -1028,6 +1030,35 @@ export function CandidatesTab({
     cities,
     lang,
   ]);
+
+  useEffect(() => {
+    setVisibleLimit(CANDIDATES_PAGE_SIZE);
+  }, [
+    search,
+    sphereFilter,
+    applicantTypeFilter,
+    citizenshipFilter,
+    locationFilter,
+    cityFilter,
+    docFilter,
+    polishFilter,
+    sanepidFilter,
+    driverFilter,
+    housingFilter,
+    vacancyFilter,
+    statusFilter,
+    leadSourceFilter,
+    expiringOnly,
+    followUpTodayOnly,
+    duplicatesOnly,
+    sortMode,
+  ]);
+
+  const visibleCandidates = useMemo(
+    () => filtered.slice(0, visibleLimit),
+    [filtered, visibleLimit]
+  );
+  const hiddenCandidatesCount = Math.max(0, filtered.length - visibleCandidates.length);
 
   const followUpTodayCount = useMemo(
     () =>
@@ -1794,7 +1825,7 @@ export function CandidatesTab({
                             setSelectedId(c.id);
                           }
                         }}
-                        className={`neon-card cursor-grab rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 p-3 shadow-xs transition-all hover:border-[#C084FC] active:cursor-grabbing ${
+                        className={`cursor-grab rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 p-3 shadow-xs transition-colors hover:border-[#C084FC] active:cursor-grabbing ${
                           draggingId === c.id ? 'opacity-50' : ''
                         }`}
                       >
@@ -1919,7 +1950,7 @@ export function CandidatesTab({
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((c) => {
+          {visibleCandidates.map((c) => {
             const sphere = formatCandidateSpheres(c, categories, lang);
             const applicantLabel = formatApplicantTypeLabel(c.applicantType, lang);
             const locationLabel = formatCurrentLocationLabel(c.currentLocation, lang);
@@ -1957,7 +1988,7 @@ export function CandidatesTab({
                     setSelectedId(c.id);
                   }
                 }}
-                className={`glass-panel group cursor-pointer rounded-2xl p-5 transition-all hover:border-[#C084FC] ${
+                className={`glass-panel cv-auto group cursor-pointer rounded-2xl p-5 transition-colors hover:border-[#C084FC] ${
                   pastRiskTags.length > 0
                     ? 'border-rose-400/80 ring-1 ring-rose-300/60'
                     : otherDups.length > 0
@@ -2217,6 +2248,57 @@ export function CandidatesTab({
               </div>
             );
           })}
+
+          {filtered.length > CANDIDATES_PAGE_SIZE && (
+            <div className="flex flex-col items-center justify-center gap-2.5 pt-4">
+              <p className="font-mono text-xs font-bold text-[#4A2B73] tabular-nums">
+                {lang === 'pl'
+                  ? `Pokazano ${visibleCandidates.length} z ${filtered.length}`
+                  : lang === 'ua'
+                    ? `Показано ${visibleCandidates.length} із ${filtered.length}`
+                    : `Показано ${visibleCandidates.length} из ${filtered.length}`}
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {hiddenCandidatesCount > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setVisibleLimit((prev) => prev + CANDIDATES_PAGE_SIZE)}
+                      className="inline-flex min-h-[42px] items-center rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+                    >
+                      {lang === 'pl'
+                        ? `Pokaż kolejne ${Math.min(CANDIDATES_PAGE_SIZE, hiddenCandidatesCount)} (zostało ${hiddenCandidatesCount})`
+                        : lang === 'ua'
+                          ? `Показати ще ${Math.min(CANDIDATES_PAGE_SIZE, hiddenCandidatesCount)} (залишилось ${hiddenCandidatesCount})`
+                          : `Показать ещё ${Math.min(CANDIDATES_PAGE_SIZE, hiddenCandidatesCount)} (осталось ${hiddenCandidatesCount})`}
+                    </button>
+                    {hiddenCandidatesCount > CANDIDATES_PAGE_SIZE && (
+                      <button
+                        type="button"
+                        onClick={() => setVisibleLimit(filtered.length)}
+                        className="inline-flex min-h-[42px] items-center rounded-xl border border-purple-300 bg-[#F3E8FF] px-4 py-2 text-xs font-extrabold text-[#6B21A8] hover:border-[#9333EA]"
+                      >
+                        {lang === 'pl'
+                          ? `Pokaż wszystkich (${filtered.length})`
+                          : lang === 'ua'
+                            ? `Показати всіх (${filtered.length})`
+                            : `Показать всех (${filtered.length})`}
+                      </button>
+                    )}
+                  </>
+                )}
+                {visibleLimit > CANDIDATES_PAGE_SIZE && (
+                  <button
+                    type="button"
+                    onClick={() => setVisibleLimit(CANDIDATES_PAGE_SIZE)}
+                    className="inline-flex min-h-[42px] items-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-4 py-2 text-xs font-bold text-[#3B1F60] hover:bg-[#F3E8FF]"
+                  >
+                    {lang === 'pl' ? 'Zwiń' : lang === 'ua' ? 'Згорнути' : 'Свернуть'}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

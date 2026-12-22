@@ -1,5 +1,4 @@
-import React, { useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import React, { useState } from 'react';
 import {
   ArrowUpRight,
   Calculator,
@@ -44,7 +43,7 @@ const TAG_STYLES: Record<VacancyTag, string> = {
   forCouples: 'bg-pink-100/85 text-pink-900 border-pink-300/75',
 };
 
-export function FloatingVacancyCard({
+export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
   vacancy,
   vacancyNumber,
   city,
@@ -58,8 +57,6 @@ export function FloatingVacancyCard({
   onShareCopied,
 }: FloatingVacancyCardProps) {
   const dict = translations[lang];
-  const cardRef = useRef<HTMLElement>(null);
-  const [tilt, setTilt] = useState({ rotateX: 0, rotateY: 0, scale: 1 });
   const [copied, setCopied] = useState(false);
 
   const title = pickLocalized(vacancy.title, lang);
@@ -104,22 +101,6 @@ export function FloatingVacancyCard({
     lang
   );
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
-    const rect = cardRef.current?.getBoundingClientRect();
-    if (!rect) return;
-    const x = (e.clientX - rect.left) / rect.width - 0.5;
-    const y = (e.clientY - rect.top) / rect.height - 0.5;
-    setTilt({
-      rotateX: Number((-y * 5).toFixed(2)),
-      rotateY: Number((x * 5).toFixed(2)),
-      scale: 1.012,
-    });
-  };
-
-  const handleMouseLeave = () => {
-    setTilt({ rotateX: 0, rotateY: 0, scale: 1 });
-  };
-
   const handleShareClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
     const text = buildShareableVacancyText(vacancy, city, category, lang, vacancyNumber);
@@ -151,27 +132,8 @@ export function FloatingVacancyCard({
   };
 
   return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, y: 18 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.96 }}
-      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-      className="vacancy-levitate h-full"
-      style={{
-        perspective: '1100px',
-      }}
-    >
-      <article
-        ref={cardRef}
-        onMouseMove={handleMouseMove}
-        onMouseLeave={handleMouseLeave}
-        style={{
-          transform: `rotateX(${tilt.rotateX}deg) rotateY(${tilt.rotateY}deg) scale3d(${tilt.scale}, ${tilt.scale}, 1)`,
-          transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
-        }}
-        className="vacancy-card-surface group relative flex h-full flex-col justify-between rounded-2xl p-6 text-left"
-      >
+    <div className="vacancy-levitate cv-auto h-full">
+      <article className="vacancy-card-surface group relative flex h-full flex-col justify-between rounded-2xl p-6 text-left">
         <div>
           {/* Clean top location, category & active vacancy number */}
           <div className="flex items-start justify-between gap-2">
@@ -352,6 +314,6 @@ export function FloatingVacancyCard({
           </button>
         </div>
       </article>
-    </motion.div>
+    </div>
   );
-}
+});
