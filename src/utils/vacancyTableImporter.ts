@@ -312,6 +312,43 @@ const CZECH_LITHUANIA_EU_HUBS: CityHubDef[] = [
     city: { id: 'be-bruges', countryCode: 'BE', name: { ru: 'Брюгге', ua: 'Брюгге', pl: 'Brugia' } },
     keywords: ['брюгге', 'brugge', 'bruges', 'brugi', 'остенде', 'остенд', 'oostende', 'ostend', 'зебрюгге', 'zeebrugge', 'кнокке', 'knokke'],
   },
+  // Netherlands
+  {
+    id: 'nl-amsterdam',
+    countryCode: 'NL',
+    city: { id: 'nl-amsterdam', countryCode: 'NL', name: { ru: 'Амстердам', ua: 'Амстердам', pl: 'Amsterdam' } },
+    keywords: ['амстердам', 'amsterdam', 'схипхол', 'schiphol', 'харлем', 'haarlem', 'зандом', 'заандам', 'zaandam', 'алмере', 'almere', 'хофддорп', 'hoofddorp', 'алсмер', 'aalsmeer', 'лелистад', 'lelystad', 'алкмар', 'alkmaar', 'хилверсюм', 'hilversum', 'гронинген', 'groningen'],
+  },
+  {
+    id: 'nl-rotterdam',
+    countryCode: 'NL',
+    city: { id: 'nl-rotterdam', countryCode: 'NL', name: { ru: 'Роттердам', ua: 'Роттердам', pl: 'Rotterdam' } },
+    keywords: ['роттердам', 'rotterdam', 'схидам', 'schiedam', 'влардинген', 'vlaardingen', 'дордрехт', 'dordrecht', 'барендрехт', 'barendrecht', 'риддеркерк', 'ridderkerk', 'гауда', 'gouda', 'масслёйс', 'maassluis', 'блейсвейк', 'bleiswijk'],
+  },
+  {
+    id: 'nl-the-hague',
+    countryCode: 'NL',
+    city: { id: 'nl-the-hague', countryCode: 'NL', name: { ru: 'Гаага', ua: 'Гаага', pl: 'Haga' } },
+    keywords: ['гааг', 'hague', 'den haag', 'haga', 'делфт', 'дельфт', 'delft', 'зутермер', 'zoetermeer', 'лейден', 'leiden', 'вестланд', 'westland', 'наалдвейк', 'naaldwijk', 'рейсвейк', 'rijswijk'],
+  },
+  {
+    id: 'nl-utrecht',
+    countryCode: 'NL',
+    city: { id: 'nl-utrecht', countryCode: 'NL', name: { ru: 'Утрехт', ua: 'Утрехт', pl: 'Utrecht' } },
+    keywords: ['утрехт', 'utrecht', 'амерсфорт', 'amersfoort', 'ньювегейн', 'nieuwegein', 'зейст', 'zeist', 'вурден', 'woerden', 'арнем', 'arnhem', 'неймеген', 'nijmegen', 'апелдорн', 'apeldoorn', 'зволле', 'zwolle'],
+  },
+  {
+    id: 'nl-eindhoven',
+    countryCode: 'NL',
+    city: { id: 'nl-eindhoven', countryCode: 'NL', name: { ru: 'Эйндховен', ua: 'Ейндховен', pl: 'Eindhoven' } },
+    keywords: ['эйндховен', 'ейндховен', 'eindhoven', 'венло', 'venlo', 'хелмонд', 'helmond', 'велдховен', 'veldhoven', 'маастрихт', 'maastricht', 'рурмонд', 'roermond', 'веерт', 'weert', 'ситтард', 'sittard', 'херлен', 'heerlen', 'венрай', 'venray'],
+  },
+  {
+    id: 'nl-tilburg',
+    countryCode: 'NL',
+    city: { id: 'nl-tilburg', countryCode: 'NL', name: { ru: 'Тилбург', ua: 'Тілбург', pl: 'Tilburg' } },
+    keywords: ['тилбург', 'тілбург', 'tilburg', 'бреда', 'breda', 'валвейк', 'waalwijk', 'ден босх', 'хертогенбос', 'den bosch', 'hertogenbosch', 'осс', 'oss', 'розендал', 'roosendaal', 'берген-оп-зом', 'bergen op zoom', 'остерхаут', 'oosterhout'],
+  },
 ];
 
 const EUROPEAN_HUBS: CityHubDef[] = [...POLISH_HUBS, ...CZECH_LITHUANIA_EU_HUBS];
@@ -321,6 +358,7 @@ const COUNTRY_CAPITAL_HUB: Record<CountryCode, CityHubDef> = {
   CZ: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'cz-prague')!,
   LT: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'lt-vilnius')!,
   BE: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'be-brussels')!,
+  NL: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'nl-amsterdam')!,
   DE: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'de-berlin')!,
   ES: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'es-madrid')!,
   FR: CZECH_LITHUANIA_EU_HUBS.find((h) => h.id === 'fr-paris')!,
@@ -349,6 +387,13 @@ export function detectCountryFromText(text: string): CountryCode | null {
     )
   ) {
     return 'BE';
+  }
+  if (
+    /(?:нидерланд|нідерланд|голланд|netherlands|nederland|holland|holandi|(?<![a-zа-яё])nl(?![a-zа-яё])|амстердам|amsterdam|роттердам|rotterdam|гааг|den\s*haag|the\s*hague|(?<![a-zа-яё])haga(?![a-zа-яё])|утрехт|utrecht|эйндховен|ейндховен|eindhoven|тилбург|тілбург|tilburg|венло|venlo|бреда|breda|гронинген|groningen)/i.test(
+      low
+    )
+  ) {
+    return 'NL';
   }
   if (
     /(?:герман|німеч|niemc|deutsch|germany|(?<![a-zа-яё])de(?![a-zа-яё])|берлин|berlin|мюнхен|münchen|гамбург|hamburg|франкфурт|frankfurt)/i.test(
@@ -868,7 +913,7 @@ function extractSalaryLine(fullText: string, countryCode: CountryCode = 'PL'): s
     }
 
     // 2. Euro hourly rate (4..60 EUR)
-    if (hasEur || (['LT', 'BE', 'DE', 'ES', 'FR'].includes(countryCode) && !hasPln && !hasCzk && /в час|\/час|\/год|\/h\b|нетто|брутто|netto|brutto/i.test(clean))) {
+    if (hasEur || (['LT', 'BE', 'NL', 'DE', 'ES', 'FR'].includes(countryCode) && !hasPln && !hasCzk && /в час|\/час|\/год|\/h\b|нетто|брутто|netto|brutto/i.test(clean))) {
       const eurMatches = Array.from(
         clean.matchAll(/(?<![.,\d+%])(\d{1,2}(?:[.,]\d{1,2})?)(?=\s*(?:[-–—]|eur|€|евро|євро|нетто|брутто|netto|brutto|в час|\/час|\/год|\/h))/gi)
       ).map((m) => m[1]);
@@ -977,6 +1022,7 @@ function cleanExactTownForPublic(rawPlace: string): string {
     .replace(/,?\s*(?:чехия|чехія|чешская\s*республика|czechia|czech\s*republic|česko|cesko|czechy)/gi, '')
     .replace(/,?\s*(?:литва|lietuva|lithuania|litwa)/gi, '')
     .replace(/,?\s*(?:бельгия|бельгія|belgia|belgium|belgique|belgië)/gi, '')
+    .replace(/,?\s*(?:нидерланды|нідерланди|голландия|голландія|netherlands|nederland|holland|holandia)/gi, '')
     .replace(/,?\s*(?:германия|німеччина|niemcy|germany|deutschland)/gi, '')
     .replace(/,?\s*(?:испания|іспанія|hiszpania|spain|españa)/gi, '')
     .replace(/,?\s*(?:франция|франція|francja|france)/gi, '')
@@ -1339,6 +1385,7 @@ const COUNTRY_FALLBACK_TITLE: Record<CountryCode, string> = {
   CZ: 'Вакансия в Чехии',
   LT: 'Вакансия в Литве',
   BE: 'Вакансия в Бельгии',
+  NL: 'Вакансия в Нидерландах',
   DE: 'Вакансия в Германии',
   ES: 'Вакансия в Испании',
   FR: 'Вакансия во Франции',

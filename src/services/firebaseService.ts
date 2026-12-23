@@ -72,7 +72,7 @@ function sanitizeLocalized(text: LocalizedText, maxLen: number): LocalizedText {
 }
 
 const ALLOWED_DRIVER_CATEGORIES: DriverCategory[] = ['B', 'C', 'C+E', 'D', 'UDT'];
-const ALLOWED_COUNTRIES: CountryCode[] = ['PL', 'CZ', 'LT', 'BE', 'DE', 'ES', 'FR'];
+const ALLOWED_COUNTRIES: CountryCode[] = ['PL', 'CZ', 'LT', 'BE', 'NL', 'DE', 'ES', 'FR'];
 const ALLOWED_APPLICANT_TYPES: ApplicantType[] = ['', 'man', 'woman', 'couple', 'two_people'];
 const ALLOWED_RELOCATION: RelocationReadiness[] = ['local_only', 'poland_wide', 'eu_wide'];
 const ALLOWED_LOCATIONS: CandidateLocation[] = ['in_poland', 'in_eu', 'in_ukraine'];

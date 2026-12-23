@@ -594,7 +594,8 @@ export default function App() {
         const missingCz = !config.cities.some((c) => c.countryCode === 'CZ');
         const missingLt = !config.cities.some((c) => c.countryCode === 'LT');
         const missingBe = !config.cities.some((c) => c.countryCode === 'BE');
-        if (hadNorway || missingCz || missingLt || missingBe) {
+        const missingNl = !config.cities.some((c) => c.countryCode === 'NL');
+        if (hadNorway || missingCz || missingLt || missingBe || missingNl) {
           cloudCitiesNeedSyncRef.current = true;
         }
       }
@@ -974,6 +975,7 @@ export default function App() {
           : countryCode === 'DE' ||
               countryCode === 'LT' ||
               countryCode === 'BE' ||
+              countryCode === 'NL' ||
               countryCode === 'ES' ||
               countryCode === 'FR'
             ? 'EUR'
@@ -1051,7 +1053,7 @@ export default function App() {
   }, [activeVacancies, cityById, lang]);
 
   const countryActiveCounts = useMemo(() => {
-    const counts: Record<CountryCode, number> = { PL: 0, CZ: 0, LT: 0, BE: 0, DE: 0, ES: 0, FR: 0 };
+    const counts: Record<CountryCode, number> = { PL: 0, CZ: 0, LT: 0, BE: 0, NL: 0, DE: 0, ES: 0, FR: 0 };
     activeVacancies.forEach((v) => {
       const city = cityById.get(v.cityId);
       const code = getCityCountryCode(city);

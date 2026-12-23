@@ -36,6 +36,11 @@ export const EUROPEAN_COUNTRIES: CountryInfo[] = [
     name: { ru: 'Бельгия', ua: 'Бельгія', pl: 'Belgia' },
   },
   {
+    code: 'NL',
+    flag: '🇳🇱',
+    name: { ru: 'Нидерланды', ua: 'Нідерланди', pl: 'Holandia' },
+  },
+  {
     code: 'DE',
     flag: '🇩🇪',
     name: { ru: 'Германия', ua: 'Німеччина', pl: 'Niemcy' },
@@ -86,6 +91,13 @@ export const DEFAULT_CZECH_LITHUANIA_CITIES: City[] = [
   { id: 'be-antwerp', countryCode: 'BE', name: { ru: 'Антверпен', ua: 'Антверпен', pl: 'Antwerpia' } },
   { id: 'be-ghent', countryCode: 'BE', name: { ru: 'Гент', ua: 'Гент', pl: 'Gandawa' } },
   { id: 'be-bruges', countryCode: 'BE', name: { ru: 'Брюгге', ua: 'Брюгге', pl: 'Brugia' } },
+  // Netherlands
+  { id: 'nl-amsterdam', countryCode: 'NL', name: { ru: 'Амстердам', ua: 'Амстердам', pl: 'Amsterdam' } },
+  { id: 'nl-rotterdam', countryCode: 'NL', name: { ru: 'Роттердам', ua: 'Роттердам', pl: 'Rotterdam' } },
+  { id: 'nl-the-hague', countryCode: 'NL', name: { ru: 'Гаага', ua: 'Гаага', pl: 'Haga' } },
+  { id: 'nl-utrecht', countryCode: 'NL', name: { ru: 'Утрехт', ua: 'Утрехт', pl: 'Utrecht' } },
+  { id: 'nl-eindhoven', countryCode: 'NL', name: { ru: 'Эйндховен', ua: 'Ейндховен', pl: 'Eindhoven' } },
+  { id: 'nl-tilburg', countryCode: 'NL', name: { ru: 'Тилбург', ua: 'Тілбург', pl: 'Tilburg' } },
 ];
 
 export const DEFAULT_EUROPEAN_EXTRA_CITIES: City[] = [
@@ -139,14 +151,16 @@ export function ensureEuropeanCities(cities: City[]): City[] {
     return result;
   }
 
-  // Always ensure core Czechia, Lithuania, and Belgium hub cities are present for existing databases
+  // Always ensure core Czechia, Lithuania, Belgium, and Netherlands hub cities are present for existing databases
   const hasCz = result.some((c) => c.countryCode === 'CZ');
   const hasLt = result.some((c) => c.countryCode === 'LT');
   const hasBe = result.some((c) => c.countryCode === 'BE');
+  const hasNl = result.some((c) => c.countryCode === 'NL');
   for (const extra of DEFAULT_CZECH_LITHUANIA_CITIES) {
     if (extra.countryCode === 'CZ' && hasCz) continue;
     if (extra.countryCode === 'LT' && hasLt) continue;
     if (extra.countryCode === 'BE' && hasBe) continue;
+    if (extra.countryCode === 'NL' && hasNl) continue;
     if (!existingIds.has(extra.id) && result.length < 120) {
       result.push(extra);
       existingIds.add(extra.id);

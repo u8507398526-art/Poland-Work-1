@@ -525,7 +525,7 @@ export const translations: Record<Language, TranslationDict> = {
     },
     footer: {
       rights: 'Официальная работа в Польше и в странах Евросоюза',
-      location: 'Польша · Чехия · Литва · Бельгия · Германия · Испания · Франция',
+      location: 'Польша · Чехия · Литва · Бельгия · Нидерланды · Германия · Испания · Франция',
       leaveResume: 'Оставить анкету в базу',
       adminAccess: 'Админ-панель (CRM)',
       rodoPolicyLink: 'Политика RODO',
@@ -534,7 +534,7 @@ export const translations: Record<Language, TranslationDict> = {
       titleApply: 'Отклик на вакансию',
       titleReserve: 'Анкета кандидата в базу',
       reserveHint:
-        'Заполняйте анкету, выбирайте страну (Польша, Чехия, Литва, Бельгия, Германия и др.) и указывайте город — вышлю вам все актуальные вакансии на сегодняшний день.',
+        'Заполняйте анкету, выбирайте страну (Польша, Чехия, Литва, Бельгия, Нидерланды, Германия и др.) и указывайте город — вышлю вам все актуальные вакансии на сегодняшний день.',
       selectedVacancy: 'Выбранная вакансия',
       fullName: 'Имя и фамилия',
       fullNamePlaceholder: 'Например: Александр Коваленко',
@@ -951,7 +951,7 @@ export const translations: Record<Language, TranslationDict> = {
     },
     footer: {
       rights: 'Офіційна робота в Польщі та країнах Євросоюзу',
-      location: 'Польща · Чехія · Литва · Бельгія · Німеччина · Іспанія · Франція',
+      location: 'Польща · Чехія · Литва · Бельгія · Нідерланди · Німеччина · Іспанія · Франція',
       leaveResume: 'Залишити анкету в базу',
       adminAccess: 'Адмін-панель (CRM)',
       rodoPolicyLink: 'Політика RODO',
@@ -960,7 +960,7 @@ export const translations: Record<Language, TranslationDict> = {
       titleApply: 'Відгук на вакансію',
       titleReserve: 'Анкета кандидата в базу',
       reserveHint:
-        'Заповнюйте анкету, обирайте країну (Польща, Чехія, Литва, Бельгія, Німеччина та ін.) і вказуйте місто — надішлю вам усі актуальні вакансії на сьогодні.',
+        'Заповнюйте анкету, обирайте країну (Польща, Чехія, Литва, Бельгія, Нідерланди, Німеччина та ін.) і вказуйте місто — надішлю вам усі актуальні вакансії на сьогодні.',
       selectedVacancy: 'Обрана вакансія',
       fullName: 'Ім’я та прізвище',
       fullNamePlaceholder: 'Наприклад: Олександр Коваленко',
@@ -1377,7 +1377,7 @@ export const translations: Record<Language, TranslationDict> = {
     },
     footer: {
       rights: 'Oficjalna praca w Polsce i krajach Unii Europejskiej',
-      location: 'Polska · Czechy · Litwa · Belgia · Niemcy · Hiszpania · Francja',
+      location: 'Polska · Czechy · Litwa · Belgia · Holandia · Niemcy · Hiszpania · Francja',
       leaveResume: 'Zostaw zgłoszenie w bazie',
       adminAccess: 'Panel admina (CRM)',
       rodoPolicyLink: 'Polityka RODO',
@@ -1386,7 +1386,7 @@ export const translations: Record<Language, TranslationDict> = {
       titleApply: 'Aplikacja na ofertę',
       titleReserve: 'Zgłoszenie kandydata do bazy',
       reserveHint:
-        'Wypełnij ankietę, wybierz kraj (Polska, Czechy, Litwa, Belgia, Niemcy i inne) oraz podaj miasto — wyślę Ci wszystkie aktualne oferty na dziś.',
+        'Wypełnij ankietę, wybierz kraj (Polska, Czechy, Litwa, Belgia, Holandia, Niemcy i inne) oraz podaj miasto — wyślę Ci wszystkie aktualne oferty na dziś.',
       selectedVacancy: 'Wybrana oferta',
       fullName: 'Imię i nazwisko',
       fullNamePlaceholder: 'Np. Aleksander Kowalenko',
