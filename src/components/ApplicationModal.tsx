@@ -57,6 +57,7 @@ import {
 import {
   CANDIDATE_DOCUMENT_OPTIONS,
   derivePrimaryDocumentStatus,
+  StudentStudyLocation,
 } from '../utils/documents';
 import { formatDayMonth, formatSpotsLeft } from '../utils/dateUtils';
 
@@ -93,6 +94,7 @@ interface SavedApplicationDraft {
   documentStatus?: DocumentStatus;
   documentFlags?: CandidateDocumentFlag[];
   isStudentUnder26?: boolean;
+  studentStudyLocation?: StudentStudyLocation;
   polishLevel?: PolishLevel;
   sanepid?: SanepidStatus;
   hasDriverLicense?: boolean;
@@ -388,6 +390,7 @@ export function ApplicationModal({
   const [experience, setExperience] = useState('');
   const [documentFlags, setDocumentFlags] = useState<CandidateDocumentFlag[]>(['pesel_ukr']);
   const [isStudentUnder26, setIsStudentUnder26] = useState(false);
+  const [studentStudyLocation, setStudentStudyLocation] = useState<StudentStudyLocation>('none');
   const [polishLevel, setPolishLevel] = useState<PolishLevel>('basic');
   const [sanepid, setSanepid] = useState<SanepidStatus>('no');
   const [hasDriverLicense, setHasDriverLicense] = useState(false);
@@ -415,6 +418,26 @@ export function ApplicationModal({
     () => derivePrimaryDocumentStatus(documentFlags),
     [documentFlags]
   );
+
+  const parsedAgeNumber = age.trim() ? Number(age) : null;
+  const isOver25 =
+    parsedAgeNumber !== null &&
+    Number.isFinite(parsedAgeNumber) &&
+    parsedAgeNumber >= 26;
+
+  const handleSelectStudentStudyLocation = (loc: StudentStudyLocation) => {
+    setStudentStudyLocation(loc);
+    setIsStudentUnder26(loc !== 'none');
+  };
+
+  const handleAgeInputChange = (nextAge: string) => {
+    setAge(nextAge);
+    const num = nextAge.trim() ? Number(nextAge) : null;
+    if (num !== null && Number.isFinite(num) && num >= 26) {
+      setStudentStudyLocation('none');
+      setIsStudentUnder26(false);
+    }
+  };
 
   const isMultiFavoritesMode = !vacancy && favoriteVacancies.length > 0;
 
@@ -492,8 +515,22 @@ export function ApplicationModal({
       } else if (loadedDraft.documentStatus) {
         setDocumentFlags(legacyDocStatusToFlags(loadedDraft.documentStatus));
       }
-      if (typeof loadedDraft.isStudentUnder26 === 'boolean') {
+      const restoredAgeNum = loadedDraft.age?.trim() ? Number(loadedDraft.age) : null;
+      const restoredOver25 =
+        restoredAgeNum !== null && Number.isFinite(restoredAgeNum) && restoredAgeNum >= 26;
+      if (restoredOver25) {
+        setStudentStudyLocation('none');
+        setIsStudentUnder26(false);
+      } else if (
+        loadedDraft.studentStudyLocation === 'poland' ||
+        loadedDraft.studentStudyLocation === 'abroad' ||
+        loadedDraft.studentStudyLocation === 'none'
+      ) {
+        setStudentStudyLocation(loadedDraft.studentStudyLocation);
+        setIsStudentUnder26(loadedDraft.studentStudyLocation !== 'none');
+      } else if (typeof loadedDraft.isStudentUnder26 === 'boolean') {
         setIsStudentUnder26(loadedDraft.isStudentUnder26);
+        setStudentStudyLocation(loadedDraft.isStudentUnder26 ? 'poland' : 'none');
       }
       if (loadedDraft.polishLevel) setPolishLevel(loadedDraft.polishLevel);
       if (loadedDraft.sanepid) setSanepid(loadedDraft.sanepid);
@@ -625,7 +662,8 @@ export function ApplicationModal({
           experience,
           documentStatus,
           documentFlags,
-          isStudentUnder26,
+          isStudentUnder26: !isOver25 && studentStudyLocation !== 'none',
+          studentStudyLocation: isOver25 ? 'none' : studentStudyLocation,
           polishLevel,
           sanepid,
           hasDriverLicense,
@@ -668,6 +706,8 @@ export function ApplicationModal({
     documentStatus,
     documentFlags,
     isStudentUnder26,
+    studentStudyLocation,
+    isOver25,
     polishLevel,
     sanepid,
     hasDriverLicense,
@@ -701,6 +741,7 @@ export function ApplicationModal({
     setExperience('');
     setDocumentFlags(['pesel_ukr']);
     setIsStudentUnder26(false);
+    setStudentStudyLocation('none');
     setPolishLevel('basic');
     setSanepid('no');
     setHasDriverLicense(false);
@@ -977,7 +1018,8 @@ export function ApplicationModal({
         driverCategories: hasDriverLicense ? driverCategories : [],
         needsHousing,
         age: safeAge,
-        isStudentUnder26,
+        isStudentUnder26:
+          (safeAge === null || safeAge < 26) && studentStudyLocation !== 'none',
         excludedVacancyIds: interestedIds,
       };
 
@@ -988,6 +1030,10 @@ export function ApplicationModal({
           : cleanedReferredBy
             ? 'referral'
             : 'direct';
+
+      const eligibleStudentLocation: StudentStudyLocation =
+        safeAge !== null && safeAge >= 26 ? 'none' : studentStudyLocation;
+      const eligibleStudentFlag = eligibleStudentLocation !== 'none';
 
       await onSubmitCandidate({
         vacancyId: targetVacancyId,
@@ -1015,7 +1061,8 @@ export function ApplicationModal({
         experience: experience.trim(),
         documentStatus,
         documentFlags,
-        isStudentUnder26,
+        isStudentUnder26: eligibleStudentFlag,
+        studentStudyLocation: eligibleStudentLocation,
         polishLevel,
         sanepid,
         hasDriverLicense,
@@ -1771,7 +1818,7 @@ export function ApplicationModal({
                             min={18}
                             max={75}
                             value={age}
-                            onChange={(e) => setAge(e.target.value)}
+                            onChange={(e) => handleAgeInputChange(e.target.value)}
                             placeholder={dict.form.agePlaceholder}
                             className={`${inputBase} tabular-nums`}
                           />
@@ -1790,52 +1837,140 @@ export function ApplicationModal({
                         </div>
                       </div>
 
-                      {/* Student under 26 status toggle */}
-                      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-300/80 bg-emerald-50/70 px-4 py-3">
-                        <div className="min-w-0 flex-1">
-                          <span className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-950">
-                            <GraduationCap className="h-4 w-4 shrink-0 text-emerald-700" />
-                            <span>
-                              {lang === 'pl'
-                                ? 'Status studenta (do 26 lat)'
-                                : lang === 'ua'
-                                  ? 'Статус студента (до 26 років)'
-                                  : 'Статус студента (до 26 лет)'}
+                      {/* Student under 26 eligibility block (Polish law: only for ages < 26, studying in PL or Ukraine/abroad) */}
+                      {!isOver25 && (
+                        <div className="space-y-3 rounded-2xl border border-emerald-300/80 bg-emerald-50/75 p-4">
+                          <div>
+                            <span className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-950">
+                              <GraduationCap className="h-4 w-4 shrink-0 text-emerald-700" />
+                              <span>
+                                {lang === 'pl'
+                                  ? 'Czy uczysz się teraz? (status studenta do 26 lat)'
+                                  : lang === 'ua'
+                                    ? 'Чи навчаєтесь ви зараз? (статус студента до 26 років)'
+                                    : 'Учитесь ли вы сейчас? (статус студента до 26 лет)'}
+                              </span>
                             </span>
-                          </span>
-                          <p className="mt-0.5 text-[11px] font-medium text-emerald-800">
-                            {lang === 'pl'
-                              ? 'Wyższa stawka netto w Polsce (bez ZUS i PIT-0)'
-                              : lang === 'ua'
-                                ? 'Вища ставка в Польщі (без ZUS + PIT-0)'
-                                : 'Выше ставка на руки в Польше (без ZUS + PIT-0)'}
-                          </p>
+                            <p className="mt-1 text-[11px] leading-relaxed font-medium text-emerald-900/90">
+                              {lang === 'pl'
+                                ? 'Zgodnie z polskim prawem ulga (wyższa stawka netto — 0% ZUS i PIT-0) przysługuje do 26 lat przy nauce na uczelni lub w szkole policealnej w Polsce albo w Ukrainie / innym kraju (dziennie lub zaocznie). Jeśli nie uczysz się nigdzie — status studenta nie przysługuje.'
+                                : lang === 'ua'
+                                  ? 'За польським законодавством пільга (вища ставка на руки — 0% ZUS і PIT-0) діє до 26 років при навчанні у ВНЗ чи поліцеальній школі в Польщі або в Україні / іншій країні (очно чи заочно). Якщо ніде не навчаєтесь — статус студента не надається.'
+                                  : 'По польскому законодательству льгота (ставка выше на руки — 0% ZUS и PIT-0) действует до 26 лет при учёбе в ВУЗе или полицеальной школе в Польше либо в Украине / другой стране (очно или заочно). Если нигде не учитесь — статус студента не положен.'}
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                            {(
+                              [
+                                {
+                                  code: 'none' as const,
+                                  title:
+                                    lang === 'pl'
+                                      ? 'Nie uczę się'
+                                      : lang === 'ua'
+                                        ? 'Ні, не навчаюсь'
+                                        : 'Нет, не учусь',
+                                  sub:
+                                    lang === 'pl'
+                                      ? 'Bez statusu studenta'
+                                      : lang === 'ua'
+                                        ? 'Без статусу студента'
+                                        : 'Без статуса студента',
+                                },
+                                {
+                                  code: 'poland' as const,
+                                  title:
+                                    lang === 'pl'
+                                      ? '🇵🇱 Uczę się w Polsce'
+                                      : lang === 'ua'
+                                        ? '🇵🇱 Навчаюсь у Польщі'
+                                        : '🇵🇱 Учусь в Польше',
+                                  sub:
+                                    lang === 'pl'
+                                      ? 'Uczelnia / szkoła policealna'
+                                      : lang === 'ua'
+                                        ? 'ВНЗ / поліцеальна школа'
+                                        : 'ВУЗ / полицеальная школа',
+                                },
+                                {
+                                  code: 'abroad' as const,
+                                  title:
+                                    lang === 'pl'
+                                      ? '🌍 Uczelnia w UA / innym kraju'
+                                      : lang === 'ua'
+                                        ? '🌍 ВНЗ в Україні / ін. країні'
+                                        : '🌍 ВУЗ в Украине / др. стране',
+                                  sub:
+                                    lang === 'pl'
+                                      ? 'Dziennie lub zaocznie'
+                                      : lang === 'ua'
+                                        ? 'Очно або заочно'
+                                        : 'Очно или заочно',
+                                },
+                              ] as const
+                            ).map((option) => {
+                              const active = studentStudyLocation === option.code;
+                              return (
+                                <button
+                                  key={option.code}
+                                  type="button"
+                                  onClick={() => handleSelectStudentStudyLocation(option.code)}
+                                  className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all ${
+                                    active
+                                      ? option.code === 'none'
+                                        ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                                        : 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                                      : 'border-emerald-300/80 bg-white/90 text-emerald-950 hover:border-emerald-500 hover:bg-white'
+                                  }`}
+                                >
+                                  <span className="text-xs font-extrabold">{option.title}</span>
+                                  <span
+                                    className={`mt-0.5 text-[10px] font-medium ${
+                                      active ? 'text-white/90' : 'text-emerald-800/80'
+                                    }`}
+                                  >
+                                    {option.sub}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {studentStudyLocation === 'poland' && (
+                            <p className="rounded-xl border border-emerald-400/70 bg-white/85 px-3 py-2 text-[11px] font-semibold text-emerald-900">
+                              {lang === 'pl'
+                                ? '✅ Przysługuje status studenta w Polsce (wyższa stawka bez ZUS i PIT-0). Potrzebna będzie legitymacja lub zaświadczenie z uczelni/szkoły.'
+                                : lang === 'ua'
+                                  ? '✅ Ви можете претендувати на статус студента в Польщі (вища ставка без ZUS і PIT-0). Знадобиться legitymacja або довідка з навчання.'
+                                  : '✅ Вы можете претендовать на статус студента в Польше (ставка выше — без ZUS и PIT-0). Понадобится legitymacja или справка с учёбы.'}
+                            </p>
+                          )}
+
+                          {studentStudyLocation === 'abroad' && (
+                            <p className="rounded-xl border border-emerald-400/70 bg-white/85 px-3 py-2 text-[11px] font-semibold text-emerald-900">
+                              {lang === 'pl'
+                                ? '✅ Według polskiego ZUS nauka na uczelni w Ukrainie lub innym kraju do 26 lat również daje pełną ulgę studenta! Potrzebne będzie aktualne zaświadczenie z uczelni + tłumaczenie na język polski.'
+                                : lang === 'ua'
+                                  ? '✅ За польським законодавством (ZUS) навчання у ВНЗ України чи іншої країни до 26 років також дає повну пільгу студента! Знадобиться актуальна довідка з ВНЗ + переклад польською.'
+                                  : '✅ По польскому закону (ZUS) учёба в ВУЗе Украины или другой страны до 26 лет также даёт полную льготу студента! Понадобится актуальная справка из ВУЗа + перевод на польский.'}
+                            </p>
+                          )}
+
+                          {studentStudyLocation === 'none' &&
+                            parsedAgeNumber !== null &&
+                            parsedAgeNumber >= 16 &&
+                            parsedAgeNumber < 26 && (
+                              <p className="rounded-xl border border-amber-900/15 bg-white/75 px-3 py-1.5 text-[11px] font-medium text-[#5B3E82]">
+                                {lang === 'pl'
+                                  ? 'ℹ️ Bez nauki status studenta nie przysługuje (do 26 lat obowiązuje jednak ulga podatkowa PIT-0).'
+                                  : lang === 'ua'
+                                    ? 'ℹ️ Без навчання статус студента не оформлюється (але до 26 років діє податкова пільга PIT-0).'
+                                    : 'ℹ️ Без учёбы статус студента не оформляется (но до 26 лет сохраняется налоговая льгота PIT-0).'}
+                              </p>
+                            )}
                         </div>
-                        <div className="inline-flex shrink-0 rounded-xl border border-emerald-400/60 bg-white/90 p-1">
-                          <button
-                            type="button"
-                            onClick={() => setIsStudentUnder26(true)}
-                            className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                              isStudentUnder26
-                                ? 'bg-emerald-600 text-white shadow-xs'
-                                : 'text-emerald-900 hover:bg-emerald-50'
-                            }`}
-                          >
-                            {dict.form.yes}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setIsStudentUnder26(false)}
-                            className={`rounded-lg px-3.5 py-1.5 text-xs font-bold transition-colors ${
-                              !isStudentUnder26
-                                ? 'bg-[#9333EA] text-white shadow-xs'
-                                : 'text-[#5B3E82] hover:bg-purple-50'
-                            }`}
-                          >
-                            {dict.form.no}
-                          </button>
-                        </div>
-                      </div>
+                      )}
 
                       {/* Extended Multi-select Documents Block */}
                       <div className="rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/70 p-4">

@@ -221,6 +221,7 @@ export interface Candidate {
   documentStatus: DocumentStatus;
   documentFlags?: CandidateDocumentFlag[];
   isStudentUnder26?: boolean;
+  studentStudyLocation?: 'none' | 'poland' | 'abroad';
   polishLevel: PolishLevel;
   sanepid: SanepidStatus;
   hasDriverLicense: boolean;

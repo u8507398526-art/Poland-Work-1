@@ -53,6 +53,8 @@ import { formatDayMonth, formatSpotsLeft } from '../../utils/dateUtils';
 import {
   evaluateEuDocumentCompatibility,
   formatCandidateDocuments,
+  formatStudentStatusBadge,
+  isEligibleStudentUnder26,
 } from '../../utils/documents';
 import { buildVacancyDirectUrl } from '../../utils/postGenerator';
 import { extractVacancyCalculatorPreset } from '../../utils/vacancySalaryParser';
@@ -706,18 +708,26 @@ export function VacancyMatchModal({
     }
 
     // 7e. Student <26 & PIT-0 bonus
+    const eligibleStudent = isEligibleStudentUnder26(cand);
+    const studentBadge = formatStudentStatusBadge(cand, lang);
     if (
-      (cand.isStudentUnder26 || (cand.age !== null && cand.age < 26)) &&
+      (eligibleStudent || (cand.age !== null && cand.age < 26)) &&
       v.hasPit0Bonus
     ) {
-      score += 14;
+      score += eligibleStudent ? 16 : 10;
       badges.push({
-        label: cand.isStudentUnder26
-          ? lang === 'pl'
-            ? '🎓 Student <26 (wyższa stawka / PIT-0)'
-            : lang === 'ua'
-              ? '🎓 Студент <26 (вища ставка / PIT-0)'
-              : '🎓 Студент <26 (выше ставка / PIT-0)'
+        label: eligibleStudent
+          ? cand.studentStudyLocation === 'abroad'
+            ? lang === 'pl'
+              ? `🎓 ${studentBadge} (0% ZUS + PIT-0 · potrzebne zaświadczenie)`
+              : lang === 'ua'
+                ? `🎓 ${studentBadge} (0% ZUS + PIT-0 · потрібна довідка)`
+                : `🎓 ${studentBadge} (0% ZUS + PIT-0 · нужна справка)`
+            : lang === 'pl'
+              ? `🎓 ${studentBadge} (wyższa stawka · 0% ZUS + PIT-0)`
+              : lang === 'ua'
+                ? `🎓 ${studentBadge} (вища ставка · 0% ZUS + PIT-0)`
+                : `🎓 ${studentBadge} (выше ставка · 0% ZUS + PIT-0)`
           : `✨ ${ui.pit0Bonus}`,
         tone: 'positive',
       });
@@ -1157,10 +1167,10 @@ export function VacancyMatchModal({
                         {candidate.age} {candidate.age < 26 ? '· PIT-0' : ''}
                       </span>
                     )}
-                    {candidate.isStudentUnder26 && (
+                    {isEligibleStudentUnder26(candidate) && (
                       <span className="inline-flex items-center gap-1 rounded-md border border-emerald-400 bg-emerald-50 px-2 py-0.5 text-xs font-extrabold text-emerald-900">
                         <GraduationCap className="h-3.5 w-3.5" />
-                        <span>{lang === 'pl' ? 'Student <26' : 'Студент <26'}</span>
+                        <span>{formatStudentStatusBadge(candidate, lang)}</span>
                       </span>
                     )}
                   </div>

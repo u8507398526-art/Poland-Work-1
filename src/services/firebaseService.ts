@@ -242,6 +242,20 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
     )
   ).slice(0, 50);
 
+  const rawStudyLoc = c.studentStudyLocation;
+  const cleanedStudentStudyLocation: 'none' | 'poland' | 'abroad' =
+    clampedAge !== null && clampedAge >= 26
+      ? 'none'
+      : rawStudyLoc === 'poland' || rawStudyLoc === 'abroad' || rawStudyLoc === 'none'
+        ? rawStudyLoc
+        : c.isStudentUnder26
+          ? 'poland'
+          : 'none';
+  const cleanedIsStudentUnder26 =
+    clampedAge !== null && clampedAge >= 26
+      ? false
+      : cleanedStudentStudyLocation !== 'none';
+
   return {
     id,
     createdAt: clamp(c.createdAt || new Date().toISOString(), 64),
@@ -276,7 +290,8 @@ export function sanitizeCandidatePayload(c: Candidate): Candidate {
     experience: clamp(c.experience, 2000),
     documentStatus: c.documentStatus,
     documentFlags: cleanedDocumentFlags,
-    isStudentUnder26: Boolean(c.isStudentUnder26),
+    isStudentUnder26: cleanedIsStudentUnder26,
+    studentStudyLocation: cleanedStudentStudyLocation,
     polishLevel: c.polishLevel,
     sanepid: c.sanepid,
     hasDriverLicense: Boolean(c.hasDriverLicense),
@@ -548,6 +563,12 @@ export function subscribeCandidates(
               ? raw.documentFlags.filter((flag) => ALLOWED_DOCUMENT_FLAGS.includes(flag))
               : [],
             isStudentUnder26: Boolean(raw.isStudentUnder26),
+            studentStudyLocation:
+              raw.studentStudyLocation === 'poland' ||
+              raw.studentStudyLocation === 'abroad' ||
+              raw.studentStudyLocation === 'none'
+                ? raw.studentStudyLocation
+                : undefined,
             offeredVacancyIds: Array.isArray(raw.offeredVacancyIds)
               ? raw.offeredVacancyIds.filter((id): id is string => typeof id === 'string')
               : [],
@@ -1123,6 +1144,7 @@ export async function updateCandidateInCloud(candidate: Candidate): Promise<void
       documentStatus: clean.documentStatus,
       documentFlags: clean.documentFlags || [],
       isStudentUnder26: Boolean(clean.isStudentUnder26),
+      studentStudyLocation: clean.studentStudyLocation || 'none',
       documentExpiryDate: clean.documentExpiryDate,
       documentExpiryType: clean.documentExpiryType,
       nextCallDate: clean.nextCallDate,

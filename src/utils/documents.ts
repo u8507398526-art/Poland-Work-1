@@ -276,3 +276,98 @@ export function evaluateEuDocumentCompatibility(
 
   return { status: 'neutral', scoreDelta: 0 };
 }
+
+export type StudentStudyLocation = 'none' | 'poland' | 'abroad';
+
+export const ALLOWED_STUDENT_STUDY_LOCATIONS: StudentStudyLocation[] = [
+  'none',
+  'poland',
+  'abroad',
+];
+
+export function getEffectiveStudentStudyLocation(
+  candidate: Pick<Candidate, 'age' | 'isStudentUnder26' | 'studentStudyLocation'>
+): StudentStudyLocation {
+  if (candidate.age !== null && candidate.age >= 26) {
+    return 'none';
+  }
+  if (
+    candidate.studentStudyLocation === 'poland' ||
+    candidate.studentStudyLocation === 'abroad' ||
+    candidate.studentStudyLocation === 'none'
+  ) {
+    return candidate.studentStudyLocation;
+  }
+  return candidate.isStudentUnder26 ? 'poland' : 'none';
+}
+
+export function isEligibleStudentUnder26(
+  candidate: Pick<Candidate, 'age' | 'isStudentUnder26' | 'studentStudyLocation'>
+): boolean {
+  if (candidate.age !== null && candidate.age >= 26) {
+    return false;
+  }
+  if (candidate.studentStudyLocation === 'poland' || candidate.studentStudyLocation === 'abroad') {
+    return true;
+  }
+  if (candidate.studentStudyLocation === 'none') {
+    return false;
+  }
+  return Boolean(candidate.isStudentUnder26);
+}
+
+export function formatStudentStatusBadge(
+  candidate: Pick<Candidate, 'age' | 'isStudentUnder26' | 'studentStudyLocation'>,
+  lang: Language
+): string {
+  if (!isEligibleStudentUnder26(candidate)) return '';
+  if (candidate.studentStudyLocation === 'abroad') {
+    return lang === 'pl'
+      ? 'Student <26 (uczelnia zagr.)'
+      : lang === 'ua'
+        ? 'Студент <26 (ВНЗ загр.)'
+        : 'Студент <26 (ВУЗ загр.)';
+  }
+  if (candidate.studentStudyLocation === 'poland') {
+    return lang === 'pl' ? 'Student <26 (PL)' : 'Студент <26 (PL)';
+  }
+  return lang === 'pl' ? 'Student <26' : 'Студент <26';
+}
+
+export function formatStudentStatusSummary(
+  candidate: Pick<Candidate, 'age' | 'isStudentUnder26' | 'studentStudyLocation'>,
+  lang: Language
+): string {
+  if (isEligibleStudentUnder26(candidate)) {
+    if (candidate.studentStudyLocation === 'abroad') {
+      return lang === 'pl'
+        ? 'Tak — uczelnia za granicą / w Ukrainie (wymagane zaświadczenie + tłumaczenie; 0% ZUS + PIT-0)'
+        : lang === 'ua'
+          ? 'Так — ВНЗ в Україні / іншій країні (потрібна довідка з ВНЗ + переклад; 0% ZUS + PIT-0)'
+          : 'Да — ВУЗ в Украине / другой стране (нужна справка из ВУЗа + перевод; 0% ZUS + PIT-0)';
+    }
+    if (candidate.studentStudyLocation === 'poland') {
+      return lang === 'pl'
+        ? 'Tak — uczelnia / szkoła w Polsce (legitymacja lub zaświadczenie; 0% ZUS + PIT-0)'
+        : lang === 'ua'
+          ? 'Так — ВНЗ / поліцеальна школа в Польщі (legitymacja або довідка; 0% ZUS + PIT-0)'
+          : 'Да — ВУЗ / полицеальная школа в Польше (legitymacja или справка; 0% ZUS + PIT-0)';
+    }
+    return lang === 'pl'
+      ? 'Tak (0% ZUS + PIT-0)'
+      : lang === 'ua'
+        ? 'Так (0% ZUS + PIT-0)'
+        : 'Да (0% ZUS + PIT-0)';
+  }
+
+  if (candidate.age !== null && candidate.age < 26) {
+    return lang === 'pl'
+      ? 'Nie uczy się — brak statusu studenta (do 26 lat tylko PIT-0, bez zwolnienia z ZUS)'
+      : lang === 'ua'
+        ? 'Не навчається — без статусу студента (до 26 років лише PIT-0, без звільнення від ZUS)'
+        : 'Не учится — без статуса студента (до 26 лет только PIT-0, без льготы ZUS)';
+  }
+
+  return '';
+}
+

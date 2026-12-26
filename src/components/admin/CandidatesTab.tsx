@@ -71,7 +71,12 @@ import {
   CANDIDATE_DOCUMENT_OPTIONS,
   derivePrimaryDocumentStatus,
   formatCandidateDocuments,
+  formatStudentStatusBadge,
+  formatStudentStatusSummary,
   getEffectiveDocumentFlags,
+  getEffectiveStudentStudyLocation,
+  isEligibleStudentUnder26,
+  StudentStudyLocation,
 } from '../../utils/documents';
 import { LEAD_CHANNELS, getLeadSourceLabel } from '../../utils/leadSource';
 import { buildArrivalMemoText } from '../../utils/arrivalMemo';
@@ -335,8 +340,8 @@ function buildAgencyCandidateSummary(
     relocation ? `• ${labels.relocation}: ${relocation}` : '',
     spheres !== '—' ? `• ${labels.spheres}: ${spheres}` : '',
     `• ${labels.docs}: ${formatCandidateDocuments(c, targetLang, t.documentStatuses)}`,
-    c.isStudentUnder26
-      ? `• ${targetLang === 'pl' ? 'Status studenta (<26)' : targetLang === 'ua' ? 'Статус студента (<26)' : 'Статус студента (<26)'}: ${t.form.yes}`
+    formatStudentStatusSummary(c, targetLang)
+      ? `• ${targetLang === 'pl' ? 'Status studenta (<26)' : targetLang === 'ua' ? 'Статус студента (<26)' : 'Статус студента (<26)'}: ${formatStudentStatusSummary(c, targetLang)}`
       : '',
     `• ${labels.polish}: ${t.polishLevels[c.polishLevel]}`,
     `• ${labels.sanepid}: ${t.sanepidStatuses[c.sanepid]}`,
@@ -525,6 +530,8 @@ export function CandidatesTab({
   const [draftCitizenshipOther, setDraftCitizenshipOther] = useState('');
   const [draftDocumentFlags, setDraftDocumentFlags] = useState<CandidateDocumentFlag[]>([]);
   const [draftIsStudentUnder26, setDraftIsStudentUnder26] = useState(false);
+  const [draftStudentStudyLocation, setDraftStudentStudyLocation] =
+    useState<StudentStudyLocation>('none');
   const [draftExpiryDate, setDraftExpiryDate] = useState('');
   const [draftExpiryType, setDraftExpiryType] = useState<DocumentExpiryType>('work_visa');
   const [draftNextCallDate, setDraftNextCallDate] = useState('');
@@ -861,7 +868,9 @@ export function CandidatesTab({
       setDraftCitizenship(selectedCandidate.citizenship || '');
       setDraftCitizenshipOther(selectedCandidate.citizenshipOther || '');
       setDraftDocumentFlags(getEffectiveDocumentFlags(selectedCandidate));
-      setDraftIsStudentUnder26(Boolean(selectedCandidate.isStudentUnder26));
+      const effectiveStudyLoc = getEffectiveStudentStudyLocation(selectedCandidate);
+      setDraftStudentStudyLocation(effectiveStudyLoc);
+      setDraftIsStudentUnder26(effectiveStudyLoc !== 'none');
       setDraftExpiryDate(selectedCandidate.documentExpiryDate);
       setDraftExpiryType(selectedCandidate.documentExpiryType || 'work_visa');
       setDraftNextCallDate(selectedCandidate.nextCallDate || '');
@@ -1220,6 +1229,7 @@ export function CandidatesTab({
         documentFlags: nextFlags,
         documentStatus: derivePrimaryDocumentStatus(nextFlags),
         isStudentUnder26: draftIsStudentUnder26,
+        studentStudyLocation: draftStudentStudyLocation,
         documentExpiryDate: draftExpiryDate,
         documentExpiryType: draftExpiryType,
         nextCallDate: draftNextCallDate,
@@ -1228,8 +1238,10 @@ export function CandidatesTab({
     }
   };
 
-  const handleToggleDraftStudentUnder26 = (value: boolean) => {
-    setDraftIsStudentUnder26(value);
+  const handleSelectDraftStudentLocation = (loc: StudentStudyLocation) => {
+    const eligible = loc !== 'none';
+    setDraftStudentStudyLocation(loc);
+    setDraftIsStudentUnder26(eligible);
     if (selectedCandidate) {
       onUpdateCandidate({
         ...selectedCandidate,
@@ -1241,7 +1253,8 @@ export function CandidatesTab({
           draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim().slice(0, 80) : '',
         documentFlags: draftDocumentFlags,
         documentStatus: derivePrimaryDocumentStatus(draftDocumentFlags),
-        isStudentUnder26: value,
+        isStudentUnder26: eligible,
+        studentStudyLocation: loc,
         documentExpiryDate: draftExpiryDate,
         documentExpiryType: draftExpiryType,
         nextCallDate: draftNextCallDate,
@@ -1260,6 +1273,7 @@ export function CandidatesTab({
         documentFlags: draftDocumentFlags,
         documentStatus: derivePrimaryDocumentStatus(draftDocumentFlags),
         isStudentUnder26: draftIsStudentUnder26,
+        studentStudyLocation: draftStudentStudyLocation,
       },
       categories,
       agencyCardLang,
@@ -1360,6 +1374,7 @@ export function CandidatesTab({
       documentFlags: draftDocumentFlags,
       documentStatus: derivePrimaryDocumentStatus(draftDocumentFlags),
       isStudentUnder26: draftIsStudentUnder26,
+      studentStudyLocation: draftStudentStudyLocation,
       documentExpiryDate: draftExpiryDate,
       documentExpiryType: draftExpiryType,
       nextCallDate: draftNextCallDate,
@@ -2191,12 +2206,12 @@ export function CandidatesTab({
                       <span>{c.currentCity || '—'}</span>
                       <span aria-hidden="true">·</span>
                       <span>{formatCandidateDocuments(c, lang, dict.documentStatuses, true)}</span>
-                      {c.isStudentUnder26 && (
+                      {isEligibleStudentUnder26(c) && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-1.5 py-0.5 text-[11px] font-extrabold text-emerald-800">
                             <GraduationCap className="h-3 w-3" />
-                            {lang === 'pl' ? 'Student <26' : 'Студент <26'}
+                            {formatStudentStatusBadge(c, lang)}
                           </span>
                         </>
                       )}
@@ -3062,24 +3077,74 @@ export function CandidatesTab({
                           ? 'Документи кандидата'
                           : 'Документы кандидата'}
                     </span>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-900">
                         <GraduationCap className="h-3.5 w-3.5 text-emerald-700" />
                         {lang === 'pl' ? 'Student <26:' : 'Студент <26:'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleToggleDraftStudentUnder26(!draftIsStudentUnder26)}
-                        className={`rounded-lg border px-2 py-0.5 text-[11px] font-extrabold transition-colors ${
-                          draftIsStudentUnder26
-                            ? 'border-emerald-600 bg-emerald-600 text-white'
-                            : 'border-amber-900/20 bg-white text-[#5B3E82] hover:border-emerald-400'
-                        }`}
-                      >
-                        {draftIsStudentUnder26 ? dict.form.yes : dict.form.no}
-                      </button>
+                      {selectedCandidate.age !== null && selectedCandidate.age >= 26 ? (
+                        <span className="rounded-lg border border-amber-900/15 bg-white/80 px-2 py-0.5 text-[11px] font-semibold text-[#6B4C8A]">
+                          {lang === 'pl'
+                            ? `Wiek ${selectedCandidate.age} (ulga nie przysługuje)`
+                            : lang === 'ua'
+                              ? `Вік ${selectedCandidate.age} (пільга не діє)`
+                              : `Возраст ${selectedCandidate.age} (льгота не действует)`}
+                        </span>
+                      ) : (
+                        <div className="inline-flex flex-wrap items-center gap-1">
+                          {(
+                            [
+                              {
+                                code: 'none' as const,
+                                label: lang === 'pl' ? 'Nie' : lang === 'ua' ? 'Ні' : 'Нет',
+                              },
+                              {
+                                code: 'poland' as const,
+                                label: lang === 'pl' ? '🇵🇱 PL' : '🇵🇱 Польша',
+                              },
+                              {
+                                code: 'abroad' as const,
+                                label:
+                                  lang === 'pl'
+                                    ? '🌍 UA / zagr.'
+                                    : lang === 'ua'
+                                      ? '🌍 UA / загр.'
+                                      : '🌍 UA / загр.',
+                              },
+                            ] as const
+                          ).map((opt) => {
+                            const active = draftStudentStudyLocation === opt.code;
+                            return (
+                              <button
+                                key={opt.code}
+                                type="button"
+                                onClick={() => handleSelectDraftStudentLocation(opt.code)}
+                                className={`rounded-lg border px-2 py-0.5 text-[11px] font-extrabold transition-colors ${
+                                  active
+                                    ? opt.code === 'none'
+                                      ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                                      : 'border-emerald-600 bg-emerald-600 text-white'
+                                    : 'border-amber-900/20 bg-white text-[#5B3E82] hover:border-emerald-400'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
+                  {draftStudentStudyLocation === 'abroad' &&
+                    (selectedCandidate.age === null || selectedCandidate.age < 26) && (
+                      <p className="rounded-xl border border-emerald-300/80 bg-emerald-50/90 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900">
+                        {lang === 'pl'
+                          ? '📄 Uczelnia za granicą (UA / inny kraj): poproś o aktualne zaświadczenie z uczelni + tłumaczenie na PL — ulga 0% ZUS + PIT-0 obowiązuje.'
+                          : lang === 'ua'
+                            ? '📄 Іноземний ВНЗ (Україна / ін. країна): запросіть актуальну довідку з ВНЗ + переклад польською — пільга 0% ZUS + PIT-0 діє.'
+                            : '📄 Иностранный ВУЗ (Украина / др. страна): запросите актуальную справку из ВУЗа + перевод на польский — льгота 0% ZUS + PIT-0 действует.'}
+                      </p>
+                    )}
                   <div className="flex flex-wrap gap-1.5">
                     {CANDIDATE_DOCUMENT_OPTIONS.map((opt) => {
                       const active = draftDocumentFlags.includes(opt.code);
@@ -4007,12 +4072,21 @@ export function CandidatesTab({
                           dict.documentStatuses
                         )}
                       </p>
-                      {draftIsStudentUnder26 && (
-                        <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800">
-                          <GraduationCap className="h-3 w-3" />
-                          {lang === 'pl' ? 'Student <26 (PIT-0)' : 'Студент <26 (PIT-0)'}
-                        </span>
-                      )}
+                      {draftIsStudentUnder26 &&
+                        (selectedCandidate.age === null || selectedCandidate.age < 26) && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[11px] font-extrabold text-emerald-800">
+                            <GraduationCap className="h-3 w-3" />
+                            {formatStudentStatusBadge(
+                              {
+                                age: selectedCandidate.age,
+                                isStudentUnder26: draftIsStudentUnder26,
+                                studentStudyLocation: draftStudentStudyLocation,
+                              },
+                              lang
+                            )}{' '}
+                            (0% ZUS + PIT-0)
+                          </span>
+                        )}
                     </div>
                     <div>
                       <span className="text-[#6B4C8A]">{dict.form.polishLevel}</span>
