@@ -5,7 +5,9 @@ import {
   City,
   CountryCode,
   DriverCategory,
+  LocalizedText,
   Vacancy,
+  VacancyLocationRequirement,
   VacancyPolishRequirement,
   VacancyShiftType,
   VacancyStatus,
@@ -13,6 +15,7 @@ import {
   VacancyTemperatureType,
   VacancyWorkHours,
 } from '../types';
+import { getCountryByCode } from '../services/storageService';
 
 export interface SpreadsheetSheet {
   name: string;
@@ -2228,3 +2231,437 @@ export function mapMatrixToImportedVacancies(
 
   return results;
 }
+
+export interface ParsedMessageVacancy {
+  title: LocalizedText;
+  salary: LocalizedText;
+  shortDescription: LocalizedText;
+  fullDescription: LocalizedText;
+  countryCode: CountryCode;
+  matchedCityId: string;
+  resolvedCityLabel: string;
+  matchedCategoryId: string;
+  tags: VacancyTag[];
+  nextArrivalDate: string;
+  spotsLeft: number | null;
+  requiresSanepid: boolean;
+  locationRequirement: VacancyLocationRequirement;
+  shiftType: VacancyShiftType;
+  workHours: VacancyWorkHours;
+  temperatureType: VacancyTemperatureType;
+  polishRequirement: VacancyPolishRequirement;
+  requiredDriverCategories: DriverCategory[];
+  hasPit0Bonus: boolean;
+  acceptedCitizenships: CitizenshipCode[];
+  acceptedCitizenshipOther: string;
+  factoryName: string;
+  maxAgeLimit: number | null;
+  detectedBadges: string[];
+}
+
+function escapeRegexChars(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function stripLeadingDecorators(line: string): string {
+  return line
+    .replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u200D•·▪▫—–\-*!#✅🔥⚡💼📍💰🏠📅👥🛂✨⭐️🚀📢]+\s*/gu, '')
+    .replace(/^(?:срочно|терміново|pilne|горящая|гаряча|новая вакансия|нова вакансія|вакансия|вакансія|oferta pracy|набор|набір)\s*[:!\-–—]?\s*/i, '')
+    .trim();
+}
+
+function extractLabeledLine(lines: string[], labelRegex: RegExp): string {
+  for (const rawLine of lines) {
+    const cleaned = rawLine
+      .replace(/^[\p{Emoji_Presentation}\p{Extended_Pictographic}\uFE0F\u200D•·▪▫\-*]+\s*/gu, '')
+      .trim();
+    const match = cleaned.match(labelRegex);
+    if (match && match[1]) {
+      return match[1].trim();
+    }
+  }
+  return '';
+}
+
+function stripRecruiterContactLines(text: string): string {
+  const lines = text.split(/\r?\n/);
+  const filtered = lines.filter((line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return true;
+    // Strip lines that are purely recruiter contact/CTA lines (phone, @username, messenger links)
+    const hasPhone = /(?:\+?\d[\d\s\-()]{7,}\d)/.test(trimmed);
+    const hasAtHandle = /(?:^|\s)@[a-zA-Z0-9_]{3,}/.test(trimmed);
+    const hasMessengerUrl = /(?:t\.me\/|wa\.me\/|viber:\/\/|whatsapp\.com)/i.test(trimmed);
+    const isContactCta =
+      /(?:писать|пишите|звонить|звоните|обращайтесь|контакты|контакт|телефон|вайбер|ватсап|телеграм|viber|whatsapp|telegram|подробности в лс|в личку|пишіть|телефонуйте|zadzwoń|napisz)/i.test(
+        trimmed
+      );
+    if ((hasPhone || hasAtHandle || hasMessengerUrl) && (isContactCta || trimmed.length < 95)) {
+      return false;
+    }
+    if (hasMessengerUrl) return false;
+    return true;
+  });
+  return filtered
+    .join('\n')
+    .replace(/(?:^|\s)@[a-zA-Z0-9_]{3,}/g, '')
+    .replace(/\+?\d[\d\s\-()]{8,}\d/g, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/**
+ * Instant deterministic parser for raw WhatsApp / Telegram / Viber coordinator vacancy messages.
+ * Works offline in <5ms, supports all 8 European countries (including NL), extracts salary, city,
+ * housing, gender/couples, arrival date, sanepid, shifts, age limit, and masks factory names for NDA.
+ */
+export function parseVacancyFromMessageText(
+  rawText: string,
+  cities: City[],
+  categories: Category[]
+): ParsedMessageVacancy {
+  const normalized = rawText.replace(/\r\n/g, '\n').trim();
+  const lines = normalized
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  // 1. Extract labeled snippets where available
+  const rawCityLine = extractLabeledLine(
+    lines,
+    /^(?:город|місто|локация|локація|место работы|місце роботи|lokalizacja|miasto|место)\s*[:\-–—]\s*(.+)$/i
+  );
+  const rawSalaryLine = extractLabeledLine(
+    lines,
+    /^(?:ставка|зарплата|оплата|зп|заработная плата|оплата труда|stawka|wynagrodzenie)\s*[:\-–—]\s*(.+)$/i
+  );
+  const rawFactoryLine = extractLabeledLine(
+    lines,
+    /^(?:завод|предприятие|підприємство|фабрика|фирма|фірма|компания|компанія|объект|об'єкт|zakład|firma|obiekt|склад)\s*[:\-–—]\s*(.+)$/i
+  );
+  const rawArrivalLine = extractLabeledLine(
+    lines,
+    /^(?:заезд|заїзд|приезд|приїзд|выход|вихід|старт|дата заезда|дата виходу|приjazd|przyjazd|start|termin)\s*[:\-–—]\s*(.+)$/i
+  );
+  const rawHousingLine = extractLabeledLine(
+    lines,
+    /^(?:жиль[её]|житло|проживание|проживання|zakwaterowanie|mieszkanie)\s*[:\-–—]\s*(.+)$/i
+  );
+  const rawAudienceLine = extractLabeledLine(
+    lines,
+    /^(?:кто нужен|хто потрібен|кандидаты|кандидати|требуются|потрібні|пол|стать|kogo szukamy|płeć)\s*[:\-–—]\s*(.+)$/i
+  );
+  const rawCitizenshipLine = extractLabeledLine(
+    lines,
+    /^(?:гражданство|громадянство|документы|документи|obywatelstwo|dokumenty|бер[её]м|приймаємо)\s*[:\-–—]\s*(.+)$/i
+  );
+  const rawAgeLine = extractLabeledLine(
+    lines,
+    /^(?:возраст|вік|wiek)\s*[:\-–—]\s*(.+)$/i
+  );
+  const rawSpotsLine = extractLabeledLine(
+    lines,
+    /^(?:места?|місць|місця|нужно|потрібно|осталось|залишилось|ilość miejsc|miejsca)\s*[:\-–—]\s*(.+)$/i
+  );
+
+  // 2. Detect Country & City (prefer explicit city line, fallback to full message)
+  const detectedCountry =
+    detectCountryFromText(rawCityLine) ||
+    detectCountryFromText(normalized) ||
+    'PL';
+  const cityResolution = resolveCityForRow(
+    rawCityLine || normalized.slice(0, 450),
+    '',
+    normalized,
+    cities,
+    detectedCountry
+  );
+
+  // 3. Detect private factory/brand name (to store privately and mask from public text)
+  let factoryName = rawFactoryLine.replace(/[()«»"']/g, '').trim();
+  if (!factoryName) {
+    // Look for factory name in parentheses on the first 2 lines, e.g. "Склад одежды (Zalando)" or "Завод Bosch"
+    const headerSample = lines.slice(0, 2).join(' ');
+    const parenBrand = headerSample.match(/\(([A-ZА-ЯЁ][A-Za-zА-Яа-яЁё0-9&.\-\s]{2,32})\)/);
+    if (
+      parenBrand &&
+      parenBrand[1] &&
+      !/возле|около|рядом|под\s|район|біля|польш|нидерланд|герман|чех|литв|бельг|испан|франц|нетто|брутто|зл|eur|евро|м\/ж|мужч|женщ|пар/i.test(
+        parenBrand[1]
+      )
+    ) {
+      factoryName = parenBrand[1].trim();
+    } else {
+      const inlineBrand = headerSample.match(
+        /(?:завод|фабрика|склад|фирма|предприятие|zakład)\s+[«"']?([A-Z][A-Za-z0-9&.\-]{2,26}(?:\s+[A-Z][A-Za-z0-9&.\-]{2,20})?)[»"']?/i
+      );
+      if (inlineBrand && inlineBrand[1]) {
+        factoryName = inlineBrand[1].trim();
+      }
+    }
+  }
+  factoryName = factoryName.slice(0, 120);
+
+  // 4. Build clean public title from first meaningful non-label line
+  let rawTitleCandidate = '';
+  for (const line of lines.slice(0, 5)) {
+    const cleaned = stripLeadingDecorators(line);
+    if (!cleaned || cleaned.length < 4) continue;
+    // Skip pure metadata lines like "Город: Варшава" or "Ставка: 25 зл"
+    if (
+      /^(?:город|місто|локация|lokalizacja|ставка|зарплата|оплата|заезд|приезд|жиль[её]|житло|график|графік|возраст|вік|гражданство|документы|телефон|контакт)\s*[:\-–—]/i.test(
+        cleaned
+      )
+    ) {
+      continue;
+    }
+    rawTitleCandidate = cleaned;
+    break;
+  }
+
+  if (!rawTitleCandidate) {
+    rawTitleCandidate = COUNTRY_FALLBACK_TITLE[cityResolution.countryCode] || 'Вакансия в Европе';
+  }
+
+  // Mask factory name from title if detected
+  let publicTitle = rawTitleCandidate;
+  if (factoryName && factoryName.length >= 3) {
+    const factoryRe = new RegExp(`\\(?\\s*${escapeRegexChars(factoryName)}\\s*\\)?`, 'gi');
+    publicTitle = publicTitle.replace(factoryRe, ' ').replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').trim();
+  }
+  // Remove trailing price or city duplication if overly long
+  publicTitle = publicTitle
+    .replace(/\s*[-–—|]\s*$/, '')
+    .trim()
+    .slice(0, 120);
+  if (publicTitle.length < 4) {
+    publicTitle = COUNTRY_FALLBACK_TITLE[cityResolution.countryCode] || 'Вакансия';
+  }
+
+  // 5. Salary extraction (supports PLN & EUR)
+  const salaryInput = rawSalaryLine ? `Оплата:\n${rawSalaryLine}\n${normalized}` : normalized;
+  const salaryRu = extractSalaryLine(salaryInput, cityResolution.countryCode);
+  const localizedSalary = buildLocalizedSalary(salaryRu);
+
+  // 6. Category detection
+  const matchedCategoryId = detectCategoryId(publicTitle, normalized, categories);
+
+  // 7. Condition tags (housing, noExperience, men, women, couples, urgent)
+  const fullLower = normalized.toLowerCase();
+  const audienceHay = `${rawAudienceLine} ${normalized}`.toLowerCase();
+  const tagsSet = new Set<VacancyTag>();
+
+  if (
+    /мужчин|чоловік|mężczyzn|хлопц|парн|\bм\s*\/\s*ж\b|\bм,\s*ж\b|для\s*муж|мужч\b/i.test(
+      audienceHay
+    )
+  ) {
+    tagsSet.add('forMen');
+  }
+  if (
+    /женщин|жінк|жінок|kobiet|девуш|дівчат|\bм\s*\/\s*ж\b|\bм,\s*ж\b|для\s*жен|женщ\b/i.test(
+      audienceHay
+    )
+  ) {
+    tagsSet.add('forWomen');
+  }
+  if (/пар[аы]?\b|семейн|сімейн|для\s*пар|par[ay]?\b|м\/ж\/п/i.test(audienceHay)) {
+    tagsSet.add('forCouples');
+  }
+
+  const housingHay = `${rawHousingLine} ${normalized}`.toLowerCase();
+  const explicitlyNoHousing =
+    /жиль[её]\s*(?:не\s*предоставля|нет|сво[её])|житло\s*(?:не\s*нада|немає|своє)|без\s*жиль|без\s*житл|brak\s*zakwaterowania|на\s*сво[её]м\s*жиль/i.test(
+      housingHay
+    );
+  const mentionsHousing =
+    Boolean(rawHousingLine) ||
+    /(?:жиль[её]|житло|проживание|проживання|хостел|квартира|дом\s+для|zakwaterowanie|mieszkanie)/i.test(
+      housingHay
+    );
+  if (mentionsHousing && !explicitlyNoHousing) {
+    tagsSet.add('housing');
+  }
+
+  if (
+    /без\s*опыта|без\s*досвіду|bez\s*doświadczenia|обучают|навчаємо|обучение\s*на\s*месте|можно\s*без\s*опыта/i.test(
+      fullLower
+    )
+  ) {
+    tagsSet.add('noExperience');
+  }
+  if (/срочно|терміново|pilne|горящ|гаряч|на\s*завтра|на\s*уже|на\s*вже/i.test(fullLower)) {
+    tagsSet.add('urgent');
+  }
+
+  // 8. Arrival date & spots
+  let nextArrivalDate = parseArrivalDateToIso(rawArrivalLine);
+  if (!nextArrivalDate) {
+    const inlineArrival = normalized.match(
+      /(?:заезд|заїзд|приезд|приїзд|выход|вихід|старт|приjazd|przyjazd|с|з|od)\s*[:\-–—]?\s*(\d{1,2}[./-]\d{1,2}(?:[./-]\d{2,4})?|\d{1,2}\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр|січ|лют|берез|квіт|трав|черв|лип|серп|верес|жовт|листоп|груд|stycz|lut|marc|kwiet|maj|czerw|lip|sierp|wrześ|paździer|listop|grud)[а-яёіїєa-z]*)/i
+    );
+    if (inlineArrival && inlineArrival[1]) {
+      nextArrivalDate = parseArrivalDateToIso(inlineArrival[1]);
+    }
+  }
+
+  let spotsLeft = parseSpotsLeft(rawSpotsLine);
+  if (spotsLeft === null) {
+    const inlineSpots = normalized.match(
+      /(?:осталось|залишилось|нужно|потрібно|свободно|вільно|требуется)\s+(\d{1,2})\s*(?:мест|місц|чел|люд|муж|жен|пар|osób|miejsc)/i
+    );
+    if (inlineSpots && inlineSpots[1]) {
+      spotsLeft = parseInt(inlineSpots[1], 10);
+    }
+  }
+
+  // 9. Shifts, work hours, temperature, polish, sanepid, drivers, PIT-0, location, citizenships, age
+  let shiftType: VacancyShiftType = 'day_and_night';
+  if (/без\s*ноч|только\s*дневн|лише\s*денн|tylko\s*dzienn|1\s*смена/i.test(fullLower)) {
+    shiftType = 'day_only';
+  }
+
+  let workHours: VacancyWorkHours = 'flexible';
+  if (/10\s*[-–]\s*12|по\s*12\s*час|12\s*час|10\s*час|240|260|280|300\s*час/i.test(fullLower)) {
+    workHours = '10_12h';
+  } else if (/по\s*8\s*час|8\s*час/i.test(fullLower) && !/12\s*час/i.test(fullLower)) {
+    workHours = '8h';
+  }
+
+  let temperatureType: VacancyTemperatureType = 'warm';
+  if (
+    /(?:0°c|2-4°c|4[-–]8\s*°c|\+[2-9]\s*°|\+6\s*до\s*\+10|-18|-20|-25|морозил|замороз|холодн[а-я]*\s*(?:цех|склад)|прохлад|chłodni|mroźni)/i.test(
+      fullLower
+    )
+  ) {
+    temperatureType = 'cool';
+  }
+
+  let polishRequirement: VacancyPolishRequirement = 'none';
+  if (
+    /свободн[а-я\s]*польск|коммуникативн[а-я\s]*польск|разговорн[а-я\s]*польск|уровень\s*b1|komunikatywny\s*polski/i.test(
+      fullLower
+    )
+  ) {
+    polishRequirement = 'conversational';
+  } else if (
+    /(?:базов|минимальн|начальн|понимание)[а-я\s]*польск|уровень\s*a2|podstawowy\s*polski/i.test(
+      fullLower
+    ) &&
+    !/без\s*(?:знания\s*)?польск|польск[а-я\s]*не\s*(?:нужен|требует|обязател)/i.test(fullLower)
+  ) {
+    polishRequirement = 'basic';
+  }
+
+  const requiresSanepid =
+    /(?:санитарн[а-я]*\s*книж|санкниж|санэпид|санпін|sanepid|сальмонелл)/i.test(fullLower) &&
+    !/(?:без\s*сан|санкниж[а-я\s]*не\s*(?:нужн|требует)|sanepid[a-z\s]*nie\s*wymag)/i.test(
+      fullLower
+    );
+
+  const driverSet = new Set<DriverCategory>();
+  if (/\budt\b|погрузчик|кар[аы]\b|wózek\s*widłowy/i.test(normalized)) driverSet.add('UDT');
+  if (/категори[ия]\s*b\b|кат\.?\s*b\b|права\s*(?:кат\.?\s*)?b\b|prawo\s*jazdy\s*(?:kat\.?\s*)?b\b/i.test(fullLower)) {
+    driverSet.add('B');
+  }
+  if (/категори[ия]\s*c\+e|кат\.?\s*c\+e|c\+e/i.test(fullLower)) driverSet.add('C+E');
+  else if (/категори[ия]\s*c\b|кат\.?\s*c\b/i.test(fullLower)) driverSet.add('C');
+  if (/категори[ия]\s*d\b|кат\.?\s*d\b/i.test(fullLower)) driverSet.add('D');
+
+  const hasPit0Bonus = /до\s*26\s*лет|до\s*26\s*рок|do\s*26|студент|student|pit-?0|pit-?2/i.test(
+    fullLower
+  );
+
+  const locationRequirement: VacancyLocationRequirement =
+    /только\s*в\s*польше|тільки\s*в\s*польщі|уже\s*в\s*польше|вже\s*в\s*польщі|tylko\s*w\s*polsce|находящ[а-я]*\s*в\s*польше/i.test(
+      fullLower
+    )
+      ? 'in_poland_only'
+      : 'accepts_abroad';
+
+  const { codes: acceptedCitizenships, other: acceptedCitizenshipOther } = parseCitizenships(
+    rawCitizenshipLine || normalized,
+    ''
+  );
+  const maxAgeLimit = parseMaxAge(rawAgeLine, normalized);
+
+  // 10. Sanitize public fullDescription & generate crisp shortDescription
+  let cleanFull = sanitizePublicDescription(stripRecruiterContactLines(normalized));
+  if (factoryName && factoryName.length >= 3) {
+    const factoryRe = new RegExp(`\\(?\\s*${escapeRegexChars(factoryName)}\\s*\\)?`, 'gi');
+    cleanFull = cleanFull
+      .replace(factoryRe, '')
+      .replace(/\(\s*\)/g, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+  }
+  cleanFull = cleanFull.slice(0, 3800);
+
+  const shortBits: string[] = [];
+  if (cityResolution.exactTownName && cityResolution.exactTownName.toLowerCase() !== cityResolution.resolvedCityLabel.toLowerCase()) {
+    shortBits.push(`Локация: ${cityResolution.exactTownName} (рядом с ${cityResolution.resolvedCityLabel})`);
+  } else if (cityResolution.resolvedCityLabel) {
+    shortBits.push(`Локация: ${cityResolution.resolvedCityLabel}`);
+  }
+  if (tagsSet.has('housing')) {
+    shortBits.push(rawHousingLine ? `Жильё: ${rawHousingLine.slice(0, 70)}` : 'Жильё предоставляется');
+  }
+  if (shiftType === 'day_only') {
+    shortBits.push('Только дневные смены');
+  } else if (workHours === '10_12h') {
+    shortBits.push('Смены по 10–12 часов');
+  }
+  if (tagsSet.has('forCouples')) {
+    shortBits.push('Подходит для пар');
+  }
+  if (requiresSanepid) {
+    shortBits.push('Требуется санкнижка');
+  }
+  const shortRu = (shortBits.join(' · ') || cleanFull.split('\n').slice(0, 2).join(' ')).slice(0, 420);
+
+  // 11. Build concise detected badges for instant recruiter feedback
+  const countryMeta = getCountryByCode(cityResolution.countryCode);
+  const detectedBadges: string[] = [
+    `${countryMeta.flag} ${cityResolution.resolvedCityLabel}`,
+    salaryRu !== 'По договорённости' ? `💰 ${salaryRu}` : '',
+    tagsSet.has('housing') ? '🏠 Жильё' : '',
+    tagsSet.has('forCouples') ? '👫 Пары' : '',
+    tagsSet.has('forMen') && !tagsSet.has('forWomen') ? '👨 Мужчины' : '',
+    tagsSet.has('forWomen') && !tagsSet.has('forMen') ? '👩 Женщины' : '',
+    tagsSet.has('forMen') && tagsSet.has('forWomen') ? '👥 М/Ж' : '',
+    nextArrivalDate ? `📅 Заезд ${nextArrivalDate.slice(8, 10)}.${nextArrivalDate.slice(5, 7)}` : '',
+    spotsLeft !== null ? `🔥 Мест: ${spotsLeft}` : '',
+    requiresSanepid ? '🩺 Санэпид' : '',
+    hasPit0Bonus ? '🎓 Студент <26 / PIT-0' : '',
+    maxAgeLimit ? `🔒 Возраст ≤${maxAgeLimit} (в CRM)` : '',
+    factoryName ? `🔒 Завод скрыт: ${factoryName}` : '',
+  ].filter(Boolean);
+
+  return {
+    title: { ru: publicTitle, ua: publicTitle, pl: publicTitle },
+    salary: localizedSalary,
+    shortDescription: { ru: shortRu, ua: shortRu, pl: shortRu },
+    fullDescription: { ru: cleanFull, ua: cleanFull, pl: cleanFull },
+    countryCode: cityResolution.countryCode,
+    matchedCityId: cityResolution.cityId,
+    resolvedCityLabel: cityResolution.resolvedCityLabel,
+    matchedCategoryId,
+    tags: Array.from(tagsSet).slice(0, 6),
+    nextArrivalDate,
+    spotsLeft,
+    requiresSanepid,
+    locationRequirement,
+    shiftType,
+    workHours,
+    temperatureType,
+    polishRequirement,
+    requiredDriverCategories: Array.from(driverSet).slice(0, 5),
+    hasPit0Bonus,
+    acceptedCitizenships,
+    acceptedCitizenshipOther,
+    factoryName,
+    maxAgeLimit,
+    detectedBadges,
+  };
+}
+

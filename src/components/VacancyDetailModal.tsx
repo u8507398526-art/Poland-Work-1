@@ -11,7 +11,6 @@ import {
   MessageCircle,
   Phone,
   Send,
-  Share2,
   Users,
   X,
 } from 'lucide-react';
@@ -20,13 +19,13 @@ import { getCityCountryCode, getCountryByCode } from '../services/storageService
 import { AgencyContacts, Category, City, Language, Vacancy, VacancyTag } from '../types';
 import { formatAcceptedCitizenships } from '../utils/citizenship';
 import { formatDayMonth, formatSpotsLeft } from '../utils/dateUtils';
-import { buildShareableVacancyText } from '../utils/postGenerator';
 import {
   buildTelegramLink,
   buildViberLink,
   buildWhatsAppLink,
   sanitizePhoneE164,
 } from '../services/telegramService';
+import { VacancyShareMenu } from './VacancyShareMenu';
 
 interface VacancyDetailModalProps {
   vacancy: Vacancy | null;
@@ -77,7 +76,6 @@ export function VacancyDetailModal({
   onShareCopied,
 }: VacancyDetailModalProps) {
   const dict = translations[lang];
-  const [copied, setCopied] = useState(false);
   const [friendCopied, setFriendCopied] = useState(false);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
@@ -122,24 +120,6 @@ export function VacancyDetailModal({
       ? `${waBaseHref}?text=${encodeURIComponent(`${dict.vacancy.checkAvailabilityPrefill} ${waTitleWithNumber}`)}`
       : waBaseHref;
   const viberHref = buildViberLink(contacts.viber || contacts.phone);
-
-  const handleShare = async () => {
-    if (!vacancy) return;
-    const text = buildShareableVacancyText(vacancy, city, category, lang, vacancyNumber);
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const el = document.createElement('textarea');
-      el.value = text;
-      document.body.appendChild(el);
-      el.select();
-      document.execCommand('copy');
-      document.body.removeChild(el);
-    }
-    setCopied(true);
-    onShareCopied();
-    window.setTimeout(() => setCopied(false), 2000);
-  };
 
   const handleInviteFriend = async () => {
     if (!vacancy) return;
@@ -438,6 +418,17 @@ export function VacancyDetailModal({
                 </div>
               </div>
 
+              {/* 1-Click Share Vacancy to Friends / Partner (WhatsApp / Telegram / Viber / Copy) */}
+              <VacancyShareMenu
+                vacancy={vacancy}
+                vacancyNumber={vacancyNumber}
+                city={city}
+                category={category}
+                lang={lang}
+                onShareCopied={onShareCopied}
+                variant="inline-strip"
+              />
+
               {/* Similar Vacancies Section */}
               {similarVacancies.length > 0 && onSelectVacancy && (
                 <div className="space-y-3 border-t border-amber-900/15 pt-5">
@@ -504,14 +495,16 @@ export function VacancyDetailModal({
             {/* Footer */}
             <div className="flex flex-col-reverse gap-2.5 border-t border-amber-900/15 bg-[#EFE1B8]/70 px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleShare}
-                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 text-xs font-bold text-[#3B1F60] transition-colors hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065] sm:flex-none sm:text-sm whitespace-nowrap"
-                >
-                  {copied ? <Check className="h-4 w-4 text-[#9333EA]" /> : <Share2 className="h-4 w-4" />}
-                  <span>{copied ? dict.vacancy.copied : dict.vacancy.share}</span>
-                </button>
+                <VacancyShareMenu
+                  vacancy={vacancy}
+                  vacancyNumber={vacancyNumber}
+                  city={city}
+                  category={category}
+                  lang={lang}
+                  onShareCopied={onShareCopied}
+                  variant="button"
+                  align="left"
+                />
 
                 <button
                   type="button"

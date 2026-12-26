@@ -76,6 +76,7 @@ import {
   VacancyBulkImportModal,
 } from './VacancyBulkImportModal';
 import { VacancyHandoverModal } from './VacancyHandoverModal';
+import { parseVacancyFromMessageText } from '../../utils/vacancyTableImporter';
 
 interface VacanciesTabProps {
   lang: Language;
@@ -351,11 +352,13 @@ export function VacanciesTab({
     );
   };
 
-  // AI Quick Parser state (paste raw text from agency Telegram/Viber)
+  // Quick Message Parser state (paste raw text from coordinator Telegram/WhatsApp/Viber)
   const [showAiParser, setShowAiParser] = useState(false);
   const [rawAgencyText, setRawAgencyText] = useState('');
   const [parsingAgencyText, setParsingAgencyText] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [parsedDetectedBadges, setParsedDetectedBadges] = useState<string[]>([]);
+  const messageParserTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const [title, setTitle] = useState<LocalizedText>(emptyLocalized());
   const [salary, setSalary] = useState<LocalizedText>(emptyLocalized());
@@ -847,7 +850,16 @@ export function VacanciesTab({
     setShowAiParser(true);
     setRawAgencyText('');
     setParseError(null);
+    setParsedDetectedBadges([]);
     setEditorOpen(true);
+  };
+
+  const openCreateFromMessage = () => {
+    openCreate();
+    setShowAiParser(true);
+    window.setTimeout(() => {
+      messageParserTextareaRef.current?.focus();
+    }, 120);
   };
 
   useEffect(() => {
@@ -999,6 +1011,70 @@ export function VacanciesTab({
     }
   };
 
+  const applyInstantParsedMessage = (trimmed: string) => {
+    const parsed = parseVacancyFromMessageText(trimmed, cities, categories);
+    setTitle(parsed.title);
+    setSalary(parsed.salary);
+    setShortDesc(parsed.shortDescription);
+    setFullDesc(parsed.fullDescription);
+    setMultiLang(false);
+    setAutoTranslateOnSave(true);
+
+    setEditorCountryCode(parsed.countryCode);
+    if (parsed.matchedCityId && cities.some((c) => c.id === parsed.matchedCityId)) {
+      setCityId(parsed.matchedCityId);
+    }
+    if (parsed.matchedCategoryId && categories.some((c) => c.id === parsed.matchedCategoryId)) {
+      setCategoryId(parsed.matchedCategoryId);
+    }
+    if (parsed.tags.length > 0) {
+      setTags(parsed.tags);
+    }
+    setNextArrivalDate(parsed.nextArrivalDate || '');
+    setSpotsLeft(parsed.spotsLeft !== null ? String(parsed.spotsLeft) : '');
+    setRequiresSanepid(parsed.requiresSanepid);
+    setLocationRequirement(parsed.locationRequirement);
+    setShiftType(parsed.shiftType);
+    setWorkHours(parsed.workHours);
+    setTemperatureType(parsed.temperatureType);
+    setPolishRequirement(parsed.polishRequirement);
+    setRequiredDriverCategories(parsed.requiredDriverCategories);
+    setHasPit0Bonus(parsed.hasPit0Bonus);
+    setAcceptedCitizenships(parsed.acceptedCitizenships);
+    setAcceptedCitizenshipOther(parsed.acceptedCitizenshipOther);
+    if (parsed.factoryName) {
+      setPrivateFactoryName(parsed.factoryName);
+    }
+    if (parsed.maxAgeLimit !== null) {
+      setPrivateMaxAgeLimit(String(parsed.maxAgeLimit));
+    }
+    setParsedDetectedBadges(parsed.detectedBadges);
+    return parsed;
+  };
+
+  const handleInstantParseMessage = () => {
+    const trimmed = rawAgencyText.trim();
+    if (trimmed.length < 10) {
+      setParseError(
+        lang === 'pl'
+          ? 'Wklej wiadomość z ofertą (minimum 10 znaków).'
+          : lang === 'ua'
+            ? 'Вставте текст повідомлення з вакансією (мінімум 10 символів).'
+            : 'Вставьте текст сообщения с вакансией (минимум 10 символов).'
+      );
+      return;
+    }
+    setParseError(null);
+    applyInstantParsedMessage(trimmed);
+    onShowToast(
+      lang === 'pl'
+        ? 'Gotowe! Pola wypełnione z tekstu wiadomości — sprawdź i zapisz.'
+        : lang === 'ua'
+          ? 'Готово! Поля заповнені з тексту повідомлення — перевірте й збережіть.'
+          : 'Готово! Поля заполнены из текста сообщения — проверьте и сохраните.'
+    );
+  };
+
   const handleParseAgencyText = async () => {
     const trimmed = rawAgencyText.trim();
     if (trimmed.length < 15) {
@@ -1092,9 +1168,16 @@ export function VacanciesTab({
 
       setShowAiParser(false);
       onShowToast('Вакансия разобрана и переведена на RU / UA / PL! Проверьте поля и сохраните.');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Ошибка разбора текста';
-      setParseError(msg);
+    } catch {
+      // Seamless local instant fallback if server AI parser is unavailable
+      applyInstantParsedMessage(trimmed);
+      onShowToast(
+        lang === 'pl'
+          ? 'Pola wypełnione błyskawicznie z tekstu wiadomości (tryb lokalny)!'
+          : lang === 'ua'
+            ? 'Поля миттєво заповнені з тексту повідомлення!'
+            : 'Поля мгновенно заполнены из текста сообщения!'
+      );
     } finally {
       setParsingAgencyText(false);
     }
@@ -1390,6 +1473,21 @@ export function VacanciesTab({
                 </span>
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={openCreateFromMessage}
+              className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border border-purple-400/75 bg-[#F3E8FF] px-3.5 py-2 text-sm font-bold text-[#581C87] shadow-xs transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] whitespace-nowrap"
+            >
+              <Wand2 className="h-4 w-4 text-[#9333EA]" />
+              <span>
+                {lang === 'pl'
+                  ? 'Z tekstu wiadomości'
+                  : lang === 'ua'
+                    ? 'З тексту повідомлення'
+                    : 'Из текста сообщения'}
+              </span>
+            </button>
 
             <button
               type="button"
@@ -2431,7 +2529,7 @@ export function VacanciesTab({
 
               <form onSubmit={handleSave} className="flex flex-1 flex-col overflow-hidden">
                 <div className="space-y-4 overflow-y-auto p-6">
-                  {/* AI Quick Vacancy Parser from raw agency Telegram/Viber text */}
+                  {/* Fast Vacancy Parser from raw coordinator Telegram / WhatsApp / Viber message */}
                   <div className="rounded-2xl border-2 border-purple-400/70 bg-gradient-to-br from-[#F3E8FF]/90 to-[#FAF0D7]/90 p-3.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <button
@@ -2442,10 +2540,10 @@ export function VacanciesTab({
                         <Wand2 className="h-4 w-4 shrink-0 text-[#9333EA]" />
                         <span>
                           {lang === 'pl'
-                            ? '✨ Wklej opis od agencji — AI wypełni formularz i przetłumaczy na UA/PL/RU'
+                            ? '⚡ Wklej wiadomość z Telegrama / WhatsAppa — system sam wypełni pola'
                             : lang === 'ua'
-                              ? '✨ Вставити текст від агентства — ІІ заповнить усе і перекладе на RU/UA/PL'
-                              : '✨ Вставить текст от агентства — ИИ заполнит всё и переведёт на RU/UA/PL'}
+                              ? '⚡ Вставте повідомлення з Telegram / WhatsApp — система сама заповнить поля'
+                              : '⚡ Вставьте сообщение из Telegram / WhatsApp — система сама заполнит поля'}
                         </span>
                       </button>
                       <button
@@ -2470,16 +2568,17 @@ export function VacanciesTab({
                     {showAiParser && (
                       <div className="mt-3 space-y-2.5">
                         <textarea
+                          ref={messageParserTextareaRef}
                           rows={4}
                           maxLength={6000}
                           value={rawAgencyText}
                           onChange={(e) => setRawAgencyText(e.target.value)}
                           placeholder={
                             lang === 'pl'
-                              ? 'Wklej tutaj wiadomość z Telegrama/Vibera od agencji (stawka, miasto, zmiany, wymagania, zakład, wiek)...'
+                              ? 'Wklej zwykłą wiadomość od koordynatora (miasto, stawka, zakwaterowanie, pary, data przyjazdu, wiek, zakład)...'
                               : lang === 'ua'
-                                ? 'Вставте сюди повідомлення з Telegram/Viber від агентства (ставка, місто, зміни, завод, обмеження віку)...'
-                                : 'Вставьте сюда сырое сообщение из Telegram/Viber от агентства (ставка, город, смены, завод, возраст, гражданство)...'
+                                ? 'Вставте звичайне повідомлення від координатора (місто, ставка, житло, пари, дата заїзду, вік, завод)...'
+                                : 'Вставьте обычное сообщение от координатора (город, ставка, жильё, пол/пары, дата заезда, возраст, завод)...'
                           }
                           className="w-full rounded-xl border border-purple-300/80 bg-white/95 px-3 py-2 text-xs font-medium text-[#2E1065] placeholder:text-[#6B4C8A]/75 focus:border-[#9333EA] focus:outline-none"
                         />
@@ -2488,31 +2587,71 @@ export function VacanciesTab({
                             {parseError}
                           </div>
                         )}
+                        {parsedDetectedBadges.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-emerald-300/80 bg-emerald-50/90 px-3 py-2">
+                            <span className="text-[11px] font-extrabold text-emerald-900">
+                              {lang === 'pl' ? 'Wykryto:' : lang === 'ua' ? 'Розпізнано:' : 'Найдено:'}
+                            </span>
+                            {parsedDetectedBadges.map((badge, idx) => (
+                              <span
+                                key={`${badge}-${idx}`}
+                                className="rounded-lg border border-emerald-300 bg-white px-2 py-0.5 text-[11px] font-bold text-emerald-950"
+                              >
+                                {badge}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[11px] font-semibold text-[#5B3E82]">
                             {lang === 'pl'
-                              ? 'Nazwa zakładu i limit wieku trafią tylko do prywatnych notatek CRM.'
+                              ? 'Kontakty koordynatora zostaną usunięte, a zakład i wiek trafią tylko do CRM.'
                               : lang === 'ua'
-                                ? 'Назва заводу та віковий ліміт потраплять лише у приватні нотатки CRM.'
-                                : 'Название завода и возрастной лимит попадут только в приватные заметки CRM.'}
+                                ? 'Контакти координатора прибираються, а завод і вік потраплять лише в CRM.'
+                                : 'Телефоны координатора убираются, а завод и возраст попадут только в CRM.'}
                           </span>
-                          <button
-                            type="button"
-                            disabled={parsingAgencyText || rawAgencyText.trim().length < 15}
-                            onClick={handleParseAgencyText}
-                            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-1.5 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-55"
-                          >
-                            {parsingAgencyText ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <Sparkles className="h-3.5 w-3.5" />
-                            )}
-                            <span>
-                              {parsingAgencyText
-                                ? 'Разбираю и перевожу...'
-                                : 'Разобрать и заполнить поля'}
-                            </span>
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={rawAgencyText.trim().length < 10}
+                              onClick={handleInstantParseMessage}
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-1.5 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] disabled:opacity-55"
+                            >
+                              <Wand2 className="h-3.5 w-3.5" />
+                              <span>
+                                {lang === 'pl'
+                                  ? 'Wypełnij błyskawicznie'
+                                  : lang === 'ua'
+                                    ? 'Розібрати миттєво'
+                                    : 'Разобрать мгновенно'}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={parsingAgencyText || rawAgencyText.trim().length < 15}
+                              onClick={handleParseAgencyText}
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-purple-400/80 bg-white/95 px-3 py-1.5 text-xs font-extrabold text-[#6B21A8] hover:bg-[#F3E8FF] disabled:opacity-55"
+                            >
+                              {parsingAgencyText ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : (
+                                <Sparkles className="h-3.5 w-3.5" />
+                              )}
+                              <span>
+                                {parsingAgencyText
+                                  ? lang === 'pl'
+                                    ? 'Tłumaczę...'
+                                    : lang === 'ua'
+                                      ? 'Перекладаю...'
+                                      : 'Перевожу...'
+                                  : lang === 'pl'
+                                    ? '+ Przetłumacz RU/UA/PL'
+                                    : lang === 'ua'
+                                      ? '+ Переклад RU/UA/PL'
+                                      : '+ Перевод RU/UA/PL'}
+                              </span>
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}

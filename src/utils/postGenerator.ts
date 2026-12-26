@@ -87,6 +87,62 @@ export function buildShareableVacancyText(
   return lines.join('\n').trim();
 }
 
+export interface VacancyMessengerShareLinks {
+  directUrl: string;
+  shareText: string;
+  whatsappUrl: string;
+  telegramUrl: string;
+  viberUrl: string;
+}
+
+export function buildVacancyMessengerShareLinks(
+  vacancy: Vacancy,
+  city: City | undefined,
+  category: Category | undefined,
+  lang: Language,
+  vacancyNumber?: number
+): VacancyMessengerShareLinks {
+  const title = pickLocalized(vacancy.title, lang);
+  const numberedTitle = vacancyNumber ? `№${vacancyNumber} · ${title}` : title;
+  const countryCode = getCityCountryCode(city);
+  const country = getCountryByCode(countryCode);
+  const countryName = pickLocalized(country.name, lang);
+  const cityName = city ? pickLocalized(city.name, lang) : '';
+  const locationLabel = cityName ? `${cityName}, ${countryName}` : countryName;
+  const salary = pickLocalized(vacancy.salary, lang);
+  const arrivalLine = buildArrivalLine(vacancy, lang);
+
+  const urlObj = new URL(buildVacancyDirectUrl(vacancy.id));
+  urlObj.searchParams.set('src', 'referral');
+  const directUrl = urlObj.toString();
+
+  const intro =
+    lang === 'pl'
+      ? 'Zobacz tę ofertę pracy:'
+      : lang === 'ua'
+        ? 'Подивись цю вакансію:'
+        : 'Посмотри эту вакансию:';
+
+  const shortLines = [
+    `${intro} ${numberedTitle}`,
+    locationLabel ? `📍 ${country.flag} ${locationLabel}` : '',
+    salary ? `💰 ${salary}` : '',
+    arrivalLine,
+  ].filter(Boolean);
+
+  const shortMessage = shortLines.join('\n');
+  const fullWithUrl = `${shortMessage}\n🔗 ${directUrl}`;
+  const fullShareText = buildShareableVacancyText(vacancy, city, category, lang, vacancyNumber);
+
+  return {
+    directUrl,
+    shareText: fullShareText,
+    whatsappUrl: `https://wa.me/?text=${encodeURIComponent(fullWithUrl)}`,
+    telegramUrl: `https://t.me/share/url?url=${encodeURIComponent(directUrl)}&text=${encodeURIComponent(shortMessage)}`,
+    viberUrl: `viber://forward?text=${encodeURIComponent(fullWithUrl)}`,
+  };
+}
+
 export function generateSocialPost(
   vacancy: Vacancy,
   city: City | undefined,

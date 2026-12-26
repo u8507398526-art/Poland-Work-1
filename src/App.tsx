@@ -31,7 +31,7 @@ import { AuroraBackground } from './components/AuroraBackground';
 import { FloatingVacancyCard } from './components/FloatingVacancyCard';
 import { VacancyCompareModal } from './components/VacancyCompareModal';
 import { VacancyDetailModal } from './components/VacancyDetailModal';
-import { ApplicationModal } from './components/ApplicationModal';
+import { ApplicationModal, type ReserveFilterPrefill } from './components/ApplicationModal';
 import { QuickJobQuizModal, type QuizPrefill } from './components/QuickJobQuizModal';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { AdminLoginModal } from './components/AdminLoginModal';
@@ -256,6 +256,7 @@ export default function App() {
   // Public filter state
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCountry, setSelectedCountry] = useState<'' | CountryCode>('');
+  const [showReserveCountries, setShowReserveCountries] = useState(false);
   const [selectedCityId, setSelectedCityId] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState('');
   const [selectedAudience, setSelectedAudience] = useState<AudienceFilter>('');
@@ -273,6 +274,7 @@ export default function App() {
   const [detailVacancy, setDetailVacancy] = useState<Vacancy | null>(null);
   const [quizModalOpen, setQuizModalOpen] = useState(false);
   const [applyQuizPrefill, setApplyQuizPrefill] = useState<QuizPrefill | null>(null);
+  const [applyReservePrefill, setApplyReservePrefill] = useState<ReserveFilterPrefill | null>(null);
   const [initialFormCountries, setInitialFormCountries] = useState<CountryCode[]>(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -1062,7 +1064,8 @@ export default function App() {
     return counts;
   }, [activeVacancies, cityById]);
 
-  // Show only countries that actually have active vacancies (so dead/empty tabs are hidden)
+  // Show only countries that actually have active vacancies (so dead/empty tabs are hidden),
+  // plus offer remaining European countries under an optional "Other countries (reserve)" expander.
   const visibleCountries = useMemo(() => {
     const working = EUROPEAN_COUNTRIES.filter(
       (c) => (countryActiveCounts[c.code] || 0) > 0 || selectedCountry === c.code
@@ -1070,6 +1073,11 @@ export default function App() {
     if (working.length > 0) return working;
     return EUROPEAN_COUNTRIES.filter((c) => ['PL', 'CZ', 'LT'].includes(c.code));
   }, [countryActiveCounts, selectedCountry]);
+
+  const reserveOnlyCountries = useMemo(() => {
+    const visibleCodes = new Set(visibleCountries.map((c) => c.code));
+    return EUROPEAN_COUNTRIES.filter((c) => !visibleCodes.has(c.code));
+  }, [visibleCountries]);
 
   const activeCityIds = useMemo(
     () => new Set(activeVacancies.map((v) => v.cityId)),
@@ -1400,9 +1408,52 @@ export default function App() {
     setApplyFavoritesMode(false);
     setApplyPickMode(false);
     setApplyQuizPrefill(prefill);
+    setApplyReservePrefill(null);
     setApplyVacancy(vacancy);
     setApplyModalOpen(true);
   }, []);
+
+  const openReserveFromFilters = useCallback(() => {
+    const cityObj = selectedCityId ? cityById.get(selectedCityId) : undefined;
+    const resolvedCountry: CountryCode | undefined =
+      selectedCountry || (cityObj ? getCityCountryCode(cityObj) : undefined);
+    const countryMeta = resolvedCountry ? getCountryByCode(resolvedCountry) : undefined;
+    const catObj = selectedCategoryId ? categoryById.get(selectedCategoryId) : undefined;
+    const citOpt = selectedCitizenship
+      ? CITIZENSHIP_OPTIONS.find((c) => c.code === selectedCitizenship)
+      : undefined;
+
+    const parts = [
+      countryMeta ? `${countryMeta.flag} ${pickLocalized(countryMeta.name, lang)}` : '',
+      cityObj ? pickLocalized(cityObj.name, lang) : '',
+      catObj ? pickLocalized(catObj.name, lang) : '',
+      citOpt ? `${citOpt.flag} ${citOpt.label[lang]}` : '',
+      searchQuery.trim() ? `«${searchQuery.trim()}»` : '',
+    ].filter(Boolean);
+
+    setApplyFavoritesMode(false);
+    setApplyPickMode(false);
+    setApplyQuizPrefill(null);
+    setApplyVacancy(null);
+    setApplyReservePrefill({
+      countryCode: resolvedCountry,
+      cityName: cityObj ? pickLocalized(cityObj.name, lang) : undefined,
+      categoryId: selectedCategoryId || undefined,
+      citizenship: selectedCitizenship || undefined,
+      searchQuery: searchQuery.trim() || undefined,
+      summaryLabel: parts.join(' · ') || undefined,
+    });
+    setApplyModalOpen(true);
+  }, [
+    selectedCountry,
+    selectedCityId,
+    selectedCategoryId,
+    selectedCitizenship,
+    searchQuery,
+    cityById,
+    categoryById,
+    lang,
+  ]);
 
   const handleApplyFromCard = useCallback((vacancy: Vacancy) => {
     openApplication(vacancy);
@@ -2206,7 +2257,7 @@ export default function App() {
                           <span>
                             {country.flag} {pickLocalized(country.name, lang)}
                           </span>
-                          {count > 0 && (
+                          {count > 0 ? (
                             <span
                               className={`font-mono text-[11px] tabular-nums ${
                                 active ? 'text-purple-100' : 'text-[#7E22CE]'
@@ -2214,10 +2265,51 @@ export default function App() {
                             >
                               ({count})
                             </span>
+                          ) : (
+                            <span
+                              className={`text-[10px] font-bold ${
+                                active ? 'text-purple-100' : 'text-[#7E22CE]'
+                              }`}
+                            >
+                              ({lang === 'pl' ? 'rezerwa' : lang === 'ua' ? 'резерв' : 'резерв'})
+                            </span>
                           )}
                         </button>
                       );
                     })}
+
+                    {reserveOnlyCountries.length > 0 && !showReserveCountries && (
+                      <button
+                        type="button"
+                        onClick={() => setShowReserveCountries(true)}
+                        className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-dashed border-purple-400/75 bg-[#F3E8FF]/60 px-3 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#F3E8FF] whitespace-nowrap"
+                      >
+                        <span>
+                          {lang === 'pl'
+                            ? '+ Inne kraje (rezerwa)'
+                            : lang === 'ua'
+                              ? '+ Інші країни (резерв)'
+                              : '+ Другие страны (резерв)'}
+                        </span>
+                      </button>
+                    )}
+
+                    {showReserveCountries &&
+                      reserveOnlyCountries.map((country) => (
+                        <button
+                          key={country.code}
+                          type="button"
+                          onClick={() => handleSelectCountry(country.code)}
+                          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-dashed border-purple-300/90 bg-[#FAF0D7]/80 px-3 py-1.5 text-xs font-bold text-[#5B3E82] transition-all hover:border-[#9333EA] hover:bg-[#F3E8FF] hover:text-[#2E1065] whitespace-nowrap"
+                        >
+                          <span>
+                            {country.flag} {pickLocalized(country.name, lang)}
+                          </span>
+                          <span className="text-[10px] font-semibold text-[#7E22CE]">
+                            ({lang === 'pl' ? 'rezerwa' : lang === 'ua' ? 'резерв' : 'резерв'})
+                          </span>
+                        </button>
+                      ))}
                   </div>
                 </div>
 
@@ -2573,46 +2665,106 @@ export default function App() {
                     </div>
                   ))}
                 </div>
-              ) : filteredVacancies.length === 0 ? (
-                <div className="vacancy-card-surface mt-8 flex flex-col items-center rounded-3xl px-6 py-14 text-center">
-                  <h3 className="text-lg font-extrabold text-[#2E1065]">
-                    {dict.filters.emptyTitle}
-                  </h3>
-                  <p className="mt-2 max-w-md text-sm font-medium text-[#3B1F60]">
-                    {dict.filters.emptyDesc}
-                  </p>
-                  <div className="mt-6 flex flex-wrap justify-center gap-3">
-                    {isPersonalPickActive ? (
-                      <button
-                        type="button"
-                        onClick={clearPersonalPick}
-                        className="min-h-[44px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-5 py-2.5 text-sm font-bold text-[#3B1F60] hover:bg-[#F3E8FF]"
-                      >
+              ) : filteredVacancies.length === 0 ? (() => {
+                const cityObj = selectedCityId ? cityById.get(selectedCityId) : undefined;
+                const resolvedCountry: CountryCode | undefined =
+                  selectedCountry || (cityObj ? getCityCountryCode(cityObj) : undefined);
+                const countryMeta = resolvedCountry ? getCountryByCode(resolvedCountry) : undefined;
+                const catObj = selectedCategoryId ? categoryById.get(selectedCategoryId) : undefined;
+                const citOpt = selectedCitizenship
+                  ? CITIZENSHIP_OPTIONS.find((c) => c.code === selectedCitizenship)
+                  : undefined;
+
+                const filterSummaryParts = [
+                  countryMeta ? `${countryMeta.flag} ${pickLocalized(countryMeta.name, lang)}` : '',
+                  cityObj ? pickLocalized(cityObj.name, lang) : '',
+                  catObj ? pickLocalized(catObj.name, lang) : '',
+                  citOpt ? `${citOpt.flag} ${citOpt.label[lang]}` : '',
+                  searchQuery.trim() ? `«${searchQuery.trim()}»` : '',
+                ].filter(Boolean);
+
+                const filterSummary = filterSummaryParts.join(' · ');
+                const shortTarget =
+                  cityObj
+                    ? `${countryMeta ? `${countryMeta.flag} ` : ''}${pickLocalized(cityObj.name, lang)}`
+                    : countryMeta
+                      ? `${countryMeta.flag} ${pickLocalized(countryMeta.name, lang)}`
+                      : catObj
+                        ? pickLocalized(catObj.name, lang)
+                        : '';
+
+                return (
+                  <div className="vacancy-card-surface mt-8 flex flex-col items-center rounded-3xl border border-purple-300/70 px-6 py-12 text-center">
+                    <span className="inline-flex items-center gap-1.5 rounded-xl border border-purple-300/80 bg-[#F3E8FF] px-3 py-1 text-xs font-extrabold text-[#6B21A8]">
+                      <Sparkles className="h-3.5 w-3.5 text-[#9333EA]" />
+                      <span>
                         {lang === 'pl'
-                          ? 'Pokaż wszystkie oferty'
+                          ? 'Zapis do rezerwy priorytetowej'
                           : lang === 'ua'
-                            ? 'Показати всі вакансії сайту'
-                            : 'Показать все вакансии сайта'}
-                      </button>
-                    ) : (
+                            ? 'Запис у пріоритетний резерв'
+                            : 'Запись в приоритетный резерв'}
+                      </span>
+                    </span>
+                    <h3 className="mt-3 max-w-xl text-lg font-extrabold text-[#2E1065] sm:text-xl">
+                      {filterSummary
+                        ? lang === 'pl'
+                          ? `Brak wolnych ofert dla kierunku «${filterSummary}»`
+                          : lang === 'ua'
+                            ? `За напрямком «${filterSummary}» зараз немає вільних вакансій`
+                            : `По направлению «${filterSummary}» сейчас нет свободных вакансий`
+                        : dict.filters.emptyTitle}
+                    </h3>
+                    <p className="mt-2 max-w-lg text-sm font-medium text-[#3B1F60]">
+                      {filterSummary
+                        ? lang === 'pl'
+                          ? 'Zostaw zgłoszenie w rezerwie — automatycznie wpiszemy wybrany kierunek do formularza i napiszemy Ci jako pierwszemu, gdy pojawią się miejsca.'
+                          : lang === 'ua'
+                            ? 'Залиште заявку в резерв саме під цей напрямок — ми вже підставимо обрані параметри в анкету й напишемо вам першими, щойно з’являться місця.'
+                            : 'Оставьте заявку в резерв именно под это направление — мы уже подставим выбранные параметры в анкету и напишем вам первыми при появлении мест.'
+                        : dict.filters.emptyDesc}
+                    </p>
+                    <div className="mt-6 flex flex-wrap justify-center gap-3">
                       <button
                         type="button"
-                        onClick={resetFilters}
-                        className="min-h-[44px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-5 py-2.5 text-sm font-bold text-[#3B1F60] hover:bg-[#F3E8FF]"
+                        onClick={openReserveFromFilters}
+                        className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2.5 text-sm font-extrabold text-white shadow-md shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA]"
                       >
-                        {dict.filters.resetFilters}
+                        <span>
+                          {shortTarget
+                            ? lang === 'pl'
+                              ? `Zostaw zgłoszenie w rezerwie (${shortTarget})`
+                              : lang === 'ua'
+                                ? `Залишити заявку в резерв (${shortTarget})`
+                                : `Оставить заявку в резерв (${shortTarget})`
+                            : dict.filters.leaveResumeAnyway}
+                        </span>
+                        <ArrowUpRight className="h-4 w-4" />
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openApplication(null)}
-                      className="min-h-[44px] rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
-                    >
-                      {dict.filters.leaveResumeAnyway}
-                    </button>
+                      {isPersonalPickActive ? (
+                        <button
+                          type="button"
+                          onClick={clearPersonalPick}
+                          className="min-h-[46px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-5 py-2.5 text-sm font-bold text-[#3B1F60] hover:bg-[#F3E8FF]"
+                        >
+                          {lang === 'pl'
+                            ? 'Pokaż wszystkie oferty'
+                            : lang === 'ua'
+                              ? 'Показати всі вакансії сайту'
+                              : 'Показать все вакансии сайта'}
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={resetFilters}
+                          className="min-h-[46px] rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-5 py-2.5 text-sm font-bold text-[#3B1F60] hover:bg-[#F3E8FF]"
+                        >
+                          {dict.filters.resetFilters}
+                        </button>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ) : (
+                );
+              })() : (
                 <>
                   <div className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
                     {visibleVacancies.map((vacancy, idx) => (
@@ -3304,6 +3456,7 @@ export default function App() {
         directFormMode={directFormMode}
         initialCountries={initialFormCountries}
         quizPrefill={applyQuizPrefill}
+        reserveFilterPrefill={applyReservePrefill}
         defaultLeadSource={leadTracking.leadSource}
         defaultReferredBy={leadTracking.referredBy}
         onClose={() => {
@@ -3312,6 +3465,7 @@ export default function App() {
           setApplyFavoritesMode(false);
           setApplyPickMode(false);
           setApplyQuizPrefill(null);
+          setApplyReservePrefill(null);
           try {
             const url = new URL(window.location.href);
             if (

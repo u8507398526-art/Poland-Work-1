@@ -124,6 +124,15 @@ interface SubmittedMatchProfile {
   excludedVacancyIds: string[];
 }
 
+export interface ReserveFilterPrefill {
+  countryCode?: CountryCode;
+  cityName?: string;
+  categoryId?: string;
+  citizenship?: CitizenshipCode;
+  searchQuery?: string;
+  summaryLabel?: string;
+}
+
 interface ApplicationModalProps {
   isOpen: boolean;
   vacancy: Vacancy | null;
@@ -143,6 +152,7 @@ interface ApplicationModalProps {
   directFormMode?: boolean;
   initialCountries?: CountryCode[];
   quizPrefill?: QuizPrefill | null;
+  reserveFilterPrefill?: ReserveFilterPrefill | null;
   defaultLeadSource?: string;
   defaultReferredBy?: string;
   onSubmitCandidate: (
@@ -356,6 +366,7 @@ export function ApplicationModal({
   directFormMode = false,
   initialCountries,
   quizPrefill,
+  reserveFilterPrefill,
   defaultLeadSource,
   defaultReferredBy,
   onSubmitCandidate,
@@ -618,9 +629,42 @@ export function ApplicationModal({
       }
     }
 
+    // Apply direction prefill if user clicked "Leave reserve application" from an empty filter state
+    if (reserveFilterPrefill) {
+      if (reserveFilterPrefill.countryCode) {
+        setPreferredCountries([reserveFilterPrefill.countryCode]);
+        if (reserveFilterPrefill.countryCode !== 'PL') {
+          setRelocationReadiness('eu_wide');
+        }
+      }
+      if (reserveFilterPrefill.categoryId) {
+        setSelectedCategoryIds([reserveFilterPrefill.categoryId]);
+      }
+      if (reserveFilterPrefill.citizenship) {
+        setCitizenship(reserveFilterPrefill.citizenship);
+      }
+      const noteBits = [
+        reserveFilterPrefill.cityName
+          ? `${lang === 'pl' ? 'Miasto' : lang === 'ua' ? 'Місто' : 'Город'}: ${reserveFilterPrefill.cityName}`
+          : '',
+        reserveFilterPrefill.searchQuery
+          ? `${lang === 'pl' ? 'Zapytanie' : lang === 'ua' ? 'Запит' : 'Запрос'}: ${reserveFilterPrefill.searchQuery}`
+          : '',
+      ].filter(Boolean);
+      if (noteBits.length > 0) {
+        const prefix =
+          lang === 'pl'
+            ? 'Rezerwa — interesuje kierunek:'
+            : lang === 'ua'
+              ? 'Резерв — цікавить напрямок:'
+              : 'Резерв — интересует направление:';
+        setComment((prev) => (prev.trim() ? prev : `${prefix} ${noteBits.join(', ')}`));
+      }
+    }
+
     draftHydratedRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, vacancy, categories, quizPrefill, defaultReferredBy]);
+  }, [isOpen, vacancy, categories, quizPrefill, reserveFilterPrefill, defaultReferredBy]);
 
   // Auto-save form draft to localStorage while candidate is filling out the form (never saves rodoAccepted)
   useEffect(() => {
@@ -994,6 +1038,10 @@ export function ApplicationModal({
           })
           .join(', ');
         numberedSnapshot = `${prefix}${joined}`.slice(0, 240);
+      } else if (reserveFilterPrefill?.summaryLabel) {
+        const reservePrefix =
+          lang === 'pl' ? 'Rezerwa: ' : lang === 'ua' ? 'Резерв: ' : 'Резерв: ';
+        numberedSnapshot = `${reservePrefix}${reserveFilterPrefill.summaryLabel}`.slice(0, 240);
       }
 
       const finalCategoryIds = selectedCategoryIds.slice(0, 10);
@@ -1546,6 +1594,23 @@ export function ApplicationModal({
                 </div>
 
                 <div ref={formScrollRef} className="space-y-5 overflow-y-auto px-5 py-5 sm:px-6">
+                  {/* Contextual Empty-Filter Reserve Target Banner */}
+                  {reserveFilterPrefill?.summaryLabel && !vacancy && (
+                    <div className="flex items-start gap-2.5 rounded-2xl border border-purple-300/90 bg-[#F3E8FF]/90 px-3.5 py-2.5 text-xs font-bold text-[#4C1D95]">
+                      <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-[#9333EA]" />
+                      <div>
+                        <span className="font-extrabold">
+                          {lang === 'pl'
+                            ? 'Zapis do rezerwy na kierunek: '
+                            : lang === 'ua'
+                              ? 'Заявка в резерв за напрямком: '
+                              : 'Заявка в резерв по направлению: '}
+                        </span>
+                        <span>{reserveFilterPrefill.summaryLabel}</span>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Auto-saved Draft Restored Banner */}
                   {draftRestored && formStep === 1 && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50/90 px-3.5 py-2 text-xs font-bold text-emerald-950">

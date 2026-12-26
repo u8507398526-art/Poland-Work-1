@@ -1,13 +1,11 @@
-import React, { useState } from 'react';
+import React from 'react';
 import {
   ArrowUpRight,
   Calculator,
   Calendar,
-  Check,
   Heart,
   MapPin,
   MessageCircle,
-  Share2,
 } from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
 import { getCityCountryCode, getCountryByCode } from '../services/storageService';
@@ -17,7 +15,7 @@ import {
   formatAcceptedCitizenships,
   formatAcceptedCitizenshipsCompact,
 } from '../utils/citizenship';
-import { buildShareableVacancyText } from '../utils/postGenerator';
+import { VacancyShareMenu } from './VacancyShareMenu';
 
 interface FloatingVacancyCardProps {
   vacancy: Vacancy;
@@ -57,7 +55,6 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
   onShareCopied,
 }: FloatingVacancyCardProps) {
   const dict = translations[lang];
-  const [copied, setCopied] = useState(false);
 
   const title = pickLocalized(vacancy.title, lang);
   const cityName = city ? pickLocalized(city.name, lang) : '';
@@ -100,26 +97,6 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
     vacancy.acceptedCitizenshipOther,
     lang
   );
-
-  const handleShareClick = async (e: React.MouseEvent) => {
-    e.stopPropagation();
-    const text = buildShareableVacancyText(vacancy, city, category, lang, vacancyNumber);
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const textarea = document.createElement('textarea');
-      textarea.value = text;
-      textarea.style.position = 'fixed';
-      textarea.style.opacity = '0';
-      document.body.appendChild(textarea);
-      textarea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textarea);
-    }
-    setCopied(true);
-    onShareCopied();
-    window.setTimeout(() => setCopied(false), 2000);
-  };
 
   const handleApplyClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -299,19 +276,16 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
             <span className="hidden xl:inline">{dict.vacancy.calculate}</span>
           </button>
 
-          <button
-            type="button"
-            onClick={handleShareClick}
-            title={dict.vacancy.share}
-            aria-label={dict.vacancy.share}
-            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 px-3 py-2 text-xs font-bold text-[#3B1F60] transition-colors duration-150 hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065] whitespace-nowrap shrink-0"
-          >
-            {copied ? (
-              <Check className="h-4 w-4 text-[#9333EA]" />
-            ) : (
-              <Share2 className="h-4 w-4" />
-            )}
-          </button>
+          <VacancyShareMenu
+            vacancy={vacancy}
+            vacancyNumber={vacancyNumber}
+            city={city}
+            category={category}
+            lang={lang}
+            onShareCopied={onShareCopied}
+            variant="icon"
+            align="right"
+          />
         </div>
       </article>
     </div>
