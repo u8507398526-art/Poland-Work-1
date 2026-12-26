@@ -1837,76 +1837,58 @@ export function ApplicationModal({
                         </div>
                       </div>
 
-                      {/* Student under 26 eligibility block (Polish law: only for ages < 26, studying in PL or Ukraine/abroad) */}
+                      {/* Lightweight Student under 26 selector (auto-hidden for 26+) */}
                       {!isOver25 && (
-                        <div className="space-y-3 rounded-2xl border border-emerald-300/80 bg-emerald-50/75 p-4">
-                          <div>
+                        <div className="space-y-2.5 rounded-2xl border border-emerald-300/80 bg-emerald-50/70 p-3.5">
+                          <div className="flex flex-wrap items-baseline justify-between gap-1.5">
                             <span className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-950">
                               <GraduationCap className="h-4 w-4 shrink-0 text-emerald-700" />
                               <span>
                                 {lang === 'pl'
-                                  ? 'Czy uczysz się teraz? (status studenta do 26 lat)'
+                                  ? 'Czy uczysz się teraz? (do 26 lat)'
                                   : lang === 'ua'
-                                    ? 'Чи навчаєтесь ви зараз? (статус студента до 26 років)'
-                                    : 'Учитесь ли вы сейчас? (статус студента до 26 лет)'}
+                                    ? 'Чи навчаєтесь зараз? (до 26 років)'
+                                    : 'Учитесь ли вы сейчас? (до 26 лет)'}
                               </span>
                             </span>
-                            <p className="mt-1 text-[11px] leading-relaxed font-medium text-emerald-900/90">
+                            <span className="text-[11px] font-semibold text-emerald-800">
                               {lang === 'pl'
-                                ? 'Zgodnie z polskim prawem ulga (wyższa stawka netto — 0% ZUS i PIT-0) przysługuje do 26 lat przy nauce na uczelni lub w szkole policealnej w Polsce albo w Ukrainie / innym kraju (dziennie lub zaocznie). Jeśli nie uczysz się nigdzie — status studenta nie przysługuje.'
+                                ? 'Wyższa stawka netto'
                                 : lang === 'ua'
-                                  ? 'За польським законодавством пільга (вища ставка на руки — 0% ZUS і PIT-0) діє до 26 років при навчанні у ВНЗ чи поліцеальній школі в Польщі або в Україні / іншій країні (очно чи заочно). Якщо ніде не навчаєтесь — статус студента не надається.'
-                                  : 'По польскому законодательству льгота (ставка выше на руки — 0% ZUS и PIT-0) действует до 26 лет при учёбе в ВУЗе или полицеальной школе в Польше либо в Украине / другой стране (очно или заочно). Если нигде не учитесь — статус студента не положен.'}
-                            </p>
+                                  ? 'Ставка вища на руки'
+                                  : 'Ставка выше на руки'}
+                            </span>
                           </div>
 
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                          <div className="grid grid-cols-3 gap-1.5">
                             {(
                               [
                                 {
                                   code: 'none' as const,
                                   title:
                                     lang === 'pl'
-                                      ? 'Nie uczę się'
+                                      ? 'Nie'
                                       : lang === 'ua'
-                                        ? 'Ні, не навчаюсь'
-                                        : 'Нет, не учусь',
-                                  sub:
-                                    lang === 'pl'
-                                      ? 'Bez statusu studenta'
-                                      : lang === 'ua'
-                                        ? 'Без статусу студента'
-                                        : 'Без статуса студента',
+                                        ? 'Ні'
+                                        : 'Нет',
                                 },
                                 {
                                   code: 'poland' as const,
                                   title:
                                     lang === 'pl'
-                                      ? '🇵🇱 Uczę się w Polsce'
+                                      ? '🇵🇱 W Polsce'
                                       : lang === 'ua'
-                                        ? '🇵🇱 Навчаюсь у Польщі'
-                                        : '🇵🇱 Учусь в Польше',
-                                  sub:
-                                    lang === 'pl'
-                                      ? 'Uczelnia / szkoła policealna'
-                                      : lang === 'ua'
-                                        ? 'ВНЗ / поліцеальна школа'
-                                        : 'ВУЗ / полицеальная школа',
+                                        ? '🇵🇱 У Польщі'
+                                        : '🇵🇱 В Польше',
                                 },
                                 {
                                   code: 'abroad' as const,
                                   title:
                                     lang === 'pl'
-                                      ? '🌍 Uczelnia w UA / innym kraju'
+                                      ? '🌍 W UA / in.'
                                       : lang === 'ua'
-                                        ? '🌍 ВНЗ в Україні / ін. країні'
-                                        : '🌍 ВУЗ в Украине / др. стране',
-                                  sub:
-                                    lang === 'pl'
-                                      ? 'Dziennie lub zaocznie'
-                                      : lang === 'ua'
-                                        ? 'Очно або заочно'
-                                        : 'Очно или заочно',
+                                        ? '🌍 В Україні / ін.'
+                                        : '🌍 В Украине / др.',
                                 },
                               ] as const
                             ).map((option) => {
@@ -1916,7 +1898,7 @@ export function ApplicationModal({
                                   key={option.code}
                                   type="button"
                                   onClick={() => handleSelectStudentStudyLocation(option.code)}
-                                  className={`flex flex-col items-start rounded-xl border px-3 py-2 text-left transition-all ${
+                                  className={`rounded-xl border px-2.5 py-2 text-center text-xs font-extrabold transition-all ${
                                     active
                                       ? option.code === 'none'
                                         ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
@@ -1924,51 +1906,31 @@ export function ApplicationModal({
                                       : 'border-emerald-300/80 bg-white/90 text-emerald-950 hover:border-emerald-500 hover:bg-white'
                                   }`}
                                 >
-                                  <span className="text-xs font-extrabold">{option.title}</span>
-                                  <span
-                                    className={`mt-0.5 text-[10px] font-medium ${
-                                      active ? 'text-white/90' : 'text-emerald-800/80'
-                                    }`}
-                                  >
-                                    {option.sub}
-                                  </span>
+                                  {option.title}
                                 </button>
                               );
                             })}
                           </div>
 
                           {studentStudyLocation === 'poland' && (
-                            <p className="rounded-xl border border-emerald-400/70 bg-white/85 px-3 py-2 text-[11px] font-semibold text-emerald-900">
+                            <p className="text-[11px] font-semibold text-emerald-900">
                               {lang === 'pl'
-                                ? '✅ Przysługuje status studenta w Polsce (wyższa stawka bez ZUS i PIT-0). Potrzebna będzie legitymacja lub zaświadczenie z uczelni/szkoły.'
+                                ? '✅ Status studenta przysługuje (potrzebna legitymacja lub zaświadczenie).'
                                 : lang === 'ua'
-                                  ? '✅ Ви можете претендувати на статус студента в Польщі (вища ставка без ZUS і PIT-0). Знадобиться legitymacja або довідка з навчання.'
-                                  : '✅ Вы можете претендовать на статус студента в Польше (ставка выше — без ZUS и PIT-0). Понадобится legitymacja или справка с учёбы.'}
+                                  ? '✅ Статус студента підходить (потрібна legitymacja або довідка).'
+                                  : '✅ Статус студента подходит (нужна legitymacja или справка).'}
                             </p>
                           )}
 
                           {studentStudyLocation === 'abroad' && (
-                            <p className="rounded-xl border border-emerald-400/70 bg-white/85 px-3 py-2 text-[11px] font-semibold text-emerald-900">
+                            <p className="text-[11px] font-semibold text-emerald-900">
                               {lang === 'pl'
-                                ? '✅ Według polskiego ZUS nauka na uczelni w Ukrainie lub innym kraju do 26 lat również daje pełną ulgę studenta! Potrzebne będzie aktualne zaświadczenie z uczelni + tłumaczenie na język polski.'
+                                ? '✅ Uczelnia w UA / innym kraju też daje ulgę (potrzebne zaświadczenie + tłumaczenie).'
                                 : lang === 'ua'
-                                  ? '✅ За польським законодавством (ZUS) навчання у ВНЗ України чи іншої країни до 26 років також дає повну пільгу студента! Знадобиться актуальна довідка з ВНЗ + переклад польською.'
-                                  : '✅ По польскому закону (ZUS) учёба в ВУЗе Украины или другой страны до 26 лет также даёт полную льготу студента! Понадобится актуальная справка из ВУЗа + перевод на польский.'}
+                                  ? '✅ ВНЗ в Україні / іншій країні теж дає пільгу (потрібна довідка + переклад).'
+                                  : '✅ ВУЗ в Украине / другой стране тоже даёт льготу (нужна справка + перевод).'}
                             </p>
                           )}
-
-                          {studentStudyLocation === 'none' &&
-                            parsedAgeNumber !== null &&
-                            parsedAgeNumber >= 16 &&
-                            parsedAgeNumber < 26 && (
-                              <p className="rounded-xl border border-amber-900/15 bg-white/75 px-3 py-1.5 text-[11px] font-medium text-[#5B3E82]">
-                                {lang === 'pl'
-                                  ? 'ℹ️ Bez nauki status studenta nie przysługuje (do 26 lat obowiązuje jednak ulga podatkowa PIT-0).'
-                                  : lang === 'ua'
-                                    ? 'ℹ️ Без навчання статус студента не оформлюється (але до 26 років діє податкова пільга PIT-0).'
-                                    : 'ℹ️ Без учёбы статус студента не оформляется (но до 26 лет сохраняется налоговая льгота PIT-0).'}
-                              </p>
-                            )}
                         </div>
                       )}
 

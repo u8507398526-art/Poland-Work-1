@@ -515,6 +515,7 @@ export function CandidatesTab({
   const [expiringOnly, setExpiringOnly] = useState(false);
   const [followUpTodayOnly, setFollowUpTodayOnly] = useState(false);
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
+  const [studentsOnly, setStudentsOnly] = useState(false);
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'city_asc'>('newest');
   const CANDIDATES_PAGE_SIZE = 30;
   const [visibleLimit, setVisibleLimit] = useState(CANDIDATES_PAGE_SIZE);
@@ -997,6 +998,7 @@ export function CandidatesTab({
           if (dRem === null || dRem > 0) return false;
         }
         if (duplicatesOnly && getOtherDuplicates(c).length === 0) return false;
+        if (studentsOnly && !isEligibleStudentUnder26(c)) return false;
 
         if (q) {
           const hay = [
@@ -1049,6 +1051,7 @@ export function CandidatesTab({
     expiringOnly,
     followUpTodayOnly,
     duplicatesOnly,
+    studentsOnly,
     duplicatesByPhoneTail,
     sortMode,
     cities,
@@ -1075,6 +1078,7 @@ export function CandidatesTab({
     expiringOnly,
     followUpTodayOnly,
     duplicatesOnly,
+    studentsOnly,
     sortMode,
   ]);
 
@@ -1100,6 +1104,11 @@ export function CandidatesTab({
     [candidates, duplicatesByPhoneTail]
   );
 
+  const studentsEligibleCount = useMemo(
+    () => candidates.filter((c) => isEligibleStudentUnder26(c)).length,
+    [candidates]
+  );
+
   const resetAllFilters = () => {
     setSearch('');
     setSphereFilter('');
@@ -1118,6 +1127,7 @@ export function CandidatesTab({
     setExpiringOnly(false);
     setFollowUpTodayOnly(false);
     setDuplicatesOnly(false);
+    setStudentsOnly(false);
     setSortMode('newest');
   };
 
@@ -1656,6 +1666,29 @@ export function CandidatesTab({
                     ? '📍 Місто А–Я'
                     : '📍 Город А–Я'}
               </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setStudentsOnly((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                studentsOnly
+                  ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
+                  : 'border-emerald-400/70 bg-emerald-50/90 text-emerald-900 hover:bg-emerald-100'
+              }`}
+            >
+              <GraduationCap className="h-3.5 w-3.5" />
+              <span>
+                {lang === 'pl' ? 'Studenci <26' : lang === 'ua' ? 'Студенти <26' : 'Студенты <26'}
+              </span>
+              {studentsEligibleCount > 0 && (
+                <span
+                  className={`rounded px-1.5 font-mono text-[10px] tabular-nums ${
+                    studentsOnly ? 'bg-white/25 text-white' : 'bg-emerald-600/15 text-emerald-900'
+                  }`}
+                >
+                  {studentsEligibleCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -3139,10 +3172,10 @@ export function CandidatesTab({
                     (selectedCandidate.age === null || selectedCandidate.age < 26) && (
                       <p className="rounded-xl border border-emerald-300/80 bg-emerald-50/90 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900">
                         {lang === 'pl'
-                          ? '📄 Uczelnia za granicą (UA / inny kraj): poproś o aktualne zaświadczenie z uczelni + tłumaczenie na PL — ulga 0% ZUS + PIT-0 obowiązuje.'
+                          ? '📄 Potrzebne zaświadczenie z uczelni + tłumaczenie (0% ZUS + PIT-0).'
                           : lang === 'ua'
-                            ? '📄 Іноземний ВНЗ (Україна / ін. країна): запросіть актуальну довідку з ВНЗ + переклад польською — пільга 0% ZUS + PIT-0 діє.'
-                            : '📄 Иностранный ВУЗ (Украина / др. страна): запросите актуальную справку из ВУЗа + перевод на польский — льгота 0% ZUS + PIT-0 действует.'}
+                            ? '📄 Потрібна довідка з ВНЗ + переклад (0% ZUS + PIT-0).'
+                            : '📄 Нужна справка из ВУЗа + перевод (0% ZUS + PIT-0).'}
                       </p>
                     )}
                   <div className="flex flex-wrap gap-1.5">
