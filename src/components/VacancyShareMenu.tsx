@@ -160,7 +160,7 @@ export function VacancyShareMenu({
         aria-expanded={open}
         className={
           variant === 'button'
-            ? 'inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3.5 py-2.5 text-xs font-bold text-[#3B1F60] transition-colors hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065] sm:text-sm whitespace-nowrap'
+            ? 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2.5 text-xs font-bold text-[#3B1F60] transition-colors hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065] sm:px-3.5 sm:text-sm whitespace-nowrap'
             : `inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition-colors duration-150 whitespace-nowrap ${
                 open
                   ? 'border-[#9333EA] bg-[#F3E8FF] text-[#6B21A8]'
@@ -174,13 +174,13 @@ export function VacancyShareMenu({
           <Share2 className="h-4 w-4" />
         )}
         {variant === 'button' && (
-          <span>{copied ? labels.copied : dict.vacancy.share}</span>
+          <span className="hidden sm:inline">{copied ? labels.copied : dict.vacancy.share}</span>
         )}
       </button>
 
       {open && (
         <div
-          className={`absolute bottom-full z-40 mb-2 w-52 rounded-2xl border border-purple-300/80 bg-[#FFF8E6] p-2 shadow-xl shadow-purple-950/20 ${
+          className={`absolute bottom-full z-40 mb-2 w-52 max-w-[calc(100vw-2rem)] rounded-2xl border border-purple-300/80 bg-[#FFF8E6] p-2 shadow-xl shadow-purple-950/20 ${
             align === 'right' ? 'right-0' : 'left-0'
           }`}
           role="menu"

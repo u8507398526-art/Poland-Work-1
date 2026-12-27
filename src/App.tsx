@@ -725,8 +725,17 @@ export default function App() {
     }
 
     // Public visitor: serve cached active vacancies with 0 Firestore reads if fresh (< 10 min)
+    // unless a direct ?vacancy=<id> link targets a newly published vacancy not yet in cache
     const cached = loadCachedPublicVacancies();
-    if (cached.length > 0 && isCacheFresh(PUBLIC_VACANCIES_TS_KEY)) {
+    const deepLinkVacancyId = (() => {
+      try {
+        return new URLSearchParams(window.location.search).get('vacancy') || '';
+      } catch {
+        return '';
+      }
+    })();
+    const cacheHasDeepLink = !deepLinkVacancyId || cached.some((v) => v.id === deepLinkVacancyId);
+    if (cached.length > 0 && isCacheFresh(PUBLIC_VACANCIES_TS_KEY) && cacheHasDeepLink) {
       setVacanciesLoaded(true);
       return;
     }

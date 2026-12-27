@@ -81,9 +81,33 @@ export function VacancyDetailModal({
 
   useEffect(() => {
     if (vacancy && scrollBodyRef.current) {
-      scrollBodyRef.current.scrollTo({ top: 0, behavior: 'smooth' });
+      scrollBodyRef.current.scrollTop = 0;
     }
   }, [vacancy?.id]);
+
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  const isModalOpen = Boolean(vacancy);
+
+  // Lock background page scroll while modal is open so mobile touch swipes scroll only the vacancy
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCloseRef.current();
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isModalOpen]);
 
   const similarVacancies = useMemo(() => {
     if (!vacancy || allActiveVacancies.length <= 1) return [] as Vacancy[];
@@ -163,11 +187,13 @@ export function VacancyDetailModal({
     window.setTimeout(() => setFriendCopied(false), 2200);
   };
 
+  const country = city ? getCountryByCode(getCityCountryCode(city)) : null;
+
   return (
     <AnimatePresence>
       {vacancy && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-6"
+          className="fixed inset-0 z-50 flex h-[100dvh] w-full items-end justify-center overflow-hidden p-0 sm:items-center sm:p-6"
           role="dialog"
           aria-modal="true"
         >
@@ -177,7 +203,7 @@ export function VacancyDetailModal({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
             onClick={onClose}
-            className="fixed inset-0 bg-[#2E1065]/40 backdrop-blur-sm"
+            className="fixed inset-0 bg-[#2E1065]/45 backdrop-blur-sm"
           />
 
           <motion.div
@@ -185,42 +211,96 @@ export function VacancyDetailModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 18, scale: 0.97 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="glass-panel-strong relative z-10 flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl"
+            className="glass-panel-strong relative z-10 flex h-[92dvh] max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl sm:h-auto sm:max-h-[90dvh] sm:rounded-3xl"
           >
-            {/* Header */}
-            <div className="flex items-start justify-between gap-4 border-b border-purple-200/80 px-6 py-5 sm:px-8">
-              <div>
+            {/* Slim Sticky Top Bar — keeps >= 75% of mobile screen free for smooth reading & scrolling */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-purple-200/80 px-4 py-3 sm:px-8 sm:py-4">
+              <div className="flex min-w-0 items-center gap-2 text-xs font-semibold text-[#6B4C8A]">
+                {vacancyNumber !== undefined && (
+                  <span className="inline-flex shrink-0 items-center rounded-lg border border-purple-300/80 bg-[#F3E8FF] px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#6B21A8] tabular-nums">
+                    № {vacancyNumber}
+                  </span>
+                )}
+                {city && country && (
+                  <span className="inline-flex min-w-0 items-center gap-1 truncate font-bold text-[#7E22CE]">
+                    <MapPin className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {country.flag} {pickLocalized(city.name, lang)}
+                    </span>
+                  </span>
+                )}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2">
+                {onToggleFavorite && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleFavorite(vacancy)}
+                    aria-label={
+                      isFavorite
+                        ? lang === 'pl'
+                          ? 'Usuń z ulubionych'
+                          : lang === 'ua'
+                            ? 'Прибрати з обраного'
+                            : 'Убрать из избранного'
+                        : lang === 'pl'
+                          ? 'Dodaj do ulubionych'
+                          : lang === 'ua'
+                            ? 'Додати в обране'
+                            : 'Добавить в избранное'
+                    }
+                    className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-all sm:h-10 sm:w-10 ${
+                      isFavorite
+                        ? 'border-rose-300 bg-rose-50 text-rose-600'
+                        : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73] hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600'
+                    }`}
+                  >
+                    <Heart className={`h-4 w-4 sm:h-5 sm:w-5 ${isFavorite ? 'fill-rose-500 text-rose-600' : ''}`} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label={dict.vacancy.close}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065] sm:h-10 sm:w-10"
+                >
+                  <X className="h-4 w-4 sm:h-5 sm:w-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Full Scrollable Body — includes title, salary, arrival date, description, contacts & share */}
+            <div
+              ref={scrollBodyRef}
+              className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain touch-pan-y px-5 py-5 sm:space-y-6 sm:px-8 sm:py-6"
+            >
+              {/* Vacancy Headline, Location, Salary & Arrival */}
+              <div className="border-b border-purple-200/70 pb-4">
                 <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold text-[#6B4C8A]">
-                  {vacancyNumber !== undefined && (
-                    <span className="inline-flex items-center rounded-lg border border-purple-300/80 bg-[#F3E8FF] px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#6B21A8] tabular-nums">
-                      № {vacancyNumber}
+                  {city && country && (
+                    <span className="inline-flex items-center gap-1 text-[#7E22CE]">
+                      <MapPin className="h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        {country.flag} {pickLocalized(city.name, lang)},{' '}
+                        {pickLocalized(country.name, lang)}
+                      </span>
                     </span>
                   )}
-                  {city && (() => {
-                    const country = getCountryByCode(getCityCountryCode(city));
-                    return (
-                      <span className="inline-flex items-center gap-1 text-[#7E22CE]">
-                        <MapPin className="h-3.5 w-3.5" />
-                        <span>
-                          {country.flag} {pickLocalized(city.name, lang)},{' '}
-                          {pickLocalized(country.name, lang)}
-                        </span>
-                      </span>
-                    );
-                  })()}
                   {category && (
                     <>
-                      <span aria-hidden="true">·</span>
+                      {city && <span aria-hidden="true">·</span>}
                       <span className="inline-flex items-center gap-1">
-                        <Briefcase className="h-3.5 w-3.5" />
-                        {pickLocalized(category.name, lang)}
+                        <Briefcase className="h-3.5 w-3.5 shrink-0" />
+                        <span>{pickLocalized(category.name, lang)}</span>
                       </span>
                     </>
                   )}
                 </div>
+
                 <h2 className="mt-2 font-sans text-xl leading-snug font-extrabold tracking-tight text-[#2E1065] sm:text-2xl">
                   {pickLocalized(vacancy.title, lang)}
                 </h2>
+
                 {lang !== 'ru' &&
                   Boolean(vacancy.title.ru?.trim()) &&
                   vacancy.title[lang]?.trim() === vacancy.title.ru.trim() &&
@@ -229,9 +309,11 @@ export function VacancyDetailModal({
                       {lang === 'pl' ? 'Opis w języku rosyjskim' : 'Текст російською'}
                     </span>
                   )}
+
                 <div className="mt-2 font-mono text-lg font-bold text-[#7E22CE] tabular-nums">
                   {pickLocalized(vacancy.salary, lang)}
                 </div>
+
                 {(() => {
                   const arrivalDateLabel = vacancy.nextArrivalDate
                     ? formatDayMonth(vacancy.nextArrivalDate, lang)
@@ -268,46 +350,6 @@ export function VacancyDetailModal({
                 })()}
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
-                {onToggleFavorite && (
-                  <button
-                    type="button"
-                    onClick={() => onToggleFavorite(vacancy)}
-                    aria-label={
-                      isFavorite
-                        ? lang === 'pl'
-                          ? 'Usuń z ulubionych'
-                          : lang === 'ua'
-                            ? 'Прибрати з обраного'
-                            : 'Убрать из избранного'
-                        : lang === 'pl'
-                          ? 'Dodaj do ulubionych'
-                          : lang === 'ua'
-                            ? 'Додати в обране'
-                            : 'Добавить в избранное'
-                    }
-                    className={`flex h-10 w-10 items-center justify-center rounded-xl border transition-all ${
-                      isFavorite
-                        ? 'border-rose-300 bg-rose-50 text-rose-600'
-                        : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73] hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600'
-                    }`}
-                  >
-                    <Heart className={`h-5 w-5 ${isFavorite ? 'fill-rose-500 text-rose-600' : ''}`} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label={dict.vacancy.close}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 text-[#4A2B73] transition-colors hover:bg-[#F3E8FF] hover:text-[#2E1065]"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Scrollable Body */}
-            <div ref={scrollBodyRef} className="space-y-6 overflow-y-auto px-6 py-6 sm:px-8">
               {vacancy.tags.length > 0 && (
                 <div>
                   <p className="mb-2 text-xs font-bold text-[#4A2B73]">
@@ -492,9 +534,9 @@ export function VacancyDetailModal({
               )}
             </div>
 
-            {/* Footer */}
-            <div className="flex flex-col-reverse gap-2.5 border-t border-amber-900/15 bg-[#EFE1B8]/70 px-6 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-              <div className="flex flex-wrap items-center gap-2">
+            {/* Slim Sticky Footer — single clean row on mobile so it never eats screen height */}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-amber-900/15 bg-[#EFE1B8]/85 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-8 sm:py-4">
+              <div className="flex shrink-0 items-center gap-2">
                 <VacancyShareMenu
                   vacancy={vacancy}
                   vacancyNumber={vacancyNumber}
@@ -509,7 +551,7 @@ export function VacancyDetailModal({
                 <button
                   type="button"
                   onClick={handleInviteFriend}
-                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-emerald-400/60 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-900 transition-colors hover:bg-emerald-100 sm:flex-none sm:text-sm whitespace-nowrap"
+                  className="hidden min-h-[44px] items-center justify-center gap-2 rounded-xl border border-emerald-400/60 bg-emerald-50 px-3.5 py-2.5 text-sm font-bold text-emerald-900 transition-colors hover:bg-emerald-100 md:inline-flex whitespace-nowrap"
                 >
                   {friendCopied ? (
                     <Check className="h-4 w-4 text-emerald-700" />
@@ -538,10 +580,12 @@ export function VacancyDetailModal({
                     onClose();
                     onCalculate(chosen);
                   }}
-                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl border border-purple-400/50 bg-[#F3E8FF] px-3.5 py-2.5 text-xs font-bold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] hover:text-[#2E1065] sm:flex-none sm:text-sm whitespace-nowrap"
+                  title={dict.vacancy.calculate}
+                  aria-label={dict.vacancy.calculate}
+                  className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-2 rounded-xl border border-purple-400/50 bg-[#F3E8FF] px-3 py-2.5 text-xs font-bold text-[#6B21A8] transition-colors hover:border-[#9333EA] hover:bg-[#E9D5FF] hover:text-[#2E1065] sm:px-3.5 sm:text-sm whitespace-nowrap"
                 >
-                  <Calculator className="h-4 w-4" />
-                  <span>{dict.vacancy.calculate}</span>
+                  <Calculator className="h-4 w-4 shrink-0" />
+                  <span className="hidden sm:inline">{dict.vacancy.calculate}</span>
                 </button>
               </div>
 
@@ -552,10 +596,10 @@ export function VacancyDetailModal({
                   onClose();
                   onApply(chosen);
                 }}
-                className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2.5 text-sm font-bold text-white shadow-md shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] sm:flex-none sm:px-6 whitespace-nowrap"
               >
                 <span>{dict.vacancy.apply}</span>
-                <ArrowUpRight className="h-4 w-4" />
+                <ArrowUpRight className="h-4 w-4 shrink-0" />
               </button>
             </div>
           </motion.div>
