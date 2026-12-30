@@ -16,6 +16,7 @@ import {
   formatAcceptedCitizenships,
   formatAcceptedCitizenshipsCompact,
 } from '../utils/citizenship';
+import { formatAgeLimitBadge } from '../utils/vacancyAge';
 import { VacancyShareMenu } from './VacancyShareMenu';
 
 interface FloatingVacancyCardProps {
@@ -26,6 +27,8 @@ interface FloatingVacancyCardProps {
   lang: Language;
   index: number;
   isFavorite?: boolean;
+  ageFilterActive?: boolean;
+  resolvedMaxAge?: number | null;
   onToggleFavorite?: (vacancy: Vacancy) => void;
   onOpenDetail: (vacancy: Vacancy) => void;
   onApply: (vacancy: Vacancy) => void;
@@ -50,6 +53,8 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
   lang,
   index,
   isFavorite = false,
+  ageFilterActive = false,
+  resolvedMaxAge = null,
   onToggleFavorite,
   onOpenDetail,
   onApply,
@@ -251,6 +256,38 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
                 {lang === 'pl' ? '🛂 Obywatelstwo:' : lang === 'ua' ? '🛂 Приймають:' : '🛂 Принимают:'}
               </span>
               <span className="truncate">{acceptedCitizenshipsCompact}</span>
+            </div>
+          )}
+
+          {/* Age match indicator when public age filter is active */}
+          {ageFilterActive && (
+            <div
+              className={`mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold ${
+                resolvedMaxAge !== null
+                  ? 'border-emerald-300/85 bg-emerald-50/90 text-emerald-900'
+                  : 'border-amber-300/80 bg-amber-50/90 text-amber-900'
+              }`}
+            >
+              {resolvedMaxAge !== null ? (
+                <>
+                  <span aria-hidden="true">✓</span>
+                  <span>
+                    {lang === 'pl'
+                      ? `Pasuje · ${formatAgeLimitBadge(resolvedMaxAge, lang)}`
+                      : lang === 'ua'
+                        ? `Підходить · ${formatAgeLimitBadge(resolvedMaxAge, lang)}`
+                        : `Подходит · ${formatAgeLimitBadge(resolvedMaxAge, lang)}`}
+                  </span>
+                </>
+              ) : (
+                <span>
+                  {lang === 'pl'
+                    ? 'Wiek nie podany — zapytaj'
+                    : lang === 'ua'
+                      ? 'Вік не вказано — уточніть'
+                      : 'Возраст не указан — уточните'}
+                </span>
+              )}
             </div>
           )}
 

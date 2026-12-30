@@ -64,7 +64,7 @@ service cloud.firestore {
           'nextArrivalDate', 'spotsLeft', 'requiresSanepid',
           'locationRequirement', 'shiftType', 'workHours', 'temperatureType',
           'polishRequirement', 'requiredDriverCategories', 'hasPit0Bonus',
-          'acceptedCitizenships', 'acceptedCitizenshipOther', 'updatedAt'
+          'acceptedCitizenships', 'acceptedCitizenshipOther', 'maxAgeLimit', 'updatedAt'
         ]) &&
         data.id == vacancyId &&
         isValidId(data.id) &&
@@ -99,6 +99,7 @@ service cloud.firestore {
           (data.acceptedCitizenships.size() == 0 || data.acceptedCitizenships.hasOnly(['PL', 'UA', 'BY', 'MD', 'GE', 'OTHER']))
         )) &&
         (!('acceptedCitizenshipOther' in data) || (data.acceptedCitizenshipOther is string && data.acceptedCitizenshipOther.size() <= 120)) &&
+        (!('maxAgeLimit' in data) || data.maxAgeLimit == null || (data.maxAgeLimit is number && data.maxAgeLimit >= 18 && data.maxAgeLimit <= 80)) &&
         (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
@@ -368,7 +369,7 @@ service cloud.firestore {
           'nextArrivalDate', 'spotsLeft', 'requiresSanepid',
           'locationRequirement', 'shiftType', 'workHours', 'temperatureType',
           'polishRequirement', 'requiredDriverCategories', 'hasPit0Bonus',
-          'acceptedCitizenships', 'acceptedCitizenshipOther', 'updatedAt'
+          'acceptedCitizenships', 'acceptedCitizenshipOther', 'maxAgeLimit', 'updatedAt'
         ]);
       allow delete: if isValidId(vacancyId) && isAdmin();
     }

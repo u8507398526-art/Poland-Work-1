@@ -48,6 +48,7 @@ import {
   extractVacancyCalculatorPreset,
 } from './utils/vacancySalaryParser';
 import { CITIZENSHIP_OPTIONS } from './utils/citizenship';
+import { resolveVacancyMaxAge } from './utils/vacancyAge';
 import { buildArrivalMemoText, getArrivalMemoSections } from './utils/arrivalMemo';
 import { captureLeadTrackingFromUrl } from './utils/leadSource';
 import { getDefaultMessageTemplates } from './utils/messageTemplates';
@@ -88,6 +89,7 @@ import {
   subscribeVacancies,
   subscribeVacancyNotes,
   updateCandidateInCloud,
+  updateVacancyAgeLimitInCloud,
   verifyAdminAccess,
 } from './services/firebaseService';
 import {
@@ -115,7 +117,6 @@ import {
   VacancyPrivateNote,
   VacancyTag,
 } from './types';
-import heroWarsawImg from './assets/images/hero_warsaw_lilac_twilight_1796128695336.jpg';
 
 const CONDITION_TAGS: VacancyTag[] = ['housing', 'noExperience', 'urgent'];
 type AudienceFilter = '' | 'forMen' | 'forWomen' | 'forCouples';
@@ -266,6 +267,7 @@ export default function App() {
   const [onlyWarm, setOnlyWarm] = useState(false);
   const [noPolishRequired, setNoPolishRequired] = useState(false);
   const [onlyFavorites, setOnlyFavorites] = useState(false);
+  const [selectedAge, setSelectedAge] = useState('');
   const [sortBy, setSortBy] = useState<VacancySortMode>('newest');
   const [selectedTags, setSelectedTags] = useState<VacancyTag[]>([]);
   const [visibleLimit, setVisibleLimit] = useState(12);
@@ -942,7 +944,7 @@ export default function App() {
     if (!origin || origin === 'null') return;
 
     const canonicalUrl = `${origin}/`;
-    const absoluteOgImage = `${origin}/og-preview.jpg`;
+    const absoluteOgImage = `${origin}/og-preview.jpg?v=2`;
 
     const canonicalEl = document.querySelector('link[rel="canonical"]');
     if (canonicalEl) canonicalEl.setAttribute('href', canonicalUrl);
@@ -1174,6 +1176,22 @@ export default function App() {
     }
   };
 
+  const parsedSelectedAge = useMemo(() => {
+    const trimmed = selectedAge.trim();
+    if (!trimmed) return null;
+    const n = parseInt(trimmed, 10);
+    if (!Number.isFinite(n) || n < 16 || n > 80) return null;
+    return n;
+  }, [selectedAge]);
+
+  const resolvedAgeByVacancyId = useMemo(() => {
+    const map: Record<string, number | null> = {};
+    activeVacancies.forEach((v) => {
+      map[v.id] = resolveVacancyMaxAge(v);
+    });
+    return map;
+  }, [activeVacancies]);
+
   const filteredVacancies = useMemo(() => {
     if (isPersonalPickActive) {
       return personalPickVacancies;
@@ -1199,6 +1217,10 @@ export default function App() {
       if (selectedCitizenship) {
         const acc = v.acceptedCitizenships || [];
         if (!acc.includes(selectedCitizenship)) return false;
+      }
+      if (parsedSelectedAge !== null) {
+        const maxAge = resolvedAgeByVacancyId[v.id] ?? null;
+        if (maxAge !== null && parsedSelectedAge > maxAge) return false;
       }
       if (onlyDayShifts && v.shiftType !== 'day_only') return false;
       if (onlyWarm && v.temperatureType === 'cool') return false;
@@ -1242,22 +1264,33 @@ export default function App() {
       return true;
     });
 
-    if (sortBy === 'highest_rate') {
-      return [...matched].sort((a, b) => {
+    const compareBySort = (a: Vacancy, b: Vacancy): number => {
+      if (sortBy === 'highest_rate') {
         const rateA = extractVacancyCalculatorPreset(a, lang).hourlyRate || 0;
         const rateB = extractVacancyCalculatorPreset(b, lang).hourlyRate || 0;
         return rateB - rateA;
-      });
-    }
-
-    if (sortBy === 'nearest_arrival') {
-      const todayIso = new Date().toISOString().slice(0, 10);
-      return [...matched].sort((a, b) => {
+      }
+      if (sortBy === 'nearest_arrival') {
+        const todayIso = new Date().toISOString().slice(0, 10);
         const dateA = a.nextArrivalDate && a.nextArrivalDate >= todayIso ? a.nextArrivalDate : '9999-12-31';
         const dateB = b.nextArrivalDate && b.nextArrivalDate >= todayIso ? b.nextArrivalDate : '9999-12-31';
         if (dateA !== dateB) return dateA.localeCompare(dateB);
         return (b.createdAt || '').localeCompare(a.createdAt || '');
+      }
+      return 0;
+    };
+
+    if (parsedSelectedAge !== null) {
+      return [...matched].sort((a, b) => {
+        const hasLimitA = (resolvedAgeByVacancyId[a.id] ?? null) !== null ? 0 : 1;
+        const hasLimitB = (resolvedAgeByVacancyId[b.id] ?? null) !== null ? 0 : 1;
+        if (hasLimitA !== hasLimitB) return hasLimitA - hasLimitB;
+        return compareBySort(a, b);
       });
+    }
+
+    if (sortBy === 'highest_rate' || sortBy === 'nearest_arrival') {
+      return [...matched].sort(compareBySort);
     }
 
     return matched;
@@ -1272,6 +1305,8 @@ export default function App() {
     selectedCategoryId,
     selectedAudience,
     selectedCitizenship,
+    parsedSelectedAge,
+    resolvedAgeByVacancyId,
     onlyDayShifts,
     onlyWarm,
     noPolishRequired,
@@ -1283,6 +1318,19 @@ export default function App() {
     categoryById,
     lang,
   ]);
+
+  const ageFilterSummary = useMemo(() => {
+    if (parsedSelectedAge === null || isPersonalPickActive) {
+      return { fitCount: 0, unspecifiedCount: 0 };
+    }
+    let fitCount = 0;
+    let unspecifiedCount = 0;
+    filteredVacancies.forEach((v) => {
+      if ((resolvedAgeByVacancyId[v.id] ?? null) !== null) fitCount += 1;
+      else unspecifiedCount += 1;
+    });
+    return { fitCount, unspecifiedCount };
+  }, [parsedSelectedAge, isPersonalPickActive, filteredVacancies, resolvedAgeByVacancyId]);
 
   const PAGE_SIZE = 12;
   const visibleVacancies = useMemo(
@@ -1301,6 +1349,7 @@ export default function App() {
     selectedCategoryId,
     selectedAudience,
     selectedCitizenship,
+    selectedAge,
     onlyDayShifts,
     onlyWarm,
     noPolishRequired,
@@ -1316,6 +1365,7 @@ export default function App() {
     Boolean(selectedCategoryId) ||
     Boolean(selectedAudience) ||
     Boolean(selectedCitizenship) ||
+    parsedSelectedAge !== null ||
     onlyDayShifts ||
     onlyWarm ||
     noPolishRequired ||
@@ -1336,6 +1386,7 @@ export default function App() {
     setSelectedCategoryId('');
     setSelectedAudience('');
     setSelectedCitizenship('');
+    setSelectedAge('');
     setOnlyDayShifts(false);
     setOnlyWarm(false);
     setNoPolishRequired(false);
@@ -1592,6 +1643,11 @@ export default function App() {
     agencyName?: string
   ) => {
     await saveVacancyNoteToCloud(vacancyId, factoryName, note, maxAgeLimit, agencyName);
+    try {
+      await updateVacancyAgeLimitInCloud(vacancyId, maxAgeLimit ?? null);
+    } catch {
+      // Keep private note save successful even if public age sync fails
+    }
     showToast(dict.admin.settingsTab.saved);
   };
 
@@ -1967,9 +2023,9 @@ export default function App() {
 
           {/* Hero Section */}
           <main className="mx-auto max-w-[1240px] px-4 pt-8 pb-16 sm:px-6 sm:pt-12 lg:px-8">
-            <section className="grid grid-cols-1 items-stretch gap-8 lg:grid-cols-12">
+            <section className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
               {/* Editorial Value Proposition */}
-              <div className="flex flex-col justify-between lg:col-span-7">
+              <div className="flex flex-col justify-between lg:col-span-6">
                 <div className="paper-ink-shadow">
                   <p className="text-xs font-extrabold tracking-wide text-[#7E22CE] sm:text-sm">
                     {dict.hero.kicker}
@@ -1977,7 +2033,7 @@ export default function App() {
                   <h1
                     className="mt-3 font-extrabold tracking-tight text-[#2E1065] leading-[1.12]"
                     style={{
-                      fontSize: 'clamp(2rem, 3.8vw, 3.25rem)',
+                      fontSize: 'clamp(1.9rem, 3.4vw, 3rem)',
                       textWrap: 'balance',
                     }}
                   >
@@ -1988,7 +2044,7 @@ export default function App() {
                   </p>
                 </div>
 
-                <div className="mt-8 flex flex-wrap items-center gap-3">
+                <div className="mt-7 flex flex-wrap items-center gap-3">
                   <a
                     href="#vacancies"
                     className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-purple-500/35 whitespace-nowrap"
@@ -2023,29 +2079,29 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Editorial Visual Panel */}
-              <div className="lg:col-span-5">
-                <div className="glass-panel hero-neon-frame relative h-64 overflow-hidden rounded-3xl p-2 sm:h-80 lg:h-full lg:min-h-[320px]">
+              {/* Editorial Visual Panel — exact 16:9 frame so all banner text and flags stay crisp & uncropped */}
+              <div className="lg:col-span-6">
+                <div className="glass-panel hero-neon-frame relative overflow-hidden rounded-3xl p-2">
                   {heroImgFailed ? (
-                    <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl bg-gradient-to-br from-[#E9D5FF] via-[#F3E8FF] to-[#DDD6FE] p-6 text-center">
+                    <div className="flex aspect-[16/9] w-full flex-col items-center justify-center rounded-2xl bg-gradient-to-br from-[#E9D5FF] via-[#F3E8FF] to-[#DDD6FE] p-6 text-center">
                       <Building2 className="h-12 w-12 text-[#7E22CE]" />
                       <p className="mt-3 text-sm font-bold text-[#2E1065]">{dict.brandTagline}</p>
                     </div>
                   ) : (
-                    <div className="relative h-full w-full overflow-hidden rounded-2xl">
-                      <img
-                        src={heroWarsawImg}
-                        alt={dict.brandTagline}
-                        referrerPolicy="no-referrer"
-                        onError={() => setHeroImgFailed(true)}
-                        className="h-full w-full object-cover"
-                      />
-                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#2E1065]/70 via-[#2E1065]/15 to-transparent" />
-                      <div className="absolute right-4 bottom-4 left-4 flex items-center justify-between gap-3 text-white">
-                        <span className="text-xs font-semibold tracking-wide text-purple-100">
-                          {dict.footer.location}
-                        </span>
-                      </div>
+                    <div className="relative aspect-[16/9] w-full overflow-hidden rounded-2xl bg-[#000818]">
+                      <picture>
+                        <source srcSet="/hero-eu-banner.webp" type="image/webp" />
+                        <img
+                          src="/hero-eu-banner.jpg"
+                          alt={dict.brandTagline}
+                          width={1200}
+                          height={675}
+                          fetchPriority="high"
+                          decoding="async"
+                          onError={() => setHeroImgFailed(true)}
+                          className="h-full w-full object-cover object-center"
+                        />
+                      </picture>
                     </div>
                   )}
                 </div>
@@ -2645,6 +2701,100 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Candidate Age Filter Bar */}
+                <div className="space-y-2 border-t border-amber-900/15 pt-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="shrink-0 text-xs font-extrabold uppercase tracking-wide text-[#5B3E82]">
+                      {lang === 'pl' ? 'Twój wiek:' : lang === 'ua' ? 'Ваш вік:' : 'Ваш возраст:'}
+                    </span>
+
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min={16}
+                        max={80}
+                        inputMode="numeric"
+                        value={selectedAge}
+                        onChange={(e) => setSelectedAge(e.target.value)}
+                        placeholder={lang === 'pl' ? 'np. 45' : lang === 'ua' ? 'напр. 45' : 'напр. 45'}
+                        aria-label={lang === 'pl' ? 'Twój wiek' : lang === 'ua' ? 'Ваш вік' : 'Ваш возраст'}
+                        className="min-h-[34px] w-24 rounded-xl border border-amber-900/20 bg-[#FAF0D7]/95 px-2.5 py-1 text-xs font-extrabold text-[#2E1065] placeholder:text-[#6B4C8A]/70 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none tabular-nums"
+                      />
+                      {selectedAge && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedAge('')}
+                          aria-label={lang === 'pl' ? 'Wyczyść wiek' : lang === 'ua' ? 'Очистити вік' : 'Сбросить возраст'}
+                          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-xl border border-purple-200 bg-white/85 text-[#7E22CE] hover:bg-[#F3E8FF]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedAge('')}
+                        className={`min-h-[34px] rounded-xl border px-3 py-1 text-xs font-bold transition-colors whitespace-nowrap ${
+                          parsedSelectedAge === null
+                            ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-sm'
+                            : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
+                        }`}
+                      >
+                        {lang === 'pl' ? 'Dowolny' : lang === 'ua' ? 'Будь-який' : 'Любой'}
+                      </button>
+                      {[25, 35, 40, 45, 50, 55, 60].map((agePreset) => {
+                        const isSelected = parsedSelectedAge === agePreset;
+                        return (
+                          <button
+                            key={agePreset}
+                            type="button"
+                            onClick={() => setSelectedAge(isSelected ? '' : String(agePreset))}
+                            className={`min-h-[34px] rounded-xl border px-2.5 py-1 text-xs font-extrabold transition-colors tabular-nums whitespace-nowrap ${
+                              isSelected
+                                ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/20'
+                                : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF]'
+                            }`}
+                          >
+                            {agePreset}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <p className="text-xs font-medium text-[#5B3E82]">
+                    {parsedSelectedAge !== null ? (
+                      lang === 'pl' ? (
+                        <>
+                          Dla wieku <strong>{parsedSelectedAge} lat</strong>: pasuje{' '}
+                          <strong>{ageFilterSummary.fitCount}</strong>, bez podanego wieku (na końcu){' '}
+                          <strong>{ageFilterSummary.unspecifiedCount}</strong>.
+                        </>
+                      ) : lang === 'ua' ? (
+                        <>
+                          Для віку <strong>{parsedSelectedAge} р.</strong>: підходить{' '}
+                          <strong>{ageFilterSummary.fitCount}</strong>, без вказаного віку (в кінці){' '}
+                          <strong>{ageFilterSummary.unspecifiedCount}</strong>.
+                        </>
+                      ) : (
+                        <>
+                          Для возраста <strong>{parsedSelectedAge} лет</strong>: точно подходят{' '}
+                          <strong>{ageFilterSummary.fitCount}</strong>, без указанного возраста (в конце){' '}
+                          <strong>{ageFilterSummary.unspecifiedCount}</strong>.
+                        </>
+                      )
+                    ) : lang === 'pl' ? (
+                      'Najpierw pokażemy oferty z pasującym wiekiem, a na końcu — bez podanego limitu.'
+                    ) : lang === 'ua' ? (
+                      'Спочатку покажемо точні збіги за віком, а в кінці — де вік не вказано.'
+                    ) : (
+                      'Сначала покажем точные совпадения по возрасту, а в конце — где возраст не указан.'
+                    )}
+                  </p>
+                </div>
+
                 {/* Sort Selector Row */}
                 <div className="flex flex-wrap items-center justify-end gap-3 border-t border-amber-900/15 pt-3">
                   <div className="flex items-center gap-2">
@@ -2809,14 +2959,9 @@ export default function App() {
                 );
               })() : (
                 <>
-                  <motion.div
-                    key={`${selectedCountry}|${selectedCityId}|${selectedCategoryId}|${selectedAudience}|${selectedCitizenship}|${selectedTags.join(',')}|${sortBy}|${searchQuery.trim().toLowerCase()}`}
-                    initial={{ opacity: 0.5, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                    className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
-                  >
-                    {visibleVacancies.map((vacancy, idx) => (
+                  {(() => {
+                    const gridKey = `${selectedCountry}|${selectedCityId}|${selectedCategoryId}|${selectedAudience}|${selectedCitizenship}|${parsedSelectedAge ?? ''}|${selectedTags.join(',')}|${sortBy}|${searchQuery.trim().toLowerCase()}`;
+                    const renderCard = (vacancy: Vacancy, idx: number) => (
                       <FloatingVacancyCard
                         key={vacancy.id}
                         vacancy={vacancy}
@@ -2826,14 +2971,73 @@ export default function App() {
                         lang={lang}
                         index={idx}
                         isFavorite={favoriteVacancyIdSet.has(vacancy.id)}
+                        ageFilterActive={parsedSelectedAge !== null}
+                        resolvedMaxAge={resolvedAgeByVacancyId[vacancy.id] ?? null}
                         onToggleFavorite={toggleFavoriteVacancy}
                         onOpenDetail={openDetailVacancy}
                         onApply={handleApplyFromCard}
                         onCalculate={handleCalculateVacancy}
                         onShareCopied={handleShareCopiedToast}
                       />
-                    ))}
-                  </motion.div>
+                    );
+
+                    if (parsedSelectedAge !== null && !isPersonalPickActive) {
+                      const fitVisible = visibleVacancies.filter(
+                        (v) => (resolvedAgeByVacancyId[v.id] ?? null) !== null
+                      );
+                      const unspecifiedVisible = visibleVacancies.filter(
+                        (v) => (resolvedAgeByVacancyId[v.id] ?? null) === null
+                      );
+
+                      return (
+                        <motion.div
+                          key={gridKey}
+                          initial={{ opacity: 0.5, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                          className="mt-7 space-y-8"
+                        >
+                          {fitVisible.length > 0 && (
+                            <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                              {fitVisible.map((v, idx) => renderCard(v, idx))}
+                            </div>
+                          )}
+
+                          {unspecifiedVisible.length > 0 && (
+                            <div className="space-y-5">
+                              <div className="flex items-center gap-3">
+                                <div className="h-px flex-1 bg-amber-900/20" />
+                                <span className="rounded-xl border border-amber-300/80 bg-[#FAF0D7]/95 px-4 py-1.5 text-center text-xs font-extrabold text-[#4A2B73] shadow-xs">
+                                  {lang === 'pl'
+                                    ? 'Wiek nie podany — zapytaj menedżera'
+                                    : lang === 'ua'
+                                      ? 'Вік не вказано — уточнюйте у менеджера'
+                                      : 'Возраст не указан — уточняйте у менеджера'}
+                                </span>
+                                <div className="h-px flex-1 bg-amber-900/20" />
+                              </div>
+
+                              <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                                {unspecifiedVisible.map((v, idx) => renderCard(v, idx))}
+                              </div>
+                            </div>
+                          )}
+                        </motion.div>
+                      );
+                    }
+
+                    return (
+                      <motion.div
+                        key={gridKey}
+                        initial={{ opacity: 0.5, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                        className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+                      >
+                        {visibleVacancies.map((vacancy, idx) => renderCard(vacancy, idx))}
+                      </motion.div>
+                    );
+                  })()}
 
                   {filteredVacancies.length > PAGE_SIZE && (
                     <div className="mt-8 flex flex-col items-center justify-center gap-3">
@@ -2916,14 +3120,16 @@ export default function App() {
                     {dict.howItWorks.step2Desc}
                   </p>
 
-                  {/* Direct Agency Contact Actions right under Step 2 */}
+                  {/* Direct Agency Messenger Actions right under Step 2 */}
                   <div className="flex flex-wrap gap-1.5 pt-2">
-                    {telHref && (
+                    {db.contacts.phone && viberHref && (
                       <a
-                        href={telHref}
+                        href={viberHref}
+                        target="_blank"
+                        rel="noreferrer"
                         className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7]/95 px-2.5 py-1 text-[11px] font-bold text-[#2E1065] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF]"
                       >
-                        <Phone className="h-3 w-3 text-[#9333EA]" />
+                        <MessageCircle className="h-3 w-3 text-[#9333EA]" />
                         <span className="font-mono tabular-nums">{db.contacts.phone}</span>
                         <span className="text-[#7E22CE]">(Viber)</span>
                       </a>
@@ -2947,7 +3153,7 @@ export default function App() {
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-200 bg-fuchsia-50/95 px-2.5 py-1 text-[11px] font-bold text-[#86198F] transition-colors hover:bg-fuchsia-100"
                       >
-                        <Phone className="h-3 w-3" />
+                        <MessageCircle className="h-3 w-3" />
                         <span>Viber</span>
                       </a>
                     )}

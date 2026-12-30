@@ -151,6 +151,10 @@ export function sanitizeVacancyPayload(v: Vacancy): Vacancy {
       )
     ).slice(0, 6),
     acceptedCitizenshipOther: clamp(v.acceptedCitizenshipOther, 120),
+    maxAgeLimit:
+      v.maxAgeLimit !== undefined && v.maxAgeLimit !== null && Number.isFinite(Number(v.maxAgeLimit))
+        ? Math.min(80, Math.max(18, Math.round(Number(v.maxAgeLimit))))
+        : null,
     updatedAt: clamp(v.updatedAt || v.createdAt || new Date().toISOString(), 64),
   };
 }
@@ -461,6 +465,13 @@ function normalizeVacancyDoc(raw: Partial<Vacancy>): Vacancy {
       ? raw.acceptedCitizenships.filter((c) => ALLOWED_CITIZENSHIPS.includes(c))
       : [],
     acceptedCitizenshipOther: raw.acceptedCitizenshipOther ?? '',
+    maxAgeLimit:
+      typeof raw.maxAgeLimit === 'number' &&
+      Number.isFinite(raw.maxAgeLimit) &&
+      raw.maxAgeLimit >= 18 &&
+      raw.maxAgeLimit <= 80
+        ? Math.round(raw.maxAgeLimit)
+        : null,
     updatedAt: raw.updatedAt || raw.createdAt || '',
   } as Vacancy;
 }
@@ -1095,11 +1106,32 @@ export async function saveVacancyToCloud(vacancy: Vacancy): Promise<void> {
         hasPit0Bonus: Boolean(clean.hasPit0Bonus),
         acceptedCitizenships: clean.acceptedCitizenships || [],
         acceptedCitizenshipOther: clean.acceptedCitizenshipOther || '',
+        maxAgeLimit: clean.maxAgeLimit ?? null,
         updatedAt: new Date().toISOString(),
       });
     } else {
       await setDoc(ref, clean);
     }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function updateVacancyAgeLimitInCloud(
+  vacancyId: string,
+  maxAgeLimit: number | null
+): Promise<void> {
+  const safeId = sanitizeId(vacancyId, 'vac');
+  const cleanLimit =
+    maxAgeLimit !== null && Number.isFinite(Number(maxAgeLimit))
+      ? Math.min(80, Math.max(18, Math.round(Number(maxAgeLimit))))
+      : null;
+  const path = `vacancies/${safeId}`;
+  try {
+    await updateDoc(doc(firestoreDb, 'vacancies', safeId), {
+      maxAgeLimit: cleanLimit,
+      updatedAt: new Date().toISOString(),
+    });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

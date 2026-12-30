@@ -74,6 +74,7 @@ export interface Vacancy {
   hasPit0Bonus?: boolean;
   acceptedCitizenships?: CitizenshipCode[];
   acceptedCitizenshipOther?: string;
+  maxAgeLimit?: number | null; // optional published age limit (18..80) for public candidate age filter
   updatedAt?: string;
 }
 

@@ -1,13 +1,12 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { MessageCircle, Phone, Send, UserPlus, X } from 'lucide-react';
+import { MessageCircle, Send, UserPlus, X } from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
 import { AgencyContacts, Language } from '../types';
 import {
   buildTelegramLink,
   buildViberLink,
   buildWhatsAppLink,
-  sanitizePhoneE164,
 } from '../services/telegramService';
 
 interface FloatingContactWidgetProps {
@@ -25,7 +24,6 @@ export function FloatingContactWidget({
   const cw = dict.contactsWidget;
   const [open, setOpen] = useState(false);
 
-  const telHref = contacts.phone ? `tel:${sanitizePhoneE164(contacts.phone)}` : '';
   const tgHref = buildTelegramLink(contacts.telegram, contacts.phone);
   const waHref = buildWhatsAppLink(contacts.whatsapp || contacts.phone);
   const viberHref = buildViberLink(contacts.viber || contacts.phone);
@@ -61,14 +59,14 @@ export function FloatingContactWidget({
             </div>
 
             <div className="mt-4 space-y-2">
-              {telHref && (
+              {contacts.phone && viberHref && (
                 <a
-                  href={telHref}
+                  href={viberHref}
                   className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl bg-[#2E1065] px-3.5 py-2 text-xs font-bold text-white transition-opacity hover:opacity-95"
                 >
                   <span className="inline-flex items-center gap-1.5">
-                    <Phone className="h-3.5 w-3.5 text-[#C084FC]" />
-                    <span>Viber / Tel</span>
+                    <MessageCircle className="h-3.5 w-3.5 text-[#C084FC]" />
+                    <span>Viber</span>
                   </span>
                   <span className="font-mono text-[11px] text-purple-200 tabular-nums">
                     {contacts.phone}
@@ -161,7 +159,7 @@ export function FloatingContactWidget({
           <X className="h-4 w-4 sm:h-5 sm:w-5" />
         ) : (
           <span className="relative flex h-4 w-4 items-center justify-center">
-            <Phone className="h-4 w-4" />
+            <MessageCircle className="h-4 w-4" />
             <span className="online-pulse-dot absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-[#7E22CE]" />
           </span>
         )}

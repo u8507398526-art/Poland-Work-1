@@ -240,6 +240,55 @@ export function VacanciesTab({
     currentTitle: string;
   } | null>(null);
   const bulkTranslateStopRef = useRef(false);
+  const [syncingAgeLimits, setSyncingAgeLimits] = useState(false);
+
+  const unsyncedAgeLimitVacancies = useMemo(() => {
+    return vacancies.filter((v) => {
+      const rawNoteAge = vacancyNotes[v.id]?.maxAgeLimit;
+      if (typeof rawNoteAge !== 'number' || !Number.isFinite(rawNoteAge)) return false;
+      const clampedNoteAge = Math.round(rawNoteAge);
+      if (clampedNoteAge < 18 || clampedNoteAge > 80) return false;
+      const publicAge =
+        typeof v.maxAgeLimit === 'number' && Number.isFinite(v.maxAgeLimit)
+          ? Math.round(v.maxAgeLimit)
+          : null;
+      return publicAge !== clampedNoteAge;
+    });
+  }, [vacancies, vacancyNotes]);
+
+  const handleSyncAgeLimitsToPublic = async () => {
+    if (syncingAgeLimits || unsyncedAgeLimitVacancies.length === 0) return;
+    setSyncingAgeLimits(true);
+    let synced = 0;
+    try {
+      for (const v of unsyncedAgeLimitVacancies) {
+        const noteAge = Math.round(vacancyNotes[v.id].maxAgeLimit as number);
+        await onSaveVacancy(
+          { ...v, maxAgeLimit: noteAge, updatedAt: new Date().toISOString() },
+          undefined,
+          { silent: true }
+        );
+        synced += 1;
+      }
+      onShowToast(
+        lang === 'pl'
+          ? `Opublikowano limit wieku dla ${synced} ofert`
+          : lang === 'ua'
+            ? `Опубліковано вік на сайті для ${synced} вакансій`
+            : `Выгружен возраст на сайт для ${synced} вакансий`
+      );
+    } catch {
+      onShowToast(
+        lang === 'pl'
+          ? `Błąd synchronizacji (zaktualizowano: ${synced})`
+          : lang === 'ua'
+            ? `Помилка синхронізації (оновлено: ${synced})`
+            : `Ошибка синхронизации (обновлено: ${synced})`
+      );
+    } finally {
+      setSyncingAgeLimits(false);
+    }
+  };
 
   const untranslatedActiveVacancies = useMemo(() => {
     const hasCyrillic = (str: string) => /[а-яёА-ЯЁ]/.test(str);
@@ -1305,6 +1354,7 @@ export function VacanciesTab({
         acceptedCitizenshipOther: acceptedCitizenships.includes('OTHER')
           ? acceptedCitizenshipOther.trim().slice(0, 120)
           : '',
+        maxAgeLimit: parseAgeLimitInput(privateMaxAgeLimit),
         createdAt: existing?.createdAt || new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       },
@@ -1846,31 +1896,64 @@ export function VacanciesTab({
             )}
           </div>
 
-          {ageLimitedInScopeCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setWithAgeLimitOnly((prev) => !prev)}
-              className={`ml-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
-                withAgeLimitOnly
-                  ? 'border-amber-700 bg-amber-700 text-white shadow-xs'
-                  : 'border-amber-400/70 bg-amber-50/90 text-amber-950 hover:bg-amber-100'
-              }`}
-            >
-              <span>
-                {lang === 'pl'
-                  ? 'Tylko z limitem'
-                  : lang === 'ua'
-                    ? 'Лише з лімітом'
-                    : 'Только с лимитом'}
-              </span>
-              <span
-                className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
-                  withAgeLimitOnly ? 'bg-white/20 text-white' : 'bg-amber-200/80 text-amber-950'
-                }`}
-              >
-                {ageLimitedInScopeCount}
-              </span>
-            </button>
+          {(ageLimitedInScopeCount > 0 || unsyncedAgeLimitVacancies.length > 0) && (
+            <div className="ml-auto flex flex-wrap items-center gap-1.5">
+              {ageLimitedInScopeCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setWithAgeLimitOnly((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                    withAgeLimitOnly
+                      ? 'border-amber-700 bg-amber-700 text-white shadow-xs'
+                      : 'border-amber-400/70 bg-amber-50/90 text-amber-950 hover:bg-amber-100'
+                  }`}
+                >
+                  <span>
+                    {lang === 'pl'
+                      ? 'Tylko z limitem'
+                      : lang === 'ua'
+                        ? 'Лише з лімітом'
+                        : 'Только с лимитом'}
+                  </span>
+                  <span
+                    className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                      withAgeLimitOnly ? 'bg-white/20 text-white' : 'bg-amber-200/80 text-amber-950'
+                    }`}
+                  >
+                    {ageLimitedInScopeCount}
+                  </span>
+                </button>
+              )}
+
+              {unsyncedAgeLimitVacancies.length > 0 && (
+                <button
+                  type="button"
+                  disabled={syncingAgeLimits}
+                  onClick={handleSyncAgeLimitsToPublic}
+                  title={
+                    lang === 'pl'
+                      ? 'Zsynchronizuj zapisane limity wieku z prywatnych notatek na stronę publiczną'
+                      : lang === 'ua'
+                        ? 'Вивантажити збережені вікові ліміти з приватних нотаток у фільтр на сайті'
+                        : 'Выгрузить сохранённые возрастные лимиты из закрытых заметок в фильтр на сайте'
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-400/80 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-900 transition-colors hover:bg-emerald-100 disabled:opacity-60 whitespace-nowrap"
+                >
+                  {syncingAgeLimits ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-700" />
+                  ) : (
+                    <RefreshCw className="h-3.5 w-3.5 text-emerald-700" />
+                  )}
+                  <span>
+                    {lang === 'pl'
+                      ? `Na stronę (${unsyncedAgeLimitVacancies.length})`
+                      : lang === 'ua'
+                        ? `На сайт (${unsyncedAgeLimitVacancies.length})`
+                        : `На сайт (${unsyncedAgeLimitVacancies.length})`}
+                  </span>
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>

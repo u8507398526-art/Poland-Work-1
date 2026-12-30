@@ -27,6 +27,7 @@
         "hasPit0Bonus": { "type": "boolean" },
         "acceptedCitizenships": { "type": "array", "description": "Up to 6 accepted citizenship codes: PL, UA, BY, MD, GE, OTHER (empty = all accepted)" },
         "acceptedCitizenshipOther": { "type": "string", "maxLength": 120 },
+        "maxAgeLimit": { "type": "number", "description": "Optional published age limit (18..80) or null for public candidate age filtering" },
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "title", "cityId", "categoryId", "salary", "tags", "shortDescription", "fullDescription", "status", "createdAt"]
