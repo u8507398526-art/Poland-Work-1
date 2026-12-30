@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -497,6 +497,18 @@ export function ReserveMatchModal({
   const [onlyWithinAgeLimit, setOnlyWithinAgeLimit] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!vacancy || typeof document === 'undefined') return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [vacancy]);
+
   const ui = {
     ru: {
       title: 'Умный подбор из базы кандидатов',
@@ -682,19 +694,19 @@ export function ReserveMatchModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.97 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="glass-panel-strong relative z-10 flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl"
+            className="glass-panel-strong relative z-10 flex h-[92dvh] max-h-[92dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl sm:h-auto sm:max-h-[90dvh] sm:rounded-3xl"
           >
             {/* Header */}
-            <div className="flex items-start justify-between gap-4 border-b border-purple-200/80 px-6 py-4">
+            <div className="flex shrink-0 items-start justify-between gap-4 border-b border-purple-200/80 px-4 py-3.5 sm:px-6 sm:py-4">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-xs font-extrabold text-[#7E22CE]">
                   <Sparkles className="h-4 w-4 shrink-0" />
                   <span>{ui.title}</span>
                 </div>
-                <h2 className="mt-1 truncate text-lg font-extrabold text-[#2E1065]">
+                <h2 className="mt-1 truncate text-base font-extrabold text-[#2E1065] sm:text-lg">
                   {pickLocalized(vacancy.title, lang)}
                 </h2>
-                <p className="mt-0.5 text-xs font-medium text-[#6B4C8A]">{ui.subtitle}</p>
+                <p className="mt-0.5 hidden text-xs font-medium text-[#6B4C8A] sm:block">{ui.subtitle}</p>
               </div>
               <button
                 type="button"
@@ -706,7 +718,7 @@ export function ReserveMatchModal({
             </div>
 
             {/* Filter bar */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-900/15 bg-[#EFE1B8]/65 px-6 py-3">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-900/15 bg-[#EFE1B8]/65 px-4 py-2.5 sm:px-6 sm:py-3">
               <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
                 <button
                   type="button"
@@ -749,7 +761,7 @@ export function ReserveMatchModal({
             </div>
 
             {/* Candidate matches list */}
-            <div className="space-y-3 overflow-y-auto p-6">
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-6">
               {visibleMatches.length === 0 ? (
                 <div className="rounded-2xl border border-amber-900/15 bg-[#FAF0D7]/90 px-6 py-10 text-center">
                   <Users className="mx-auto h-9 w-9 text-[#9333EA]/50" />

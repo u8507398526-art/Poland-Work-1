@@ -7,6 +7,8 @@ import {
   Check,
   CheckCircle2,
   CheckSquare,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Eye,
   GraduationCap,
@@ -15,6 +17,7 @@ import {
   MapPin,
   MessageCircle,
   Send,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Stethoscope,
@@ -137,6 +140,20 @@ export function VacancyMatchModal({
   const [selectedVacancyIds, setSelectedVacancyIds] = useState<string[]>([]);
   const [copiedBundle, setCopiedBundle] = useState(false);
   const [showBundlePreview, setShowBundlePreview] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  // Lock background page scroll while modal is open so touch scrolling stays inside the modal
+  useEffect(() => {
+    if (!candidate || typeof document === 'undefined') return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = 'hidden';
+    document.documentElement.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+    };
+  }, [candidate]);
 
   const activeVacancies = useMemo(
     () => vacancies.filter((v) => v.status === 'active'),
@@ -184,6 +201,7 @@ export function VacancyMatchModal({
     setSelectedVacancyIds([]);
     setCopiedBundle(false);
     setShowBundlePreview(false);
+    setMobileFiltersOpen(false);
   }, [candidate?.id, activeVacancies]);
 
   const categoryCounts = useMemo(() => {
@@ -1148,18 +1166,18 @@ export function VacancyMatchModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.97 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="glass-panel-strong relative z-10 flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl sm:rounded-3xl"
+            className="glass-panel-strong relative z-10 flex h-[94dvh] max-h-[94dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl sm:h-auto sm:max-h-[92dvh] sm:rounded-3xl"
           >
-            {/* Header + Full Candidate Brief */}
-            <div className="border-b border-purple-200/80 px-6 py-4">
-              <div className="flex items-start justify-between gap-4">
+            {/* Compact Sticky Header */}
+            <div className="shrink-0 border-b border-purple-200/80 px-4 py-3 sm:px-6 sm:py-4">
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2 text-xs font-extrabold text-[#7E22CE]">
-                    <Sparkles className="h-4 w-4 shrink-0" />
-                    <span>{ui.title}</span>
+                  <div className="flex items-center gap-1.5 text-[11px] font-extrabold text-[#7E22CE] sm:text-xs">
+                    <Sparkles className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
+                    <span className="truncate">{ui.title}</span>
                   </div>
                   <div className="mt-1 flex flex-wrap items-baseline gap-2">
-                    <h2 className="truncate text-lg font-extrabold text-[#2E1065]">
+                    <h2 className="truncate text-base font-extrabold text-[#2E1065] sm:text-lg">
                       {candidate.fullName}
                     </h2>
                     {candidate.age !== null && (
@@ -1174,107 +1192,11 @@ export function VacancyMatchModal({
                       </span>
                     )}
                   </div>
-
-                  {/* Quick Candidate Profile Chips */}
-                  <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
-                    {candidate.applicantType && (
-                      <span className="rounded-lg border border-purple-400/70 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
-                        👤 {ui.applicantTypes[candidate.applicantType]}
-                      </span>
-                    )}
-                    {candidate.citizenship && (
-                      <span className="rounded-lg border border-purple-400/70 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
-                        {formatCandidateCitizenship(
-                          candidate.citizenship,
-                          candidate.citizenshipOther,
-                          lang
-                        )}
-                      </span>
-                    )}
-                    <span className="rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#3B1F60]">
-                      📄 {formatCandidateDocuments(candidate, lang, dict.documentStatuses, true)}
-                    </span>
-                    {candidate.currentLocation && (
-                      <span className="rounded-lg border border-amber-500/45 bg-amber-100/80 px-2 py-0.5 text-amber-950">
-                        📍 {ui.locations[candidate.currentLocation]}
-                      </span>
-                    )}
-                    {candidate.startUrgency && (
-                      <span className="rounded-lg border border-emerald-400/70 bg-emerald-50 px-2 py-0.5 text-emerald-900">
-                        ⚡ {ui.urgencies[candidate.startUrgency]}
-                      </span>
-                    )}
-                    {candidate.relocationReadiness && (
-                      <span className="rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#3B1F60]">
-                        🧳 {ui.relocations[candidate.relocationReadiness]}
-                        {candidate.relocationReadiness === 'eu_wide' &&
-                        candidate.preferredCountries?.length
-                          ? `: ${candidate.preferredCountries
-                              .map((code) => getCountryByCode(code).flag)
-                              .join(' ')}`
-                          : ''}
-                      </span>
-                    )}
-                    {candSphereLabels.length > 0 && (
-                      <span className="inline-flex items-center gap-1 rounded-lg border border-purple-300/80 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
-                        <Briefcase className="h-3 w-3" />
-                        <span>{candSphereLabels.join(', ')}</span>
-                      </span>
-                    )}
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 ${
-                        candidate.sanepid === 'has'
-                          ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
-                          : candidate.sanepid === 'willing'
-                            ? 'border-amber-400 bg-amber-100 text-amber-950'
-                            : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82]'
-                      }`}
-                    >
-                      <Stethoscope className="h-3 w-3" />
-                      <span>Sanepid: {dict.sanepidStatuses[candidate.sanepid]}</span>
-                    </span>
-                    {candidate.currentCity && (
-                      <span className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#2E1065]">
-                        <MapPin className="h-3 w-3 text-[#7E22CE]" />
-                        <span>{candidate.currentCity}</span>
-                      </span>
-                    )}
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#5B3E82]">
-                      <Home className="h-3 w-3" />
-                      <span>
-                        {candidate.needsHousing
-                          ? dict.admin.candidatesTab.housingNeeded
-                          : dict.admin.candidatesTab.housingNotNeeded}
-                      </span>
-                    </span>
-                    <span className="rounded-lg border border-amber-900/15 bg-[#FAF0D7] px-2 py-0.5 text-[#5B3E82]">
-                      🗣️ PL: {dict.polishLevels[candidate.polishLevel]}
-                    </span>
-                    {candidate.driverCategories.length > 0 && (
-                      <span className="rounded-lg border border-purple-300 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
-                        🚗 {candidate.driverCategories.join(', ')}
-                      </span>
-                    )}
-                    {candidate.nightShiftsOk === false && (
-                      <span className="rounded-lg border border-amber-500/50 bg-amber-50 px-2 py-0.5 text-amber-950">
-                        ☀️ {ui.noNights}
-                      </span>
-                    )}
-                    {candidate.preferredHours && candidate.preferredHours !== 'any' && (
-                      <span className="rounded-lg border border-amber-900/15 bg-[#FAF0D7] px-2 py-0.5 text-[#5B3E82]">
-                        ⏱️ {ui.hours[candidate.preferredHours]}
-                      </span>
-                    )}
-                    {candidate.coldEnvironmentOk === false && (
-                      <span className="rounded-lg border border-amber-500/50 bg-amber-50 px-2 py-0.5 text-amber-950">
-                        🔥 {ui.noCold}
-                      </span>
-                    )}
-                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={onClose}
+                  aria-label={dict.vacancy.close}
                   className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]"
                 >
                   <X className="h-4 w-4" />
@@ -1282,21 +1204,155 @@ export function VacancyMatchModal({
               </div>
             </div>
 
-            {/* 3 Core Filters: 1. Sphere Buttons, 2. Sanepid Priority (Show All), 3. City Filter & Sort + Hide Conflicts */}
-            <div className="space-y-3 border-b border-amber-900/15 bg-[#EFE1B8]/70 px-6 py-3.5">
-              {/* 1. Sphere buttons */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setSelectedCategory('')}
-                  className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
-                    selectedCategory === ''
-                      ? 'border-[#9333EA] bg-[#9333EA] text-white'
-                      : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
-                  }`}
-                >
-                  {ui.allSpheres} ({activeVacancies.length})
-                </button>
+            {/* Unified Scrollable Body: Candidate Brief + Collapsible Filters + Matching Vacancies List */}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y">
+              {/* Quick Candidate Profile Chips */}
+              <div className="border-b border-purple-200/60 px-4 py-2.5 sm:px-6 sm:py-3">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                  {candidate.applicantType && (
+                    <span className="rounded-lg border border-purple-400/70 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
+                      👤 {ui.applicantTypes[candidate.applicantType]}
+                    </span>
+                  )}
+                  {candidate.citizenship && (
+                    <span className="rounded-lg border border-purple-400/70 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
+                      {formatCandidateCitizenship(
+                        candidate.citizenship,
+                        candidate.citizenshipOther,
+                        lang
+                      )}
+                    </span>
+                  )}
+                  <span className="rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#3B1F60]">
+                    📄 {formatCandidateDocuments(candidate, lang, dict.documentStatuses, true)}
+                  </span>
+                  {candidate.currentLocation && (
+                    <span className="rounded-lg border border-amber-500/45 bg-amber-100/80 px-2 py-0.5 text-amber-950">
+                      📍 {ui.locations[candidate.currentLocation]}
+                    </span>
+                  )}
+                  {candidate.startUrgency && (
+                    <span className="rounded-lg border border-emerald-400/70 bg-emerald-50 px-2 py-0.5 text-emerald-900">
+                      ⚡ {ui.urgencies[candidate.startUrgency]}
+                    </span>
+                  )}
+                  {candidate.relocationReadiness && (
+                    <span className="rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#3B1F60]">
+                      🧳 {ui.relocations[candidate.relocationReadiness]}
+                      {candidate.relocationReadiness === 'eu_wide' &&
+                      candidate.preferredCountries?.length
+                        ? `: ${candidate.preferredCountries
+                            .map((code) => getCountryByCode(code).flag)
+                            .join(' ')}`
+                        : ''}
+                    </span>
+                  )}
+                  {candSphereLabels.length > 0 && (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-purple-300/80 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
+                      <Briefcase className="h-3 w-3" />
+                      <span>{candSphereLabels.join(', ')}</span>
+                    </span>
+                  )}
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 ${
+                      candidate.sanepid === 'has'
+                        ? 'border-emerald-400 bg-emerald-50 text-emerald-900'
+                        : candidate.sanepid === 'willing'
+                          ? 'border-amber-400 bg-amber-100 text-amber-950'
+                          : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82]'
+                    }`}
+                  >
+                    <Stethoscope className="h-3 w-3" />
+                    <span>Sanepid: {dict.sanepidStatuses[candidate.sanepid]}</span>
+                  </span>
+                  {candidate.currentCity && (
+                    <span className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#2E1065]">
+                      <MapPin className="h-3 w-3 text-[#7E22CE]" />
+                      <span>{candidate.currentCity}</span>
+                    </span>
+                  )}
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-0.5 text-[#5B3E82]">
+                    <Home className="h-3 w-3" />
+                    <span>
+                      {candidate.needsHousing
+                        ? dict.admin.candidatesTab.housingNeeded
+                        : dict.admin.candidatesTab.housingNotNeeded}
+                    </span>
+                  </span>
+                  <span className="rounded-lg border border-amber-900/15 bg-[#FAF0D7] px-2 py-0.5 text-[#5B3E82]">
+                    🗣️ PL: {dict.polishLevels[candidate.polishLevel]}
+                  </span>
+                  {candidate.driverCategories.length > 0 && (
+                    <span className="rounded-lg border border-purple-300 bg-[#F3E8FF] px-2 py-0.5 text-[#6B21A8]">
+                      🚗 {candidate.driverCategories.join(', ')}
+                    </span>
+                  )}
+                  {candidate.nightShiftsOk === false && (
+                    <span className="rounded-lg border border-amber-500/50 bg-amber-50 px-2 py-0.5 text-amber-950">
+                      ☀️ {ui.noNights}
+                    </span>
+                  )}
+                  {candidate.preferredHours && candidate.preferredHours !== 'any' && (
+                    <span className="rounded-lg border border-amber-900/15 bg-[#FAF0D7] px-2 py-0.5 text-[#5B3E82]">
+                      ⏱️ {ui.hours[candidate.preferredHours]}
+                    </span>
+                  )}
+                  {candidate.coldEnvironmentOk === false && (
+                    <span className="rounded-lg border border-amber-500/50 bg-amber-50 px-2 py-0.5 text-amber-950">
+                      🔥 {ui.noCold}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* 3 Core Filters (collapsible on mobile so vacancies appear immediately on screen) */}
+              <div className="border-b border-amber-900/15 bg-[#EFE1B8]/70 px-4 py-3 sm:px-6 sm:py-3.5">
+                {/* Mobile Filters Toggle Header */}
+                <div className="flex items-center justify-between gap-2 sm:hidden">
+                  <button
+                    type="button"
+                    onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-purple-300 bg-[#FAF0D7] px-3 py-1.5 text-xs font-extrabold text-[#4C1D95] active:scale-[0.98]"
+                  >
+                    <SlidersHorizontal className="h-3.5 w-3.5 text-[#9333EA]" />
+                    <span>
+                      {lang === 'pl' ? 'Filtry' : lang === 'ua' ? 'Фільтри' : 'Фильтры'}
+                    </span>
+                    {(selectedCategory ||
+                      selectedCitizenship ||
+                      hideIncompatible ||
+                      hideOffered ||
+                      cityMode !== '__candidate_first__') && (
+                      <span className="rounded-md bg-[#9333EA] px-1.5 py-0.2 font-mono text-[10px] text-white">
+                        •
+                      </span>
+                    )}
+                    {mobileFiltersOpen ? (
+                      <ChevronUp className="h-3.5 w-3.5 text-[#7E22CE]" />
+                    ) : (
+                      <ChevronDown className="h-3.5 w-3.5 text-[#7E22CE]" />
+                    )}
+                  </button>
+
+                  <span className="font-mono text-xs font-extrabold text-[#6B21A8] tabular-nums">
+                    {ui.foundLabel}: {rankedEntries.length}
+                  </span>
+                </div>
+
+                <div className={`${mobileFiltersOpen ? 'mt-3 block' : 'hidden'} space-y-3 sm:mt-0 sm:block`}>
+                  {/* 1. Sphere buttons */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategory('')}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                        selectedCategory === ''
+                          ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                          : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      {ui.allSpheres} ({activeVacancies.length})
+                    </button>
                 {categories.map((cat) => {
                   const cnt = categoryCounts[cat.id] || 0;
                   const active = selectedCategory === cat.id;
@@ -1486,15 +1542,16 @@ export function VacancyMatchModal({
                     })}
                   </select>
 
-                  <span className="font-mono text-xs font-bold text-[#6B21A8] tabular-nums">
+                  <span className="hidden font-mono text-xs font-bold text-[#6B21A8] tabular-nums sm:inline">
                     {ui.foundLabel}: {rankedEntries.length}
                   </span>
                 </div>
               </div>
-            </div>
+              </div>
+              </div>
 
-            {/* Matching Vacancies List */}
-            <div className="space-y-3 overflow-y-auto p-6">
+              {/* Matching Vacancies List */}
+              <div className="space-y-3 p-4 sm:p-6">
               {rankedEntries.length === 0 ? (
                 <div className="rounded-2xl border border-amber-900/15 bg-[#FAF0D7]/95 px-6 py-10 text-center">
                   <Briefcase className="mx-auto h-9 w-9 text-[#9333EA]/50" />
@@ -1767,6 +1824,7 @@ export function VacancyMatchModal({
                   );
                 })
               )}
+              </div>
             </div>
 
             {/* Sticky Multi-Vacancy Shortlist Bundle Action Bar */}
