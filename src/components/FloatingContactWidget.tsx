@@ -127,6 +127,14 @@ export function FloatingContactWidget({
                 )}
               </div>
 
+              <p className="mt-3 rounded-xl border border-purple-200/80 bg-[#F3E8FF]/65 px-3 py-2 text-[11px] font-semibold leading-snug text-[#4C1D95]">
+                {lang === 'pl'
+                  ? 'Najpierw napisz lub zostaw ankietę — oddzwonimy i wyślemy aktualne oferty.'
+                  : lang === 'ua'
+                    ? 'Спершу напишіть або залиште анкету — ми надішлемо деталі й передзвонимо.'
+                    : 'Сначала напишите в мессенджер или оставьте анкету — подскажем все детали и перезвоним.'}
+              </p>
+
               <button
                 type="button"
                 onClick={() => {
@@ -147,10 +155,17 @@ export function FloatingContactWidget({
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         aria-label={cw.fabLabel}
-        className="inline-flex h-13 items-center gap-2 rounded-2xl bg-gradient-to-r from-[#7E22CE] to-[#A855F7] px-4 text-sm font-bold text-white shadow-lg shadow-purple-700/30 transition-transform hover:scale-[1.03] active:scale-[0.98]"
+        className="inline-flex h-12 items-center gap-2 rounded-2xl bg-gradient-to-r from-[#7E22CE] to-[#A855F7] px-3.5 text-xs font-bold text-white shadow-lg shadow-purple-700/30 hover:brightness-105 sm:h-13 sm:px-4 sm:text-sm"
       >
-        {open ? <X className="h-5 w-5" /> : <Phone className="h-4 w-4" />}
-        <span className="hidden sm:inline">{cw.fabLabel}</span>
+        {open ? (
+          <X className="h-4 w-4 sm:h-5 sm:w-5" />
+        ) : (
+          <span className="relative flex h-4 w-4 items-center justify-center">
+            <Phone className="h-4 w-4" />
+            <span className="online-pulse-dot absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-400 ring-2 ring-[#7E22CE]" />
+          </span>
+        )}
+        <span>{cw.fabLabel}</span>
       </button>
     </div>
   );

@@ -1,4 +1,5 @@
 import React from 'react';
+import { motion } from 'motion/react';
 import {
   ArrowUpRight,
   Calculator,
@@ -47,6 +48,7 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
   city,
   category,
   lang,
+  index,
   isFavorite = false,
   onToggleFavorite,
   onOpenDetail,
@@ -109,7 +111,17 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
   };
 
   return (
-    <div className="vacancy-levitate cv-auto h-full">
+    <motion.div
+      initial={{ opacity: 0, y: 18 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.06 }}
+      transition={{
+        duration: 0.38,
+        delay: Math.min((index % 6) * 0.045, 0.22),
+        ease: [0.22, 1, 0.36, 1],
+      }}
+      className="vacancy-levitate cv-auto h-full"
+    >
       <article className="vacancy-card-surface group relative flex h-full flex-col justify-between rounded-2xl p-6 text-left">
         <div>
           {/* Clean top location, category & active vacancy number */}
@@ -288,6 +300,6 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
           />
         </div>
       </article>
-    </div>
+    </motion.div>
   );
 });

@@ -494,6 +494,7 @@ export function ReserveMatchModal({
 }: ReserveMatchModalProps) {
   const dict = translations[lang];
   const [onlyReserve, setOnlyReserve] = useState(false);
+  const [onlyWithinAgeLimit, setOnlyWithinAgeLimit] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const ui = {
@@ -540,10 +541,32 @@ export function ReserveMatchModal({
     return matchCandidatesForVacancy(vacancy, candidates, cities, categories, lang, privateNote);
   }, [vacancy, privateNote, candidates, cities, categories, lang]);
 
+  const privateAgeLimit =
+    typeof privateNote?.maxAgeLimit === 'number' && privateNote.maxAgeLimit > 0
+      ? privateNote.maxAgeLimit
+      : null;
+
   const visibleMatches = useMemo(() => {
-    if (!onlyReserve) return allMatches;
-    return allMatches.filter((m) => m.candidate.status === 'reserve');
-  }, [allMatches, onlyReserve]);
+    return allMatches.filter((m) => {
+      if (onlyReserve && m.candidate.status !== 'reserve') return false;
+      if (
+        onlyWithinAgeLimit &&
+        privateAgeLimit !== null &&
+        m.candidate.age !== null &&
+        m.candidate.age > privateAgeLimit
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [allMatches, onlyReserve, onlyWithinAgeLimit, privateAgeLimit]);
+
+  const withinAgeCount = useMemo(() => {
+    if (privateAgeLimit === null) return 0;
+    return allMatches.filter(
+      (m) => m.candidate.age === null || m.candidate.age <= privateAgeLimit
+    ).length;
+  }, [allMatches, privateAgeLimit]);
 
   const reserveCount = useMemo(
     () => allMatches.filter((m) => m.candidate.status === 'reserve').length,
@@ -705,9 +728,24 @@ export function ReserveMatchModal({
                 </button>
               </div>
 
-              <span className="font-mono text-xs font-bold text-[#7E22CE] tabular-nums">
-                {pickLocalized(vacancy.salary, lang)}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {privateAgeLimit !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setOnlyWithinAgeLimit((prev) => !prev)}
+                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                      onlyWithinAgeLimit
+                        ? 'border-amber-700 bg-amber-700 text-white'
+                        : 'border-amber-400/70 bg-amber-50 text-amber-950 hover:bg-amber-100'
+                    }`}
+                  >
+                    🔒 {lang === 'pl' ? `≤${privateAgeLimit} lat` : lang === 'ua' ? `≤${privateAgeLimit} р.` : `≤${privateAgeLimit} лет`} ({withinAgeCount})
+                  </button>
+                )}
+                <span className="font-mono text-xs font-bold text-[#7E22CE] tabular-nums">
+                  {pickLocalized(vacancy.salary, lang)}
+                </span>
+              </div>
             </div>
 
             {/* Candidate matches list */}

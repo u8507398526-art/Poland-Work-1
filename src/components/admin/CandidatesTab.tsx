@@ -516,6 +516,9 @@ export function CandidatesTab({
   const [followUpTodayOnly, setFollowUpTodayOnly] = useState(false);
   const [duplicatesOnly, setDuplicatesOnly] = useState(false);
   const [studentsOnly, setStudentsOnly] = useState(false);
+  const [ageMinFilter, setAgeMinFilter] = useState('');
+  const [ageMaxFilter, setAgeMaxFilter] = useState('');
+  const [ageUnknownOnly, setAgeUnknownOnly] = useState(false);
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'city_asc'>('newest');
   const CANDIDATES_PAGE_SIZE = 30;
   const [visibleLimit, setVisibleLimit] = useState(CANDIDATES_PAGE_SIZE);
@@ -1000,6 +1003,18 @@ export function CandidatesTab({
         if (duplicatesOnly && getOtherDuplicates(c).length === 0) return false;
         if (studentsOnly && !isEligibleStudentUnder26(c)) return false;
 
+        const parsedMinAge = ageMinFilter.trim() ? Number(ageMinFilter) : null;
+        const parsedMaxAge = ageMaxFilter.trim() ? Number(ageMaxFilter) : null;
+        const hasMinAge = parsedMinAge !== null && Number.isFinite(parsedMinAge) && parsedMinAge > 0;
+        const hasMaxAge = parsedMaxAge !== null && Number.isFinite(parsedMaxAge) && parsedMaxAge > 0;
+        if (ageUnknownOnly) {
+          if (c.age !== null && c.age !== undefined) return false;
+        } else if (hasMinAge || hasMaxAge) {
+          if (c.age === null || c.age === undefined) return false;
+          if (hasMinAge && c.age < parsedMinAge) return false;
+          if (hasMaxAge && c.age > parsedMaxAge) return false;
+        }
+
         if (q) {
           const hay = [
             c.fullName,
@@ -1052,6 +1067,9 @@ export function CandidatesTab({
     followUpTodayOnly,
     duplicatesOnly,
     studentsOnly,
+    ageMinFilter,
+    ageMaxFilter,
+    ageUnknownOnly,
     duplicatesByPhoneTail,
     sortMode,
     cities,
@@ -1079,6 +1097,9 @@ export function CandidatesTab({
     followUpTodayOnly,
     duplicatesOnly,
     studentsOnly,
+    ageMinFilter,
+    ageMaxFilter,
+    ageUnknownOnly,
     sortMode,
   ]);
 
@@ -1109,6 +1130,31 @@ export function CandidatesTab({
     [candidates]
   );
 
+  const ageRangeCounts = useMemo(() => {
+    let under26 = 0;
+    let r26_40 = 0;
+    let r41_50 = 0;
+    let r51_60 = 0;
+    let over60 = 0;
+    let unknown = 0;
+    candidates.forEach((c) => {
+      if (c.age === null || c.age === undefined) {
+        unknown += 1;
+      } else if (c.age < 26) {
+        under26 += 1;
+      } else if (c.age <= 40) {
+        r26_40 += 1;
+      } else if (c.age <= 50) {
+        r41_50 += 1;
+      } else if (c.age <= 60) {
+        r51_60 += 1;
+      } else {
+        over60 += 1;
+      }
+    });
+    return { under26, r26_40, r41_50, r51_60, over60, unknown };
+  }, [candidates]);
+
   const resetAllFilters = () => {
     setSearch('');
     setSphereFilter('');
@@ -1128,6 +1174,9 @@ export function CandidatesTab({
     setFollowUpTodayOnly(false);
     setDuplicatesOnly(false);
     setStudentsOnly(false);
+    setAgeMinFilter('');
+    setAgeMaxFilter('');
+    setAgeUnknownOnly(false);
     setSortMode('newest');
   };
 
@@ -1742,6 +1791,148 @@ export function CandidatesTab({
               </button>
             );
           })}
+        </div>
+
+        {/* Fast Age Filter Row (exact range + 1-click presets) */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-amber-900/10 pt-2.5">
+          <span className="mr-1 text-[11px] font-extrabold text-[#5B3E82]">
+            {lang === 'pl' ? 'Wiek:' : lang === 'ua' ? 'Вік:' : 'Возраст:'}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => {
+              setAgeMinFilter('');
+              setAgeMaxFilter('');
+              setAgeUnknownOnly(false);
+            }}
+            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+              !ageMinFilter && !ageMaxFilter && !ageUnknownOnly
+                ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+            }`}
+          >
+            {lang === 'pl' ? 'Dowolny' : lang === 'ua' ? 'Будь-який' : 'Любой'}
+          </button>
+
+          {[
+            { id: 'u26', min: '', max: '25', label: lang === 'pl' ? 'do 26' : lang === 'ua' ? 'до 26' : 'до 26', count: ageRangeCounts.under26 },
+            { id: '26_40', min: '26', max: '40', label: '26–40', count: ageRangeCounts.r26_40 },
+            { id: '41_50', min: '41', max: '50', label: '41–50', count: ageRangeCounts.r41_50 },
+            { id: '51_60', min: '51', max: '60', label: '51–60', count: ageRangeCounts.r51_60 },
+            { id: '60p', min: '61', max: '', label: '60+', count: ageRangeCounts.over60 },
+          ].map((preset) => {
+            const active =
+              !ageUnknownOnly && ageMinFilter === preset.min && ageMaxFilter === preset.max;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  setAgeUnknownOnly(false);
+                  if (active) {
+                    setAgeMinFilter('');
+                    setAgeMaxFilter('');
+                  } else {
+                    setAgeMinFilter(preset.min);
+                    setAgeMaxFilter(preset.max);
+                  }
+                }}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                  active
+                    ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                }`}
+              >
+                <span>{preset.label}</span>
+                {preset.count > 0 && (
+                  <span
+                    className={`rounded px-1 font-mono text-[10px] tabular-nums ${
+                      active ? 'bg-white/20 text-white' : 'bg-purple-100 text-[#6B21A8]'
+                    }`}
+                  >
+                    {preset.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          {ageRangeCounts.unknown > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !ageUnknownOnly;
+                setAgeUnknownOnly(next);
+                if (next) {
+                  setAgeMinFilter('');
+                  setAgeMaxFilter('');
+                }
+              }}
+              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                ageUnknownOnly
+                  ? 'border-amber-700 bg-amber-700 text-white'
+                  : 'border-amber-400/70 bg-amber-50/90 text-amber-950 hover:bg-amber-100'
+              }`}
+            >
+              <span>
+                {lang === 'pl' ? 'Bez wieku' : lang === 'ua' ? 'Без віку' : 'Не указан'}
+              </span>
+              <span
+                className={`rounded px-1 font-mono text-[10px] tabular-nums ${
+                  ageUnknownOnly ? 'bg-white/20 text-white' : 'bg-amber-200/80 text-amber-950'
+                }`}
+              >
+                {ageRangeCounts.unknown}
+              </span>
+            </button>
+          )}
+
+          <div className="flex items-center gap-1 sm:ml-auto">
+            <input
+              type="number"
+              min={16}
+              max={90}
+              inputMode="numeric"
+              value={ageMinFilter}
+              onChange={(e) => {
+                setAgeUnknownOnly(false);
+                setAgeMinFilter(e.target.value);
+              }}
+              placeholder={lang === 'pl' ? 'Od' : lang === 'ua' ? 'Від' : 'От'}
+              aria-label={lang === 'pl' ? 'Wiek od' : lang === 'ua' ? 'Вік від' : 'Возраст от'}
+              className="w-16 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-1 text-[11px] font-bold text-[#2E1065] placeholder:text-[#6B4C8A]/70 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none tabular-nums"
+            />
+            <span className="text-[11px] font-bold text-[#6B4C8A]">–</span>
+            <input
+              type="number"
+              min={16}
+              max={90}
+              inputMode="numeric"
+              value={ageMaxFilter}
+              onChange={(e) => {
+                setAgeUnknownOnly(false);
+                setAgeMaxFilter(e.target.value);
+              }}
+              placeholder={lang === 'pl' ? 'Do' : lang === 'ua' ? 'До' : 'До'}
+              aria-label={lang === 'pl' ? 'Wiek do' : lang === 'ua' ? 'Вік до' : 'Возраст до'}
+              className="w-16 rounded-lg border border-amber-900/20 bg-[#FAF0D7] px-2 py-1 text-[11px] font-bold text-[#2E1065] placeholder:text-[#6B4C8A]/70 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none tabular-nums"
+            />
+            {(ageMinFilter || ageMaxFilter || ageUnknownOnly) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAgeMinFilter('');
+                  setAgeMaxFilter('');
+                  setAgeUnknownOnly(false);
+                }}
+                aria-label={lang === 'pl' ? 'Wyczyść wiek' : lang === 'ua' ? 'Скинути вік' : 'Сбросить возраст'}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-purple-200 bg-white/80 text-[#7E22CE] hover:bg-[#F3E8FF]"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Select Grid */}

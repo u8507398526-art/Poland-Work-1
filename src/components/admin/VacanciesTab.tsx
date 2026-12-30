@@ -188,6 +188,8 @@ export function VacanciesTab({
   const [citizenshipFilter, setCitizenshipFilter] = useState<'' | CitizenshipCode | 'UNSPECIFIED'>('');
   const [statusFilter, setStatusFilter] = useState<'all' | VacancyStatus>('all');
   const [factoryFilter, setFactoryFilter] = useState('');
+  const [candidateAgeFilter, setCandidateAgeFilter] = useState('');
+  const [withAgeLimitOnly, setWithAgeLimitOnly] = useState(false);
   const [sortMode, setSortMode] = useState<'newest' | 'sanepid_first' | 'no_sanepid_first' | 'city_asc'>('newest');
   const CRM_PAGE_SIZE = 25;
   const [visibleLimit, setVisibleLimit] = useState(CRM_PAGE_SIZE);
@@ -633,6 +635,23 @@ export function VacanciesTab({
       ) {
         return false;
       }
+      const noteMaxAge =
+        typeof pNote?.maxAgeLimit === 'number' && pNote.maxAgeLimit > 0
+          ? pNote.maxAgeLimit
+          : null;
+      if (withAgeLimitOnly && noteMaxAge === null) {
+        return false;
+      }
+      const parsedCandidateAge = candidateAgeFilter.trim() ? Number(candidateAgeFilter) : null;
+      if (
+        parsedCandidateAge !== null &&
+        Number.isFinite(parsedCandidateAge) &&
+        parsedCandidateAge > 0 &&
+        noteMaxAge !== null &&
+        parsedCandidateAge > noteMaxAge
+      ) {
+        return false;
+      }
       if (!q) return true;
       const num = activeVacancyNumberMap[v.id];
       if (isPureNumber && num !== undefined && String(num) === numericQuery) {
@@ -700,9 +719,19 @@ export function VacanciesTab({
     citizenshipFilter,
     statusFilter,
     factoryFilter,
+    candidateAgeFilter,
+    withAgeLimitOnly,
     sortMode,
     lang,
   ]);
+
+  const ageLimitedInScopeCount = useMemo(() => {
+    return vacancies.filter((v) => {
+      if (statusFilter !== 'all' && v.status !== statusFilter) return false;
+      const limit = vacancyNotes[v.id]?.maxAgeLimit;
+      return typeof limit === 'number' && limit > 0;
+    }).length;
+  }, [vacancies, vacancyNotes, statusFilter]);
 
   // Reset pagination whenever filters/search/sorting change
   useEffect(() => {
@@ -715,6 +744,8 @@ export function VacanciesTab({
     citizenshipFilter,
     statusFilter,
     factoryFilter,
+    candidateAgeFilter,
+    withAgeLimitOnly,
     sortMode,
   ]);
 
@@ -1625,7 +1656,7 @@ export function VacanciesTab({
             </span>
           </button>
 
-          {(categoryFilter || citizenshipFilter || cityFilter || countryFilter || factoryFilter || search || sortMode !== 'newest') && (
+          {(categoryFilter || citizenshipFilter || cityFilter || countryFilter || factoryFilter || candidateAgeFilter || withAgeLimitOnly || search || sortMode !== 'newest') && (
             <button
               type="button"
               onClick={() => {
@@ -1635,6 +1666,8 @@ export function VacanciesTab({
                 setCityFilter('');
                 setCountryFilter('');
                 setFactoryFilter('');
+                setCandidateAgeFilter('');
+                setWithAgeLimitOnly(false);
                 setSortMode('newest');
               }}
               className="inline-flex items-center gap-1 rounded-xl border border-purple-200 bg-[#F8F4FF] px-2.5 py-1.5 text-xs font-bold text-[#7E22CE] hover:bg-[#F3E8FF]"
@@ -1730,6 +1763,112 @@ export function VacanciesTab({
                 }`}
               >
                 {citizenshipCountMap.unspecifiedCount}
+              </span>
+            </button>
+          )}
+        </div>
+
+        {/* Private CRM Candidate Age Filter Bar (checks VacancyPrivateNote.maxAgeLimit) */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-amber-900/15 pt-3">
+          <span className="mr-1 inline-flex items-center gap-1 text-xs font-extrabold text-[#4A2B73]">
+            <Lock className="h-3.5 w-3.5 text-[#7E22CE]" />
+            <span>
+              {lang === 'pl'
+                ? 'Wiek kandydata (limit CRM):'
+                : lang === 'ua'
+                  ? 'Вік кандидата (ліміт CRM):'
+                  : 'Возраст кандидата (лимит CRM):'}
+            </span>
+          </span>
+
+          <button
+            type="button"
+            onClick={() => {
+              setCandidateAgeFilter('');
+              setWithAgeLimitOnly(false);
+            }}
+            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+              !candidateAgeFilter && !withAgeLimitOnly
+                ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+            }`}
+          >
+            {lang === 'pl' ? 'Dowolny' : lang === 'ua' ? 'Будь-який' : 'Любой'}
+          </button>
+
+          {['35', '40', '45', '50', '55', '60'].map((agePreset) => {
+            const active = candidateAgeFilter === agePreset;
+            return (
+              <button
+                key={agePreset}
+                type="button"
+                onClick={() => setCandidateAgeFilter(active ? '' : agePreset)}
+                title={
+                  lang === 'pl'
+                    ? `Pokaż oferty, które przyjmują kandydata w wieku ${agePreset} lat`
+                    : lang === 'ua'
+                      ? `Показати вакансії, куди підійде кандидат ${agePreset} років`
+                      : `Показать вакансии, куда подойдёт кандидат ${agePreset} лет (без лимита или лимит ≥ ${agePreset})`
+                }
+                className={`rounded-xl border px-2.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap tabular-nums ${
+                  active
+                    ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                    : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                }`}
+              >
+                {agePreset}{' '}
+                {lang === 'pl' ? 'lat' : lang === 'ua' ? 'р.' : 'лет'}
+              </button>
+            );
+          })}
+
+          <div className="flex items-center gap-1">
+            <input
+              type="number"
+              min={18}
+              max={80}
+              inputMode="numeric"
+              value={candidateAgeFilter}
+              onChange={(e) => setCandidateAgeFilter(e.target.value)}
+              placeholder={lang === 'pl' ? 'Inny wiek' : lang === 'ua' ? 'Свій вік' : 'Свой возраст'}
+              aria-label={lang === 'pl' ? 'Wiek kandydata' : lang === 'ua' ? 'Вік кандидата' : 'Возраст кандидата'}
+              className="w-24 rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-2.5 py-1.5 text-xs font-bold text-[#2E1065] placeholder:text-[#6B4C8A]/75 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none tabular-nums"
+            />
+            {candidateAgeFilter && (
+              <button
+                type="button"
+                onClick={() => setCandidateAgeFilter('')}
+                aria-label={lang === 'pl' ? 'Wyczyść wiek' : lang === 'ua' ? 'Скинути вік' : 'Сбросить возраст'}
+                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-purple-200 bg-white/80 text-[#7E22CE] hover:bg-[#F3E8FF]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {ageLimitedInScopeCount > 0 && (
+            <button
+              type="button"
+              onClick={() => setWithAgeLimitOnly((prev) => !prev)}
+              className={`ml-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+                withAgeLimitOnly
+                  ? 'border-amber-700 bg-amber-700 text-white shadow-xs'
+                  : 'border-amber-400/70 bg-amber-50/90 text-amber-950 hover:bg-amber-100'
+              }`}
+            >
+              <span>
+                {lang === 'pl'
+                  ? 'Tylko z limitem'
+                  : lang === 'ua'
+                    ? 'Лише з лімітом'
+                    : 'Только с лимитом'}
+              </span>
+              <span
+                className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                  withAgeLimitOnly ? 'bg-white/20 text-white' : 'bg-amber-200/80 text-amber-950'
+                }`}
+              >
+                {ageLimitedInScopeCount}
               </span>
             </button>
           )}

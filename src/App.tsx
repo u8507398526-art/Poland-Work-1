@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import {
   ArrowDown,
@@ -37,6 +37,7 @@ import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButto
 import { AdminLoginModal } from './components/AdminLoginModal';
 import { CurrencyRates, SalaryCalculatorAndFaq } from './components/SalaryCalculatorAndFaq';
 import { FloatingContactWidget } from './components/FloatingContactWidget';
+import { AnimatedCounter } from './components/AnimatedCounter';
 
 const AdminPanel = lazy(() =>
   import('./components/admin/AdminPanel').then((mod) => ({ default: mod.AdminPanel }))
@@ -1804,6 +1805,7 @@ export default function App() {
   };
 
   return (
+    <MotionConfig reducedMotion="user">
     <div className="relative min-h-screen text-[#2E1065]">
       <AuroraBackground />
       <OfflineIndicator lang={lang} />
@@ -2051,10 +2053,19 @@ export default function App() {
             </section>
 
             {/* Full-width 4-Column Trust & Quantitative Strip */}
-            <section className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+            <motion.section
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.42, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
+              className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
+            >
               <div className="glass-panel rounded-2xl px-5 py-4">
                 <div className="font-mono text-2xl font-extrabold text-[#9333EA] tabular-nums">
-                  {!vacanciesLoaded && activeVacancies.length === 0 ? '…' : activeVacancies.length}
+                  {!vacanciesLoaded && activeVacancies.length === 0 ? (
+                    '…'
+                  ) : (
+                    <AnimatedCounter value={activeVacancies.length} />
+                  )}
                 </div>
                 <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
                   {dict.hero.statActive}
@@ -2062,7 +2073,9 @@ export default function App() {
               </div>
               <div className="glass-panel rounded-2xl px-5 py-4">
                 <div className="font-mono text-2xl font-extrabold text-[#9333EA] tabular-nums">
-                  {db.cities.filter((c) => c.id !== 'poland-wide').length}
+                  <AnimatedCounter
+                    value={db.cities.filter((c) => c.id !== 'poland-wide').length}
+                  />
                 </div>
                 <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
                   {dict.hero.statCities}
@@ -2084,7 +2097,7 @@ export default function App() {
                   {dict.hero.statSupport}
                 </div>
               </div>
-            </section>
+            </motion.section>
 
             {/* Vacancies Showcase & Filter Console */}
             <section id="vacancies" className="mt-14 scroll-mt-20">
@@ -2233,15 +2246,22 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleSelectCountry('')}
-                      className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                      className={`relative inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
                         selectedCountry === ''
-                          ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                          ? 'border-[#9333EA] text-white'
                           : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
                       }`}
                     >
-                      <span>🌍 {dict.filters.allCountries}</span>
+                      {selectedCountry === '' && (
+                        <motion.span
+                          layoutId="country-filter-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 -z-0 rounded-[11px] bg-gradient-to-r from-[#9333EA] to-[#A855F7] shadow-sm shadow-purple-500/25"
+                        />
+                      )}
+                      <span className="relative z-10">🌍 {dict.filters.allCountries}</span>
                       <span
-                        className={`font-mono text-[11px] tabular-nums ${
+                        className={`relative z-10 font-mono text-[11px] tabular-nums ${
                           selectedCountry === '' ? 'text-purple-100' : 'text-[#6B4C8A]'
                         }`}
                       >
@@ -2257,18 +2277,25 @@ export default function App() {
                           key={country.code}
                           type="button"
                           onClick={() => handleSelectCountry(active ? '' : country.code)}
-                          className={`inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                          className={`relative inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
                             active
-                              ? 'border-[#9333EA] bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                              ? 'border-[#9333EA] text-white'
                               : 'border-amber-900/20 bg-[#FAF0D7]/95 text-[#3B1F60] hover:border-[#A855F7] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
                           }`}
                         >
-                          <span>
+                          {active && (
+                            <motion.span
+                              layoutId="country-filter-pill"
+                              transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                              className="absolute inset-0 -z-0 rounded-[11px] bg-gradient-to-r from-[#9333EA] to-[#A855F7] shadow-sm shadow-purple-500/25"
+                            />
+                          )}
+                          <span className="relative z-10">
                             {country.flag} {pickLocalized(country.name, lang)}
                           </span>
                           {count > 0 ? (
                             <span
-                              className={`font-mono text-[11px] tabular-nums ${
+                              className={`relative z-10 font-mono text-[11px] tabular-nums ${
                                 active ? 'text-purple-100' : 'text-[#7E22CE]'
                               }`}
                             >
@@ -2276,7 +2303,7 @@ export default function App() {
                             </span>
                           ) : (
                             <span
-                              className={`text-[10px] font-bold ${
+                              className={`relative z-10 text-[10px] font-bold ${
                                 active ? 'text-purple-100' : 'text-[#7E22CE]'
                               }`}
                             >
@@ -2475,13 +2502,20 @@ export default function App() {
                                 opt.value !== '' && prev === opt.value ? '' : opt.value
                               )
                             }
-                            className={`min-h-[34px] rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all whitespace-nowrap ${
+                            className={`relative min-h-[34px] rounded-xl px-3.5 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
                               active
-                                ? 'bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-sm shadow-purple-500/25'
+                                ? 'text-white'
                                 : 'text-[#3B1F60] hover:bg-[#F3E8FF] hover:text-[#2E1065]'
                             }`}
                           >
-                            {opt.label}
+                            {active && (
+                              <motion.span
+                                layoutId="audience-filter-pill"
+                                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                                className="absolute inset-0 -z-0 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] shadow-sm shadow-purple-500/25"
+                              />
+                            )}
+                            <span className="relative z-10">{opt.label}</span>
                           </button>
                         );
                       })}
@@ -2775,7 +2809,13 @@ export default function App() {
                 );
               })() : (
                 <>
-                  <div className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+                  <motion.div
+                    key={`${selectedCountry}|${selectedCityId}|${selectedCategoryId}|${selectedAudience}|${selectedCitizenship}|${selectedTags.join(',')}|${sortBy}|${searchQuery.trim().toLowerCase()}`}
+                    initial={{ opacity: 0.5, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                    className="mt-7 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3"
+                  >
                     {visibleVacancies.map((vacancy, idx) => (
                       <FloatingVacancyCard
                         key={vacancy.id}
@@ -2793,7 +2833,7 @@ export default function App() {
                         onShareCopied={handleShareCopiedToast}
                       />
                     ))}
-                  </div>
+                  </motion.div>
 
                   {filteredVacancies.length > PAGE_SIZE && (
                     <div className="mt-8 flex flex-col items-center justify-center gap-3">
@@ -2968,14 +3008,21 @@ export default function App() {
                       role="tab"
                       aria-selected={checklistTab === 'docs'}
                       onClick={() => setChecklistTab('docs')}
-                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition-all ${
+                      className={`relative inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition-colors ${
                         checklistTab === 'docs'
-                          ? 'bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-xs'
+                          ? 'text-white'
                           : 'text-[#3B1F60] hover:bg-[#F3E8FF]'
                       }`}
                     >
-                      <FileCheck2 className="h-3.5 w-3.5" />
-                      <span>
+                      {checklistTab === 'docs' && (
+                        <motion.span
+                          layoutId="checklist-tab-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 -z-0 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] shadow-xs"
+                        />
+                      )}
+                      <FileCheck2 className="relative z-10 h-3.5 w-3.5" />
+                      <span className="relative z-10">
                         {lang === 'pl'
                           ? 'Dokumenty do rejestracji'
                           : lang === 'ua'
@@ -2988,14 +3035,21 @@ export default function App() {
                       role="tab"
                       aria-selected={checklistTab === 'arrival_memo'}
                       onClick={() => setChecklistTab('arrival_memo')}
-                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition-all ${
+                      className={`relative inline-flex min-h-[38px] items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold transition-colors ${
                         checklistTab === 'arrival_memo'
-                          ? 'bg-gradient-to-r from-[#9333EA] to-[#A855F7] text-white shadow-xs'
+                          ? 'text-white'
                           : 'text-[#3B1F60] hover:bg-[#F3E8FF]'
                       }`}
                     >
-                      <Luggage className="h-3.5 w-3.5" />
-                      <span>
+                      {checklistTab === 'arrival_memo' && (
+                        <motion.span
+                          layoutId="checklist-tab-pill"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          className="absolute inset-0 -z-0 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] shadow-xs"
+                        />
+                      )}
+                      <Luggage className="relative z-10 h-3.5 w-3.5" />
+                      <span className="relative z-10">
                         {lang === 'pl'
                           ? 'Co zabrać na przyjazd'
                           : lang === 'ua'
@@ -3545,5 +3599,6 @@ export default function App() {
         )}
       </AnimatePresence>
     </div>
+    </MotionConfig>
   );
 }
