@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   Calculator,
   Calendar,
+  Eye,
   Heart,
   MapPin,
   MessageCircle,
@@ -105,6 +106,19 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
     lang
   );
 
+  const handleCardClick = (e: React.MouseEvent<HTMLElement>) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, [data-card-action="true"]')) {
+      return;
+    }
+    onOpenDetail(vacancy);
+  };
+
+  const handleOpenDetailClick = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    onOpenDetail(vacancy);
+  };
+
   const handleApplyClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     onApply(vacancy);
@@ -127,7 +141,10 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
       }}
       className="vacancy-levitate cv-auto h-full"
     >
-      <article className="vacancy-card-surface group relative flex h-full flex-col justify-between rounded-2xl p-6 text-left">
+      <article
+        onClick={handleCardClick}
+        className="vacancy-card-surface group relative flex h-full cursor-pointer flex-col justify-between rounded-2xl p-5 text-left sm:p-6"
+      >
         <div>
           {/* Clean top location, category & active vacancy number */}
           <div className="flex items-start justify-between gap-2">
@@ -196,12 +213,13 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
             </div>
           </div>
 
-          {/* Vacancy Title — semantic stretched button for accessible full-card opening */}
+          {/* Vacancy Title — clean accessible button without fragile ::after overlay */}
           <h3 className="mt-2.5 font-sans text-[18px] leading-snug font-extrabold tracking-tight text-[#2E1065] transition-colors group-hover:text-[#7E22CE]">
             <button
               type="button"
-              onClick={() => onOpenDetail(vacancy)}
-              className="w-full cursor-pointer text-left after:absolute after:inset-0 after:rounded-2xl after:content-[''] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9333EA]"
+              data-no-press-scale="true"
+              onClick={handleOpenDetailClick}
+              className="w-full cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9333EA]"
             >
               {title}
             </button>
@@ -303,38 +321,54 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
           </p>
         </div>
 
-        {/* Footer actions — elevated above stretched title button so siblings are never nested */}
-        <div className="relative z-10 mt-6 flex items-center gap-2 border-t border-amber-900/15 pt-4">
-          <button
-            type="button"
-            onClick={handleApplyClick}
-            className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-3.5 py-2 text-sm font-semibold text-white shadow-sm shadow-purple-500/25 transition-all duration-150 hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-md hover:shadow-purple-500/35 active:scale-[0.98] whitespace-nowrap"
-          >
-            <span>{dict.vacancy.apply}</span>
-            <ArrowUpRight className="h-4 w-4 shrink-0" />
-          </button>
+        {/* Footer actions — clear Details + Apply buttons plus Calculator & Share */}
+        <div
+          data-card-action="true"
+          className="relative z-10 mt-5 flex flex-col gap-2 border-t border-amber-900/15 pt-4"
+        >
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={handleOpenDetailClick}
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-purple-400/55 bg-[#F3E8FF]/95 px-2.5 py-2 text-[13px] font-bold text-[#581C87] transition-colors duration-150 hover:border-[#9333EA] hover:bg-[#E9D5FF] hover:text-[#2E1065] sm:px-3 sm:text-sm whitespace-nowrap"
+            >
+              <Eye className="h-4 w-4 shrink-0" />
+              <span>{dict.vacancy.details}</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={handleCalculateClick}
-            title={dict.vacancy.calculate}
-            aria-label={dict.vacancy.calculate}
-            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-purple-400/45 bg-[#F3E8FF]/90 px-3 py-2 text-xs font-bold text-[#6B21A8] transition-colors duration-150 hover:border-[#9333EA] hover:bg-[#E9D5FF] hover:text-[#2E1065] whitespace-nowrap shrink-0"
-          >
-            <Calculator className="h-4 w-4 shrink-0" />
-            <span className="hidden xl:inline">{dict.vacancy.calculate}</span>
-          </button>
+            <button
+              type="button"
+              onClick={handleApplyClick}
+              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-2.5 py-2 text-[13px] font-semibold text-white shadow-sm shadow-purple-500/25 transition-all duration-150 hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-md hover:shadow-purple-500/35 active:scale-[0.98] sm:px-3 sm:text-sm whitespace-nowrap"
+            >
+              <span>{dict.vacancy.apply}</span>
+              <ArrowUpRight className="h-4 w-4 shrink-0" />
+            </button>
+          </div>
 
-          <VacancyShareMenu
-            vacancy={vacancy}
-            vacancyNumber={vacancyNumber}
-            city={city}
-            category={category}
-            lang={lang}
-            onShareCopied={onShareCopied}
-            variant="icon"
-            align="right"
-          />
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCalculateClick}
+              title={dict.vacancy.calculate}
+              aria-label={dict.vacancy.calculate}
+              className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-purple-400/45 bg-[#FAF0D7]/90 px-3 py-2 text-xs font-bold text-[#581C87] transition-colors duration-150 hover:border-[#9333EA] hover:bg-[#F3E8FF] hover:text-[#2E1065] whitespace-nowrap"
+            >
+              <Calculator className="h-4 w-4 shrink-0" />
+              <span>{dict.vacancy.calculate}</span>
+            </button>
+
+            <VacancyShareMenu
+              vacancy={vacancy}
+              vacancyNumber={vacancyNumber}
+              city={city}
+              category={category}
+              lang={lang}
+              onShareCopied={onShareCopied}
+              variant="icon"
+              align="right"
+            />
+          </div>
         </div>
       </article>
     </motion.div>
