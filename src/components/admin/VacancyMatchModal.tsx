@@ -212,12 +212,68 @@ export function VacancyMatchModal({
     return map;
   }, [activeVacancies]);
 
+  const cityCounts = useMemo(() => {
+    const map: Record<string, number> = {};
+    activeVacancies.forEach((v) => {
+      map[v.cityId] = (map[v.cityId] || 0) + 1;
+    });
+    return map;
+  }, [activeVacancies]);
+
   const activeCityOptions = useMemo(() => {
     const usedIds = new Set(activeVacancies.map((v) => v.cityId));
+    const normCandCity = (candidate?.currentCity || '').trim().toLowerCase();
+    const matchesCand = (city: City) => {
+      if (!normCandCity) return false;
+      return [city.name.ru, city.name.ua, city.name.pl].some((n) => {
+        const lower = n.trim().toLowerCase();
+        return lower.length >= 3 && (normCandCity.includes(lower) || lower.includes(normCandCity));
+      });
+    };
     return cities
       .filter((c) => usedIds.has(c.id))
-      .sort((a, b) => pickLocalized(a.name, lang).localeCompare(pickLocalized(b.name, lang)));
-  }, [activeVacancies, cities, lang]);
+      .sort((a, b) => {
+        const aMatch = matchesCand(a) ? 1 : 0;
+        const bMatch = matchesCand(b) ? 1 : 0;
+        if (bMatch !== aMatch) return bMatch - aMatch;
+        return pickLocalized(a.name, lang).localeCompare(pickLocalized(b.name, lang));
+      });
+  }, [activeVacancies, cities, candidate?.currentCity, lang]);
+
+  const quickCityChips = useMemo(() => {
+    const normCandCity = (candidate?.currentCity || '').trim().toLowerCase();
+    const matchesCand = (city: City) => {
+      if (!normCandCity) return false;
+      return [city.name.ru, city.name.ua, city.name.pl].some((n) => {
+        const lower = n.trim().toLowerCase();
+        return lower.length >= 3 && (normCandCity.includes(lower) || lower.includes(normCandCity));
+      });
+    };
+    return [...activeCityOptions]
+      .sort((a, b) => {
+        const aMatch = matchesCand(a) ? 1 : 0;
+        const bMatch = matchesCand(b) ? 1 : 0;
+        if (bMatch !== aMatch) return bMatch - aMatch;
+        const countDiff = (cityCounts[b.id] || 0) - (cityCounts[a.id] || 0);
+        if (countDiff !== 0) return countDiff;
+        return pickLocalized(a.name, lang).localeCompare(pickLocalized(b.name, lang));
+      })
+      .slice(0, 10);
+  }, [activeCityOptions, cityCounts, candidate?.currentCity, lang]);
+
+  const candidateCityIdSet = useMemo(() => {
+    const normCandCity = (candidate?.currentCity || '').trim().toLowerCase();
+    const set = new Set<string>();
+    if (!normCandCity) return set;
+    activeCityOptions.forEach((city) => {
+      const hit = [city.name.ru, city.name.ua, city.name.pl].some((n) => {
+        const lower = n.trim().toLowerCase();
+        return lower.length >= 3 && (normCandCity.includes(lower) || lower.includes(normCandCity));
+      });
+      if (hit) set.add(city.id);
+    });
+    return set;
+  }, [activeCityOptions, candidate?.currentCity]);
 
   const ui = {
     ru: {
@@ -1307,23 +1363,19 @@ export function VacancyMatchModal({
 
               {/* 3 Core Filters (collapsible on mobile so vacancies appear immediately on screen) */}
               <div className="border-b border-amber-900/15 bg-[#EFE1B8]/70 px-4 py-3 sm:px-6 sm:py-3.5">
-                {/* Mobile Filters Toggle Header */}
-                <div className="flex items-center justify-between gap-2 sm:hidden">
+                {/* Mobile Compact Row: Always-visible City Filter + Filters Toggle + Count */}
+                <div className="flex items-center gap-2 sm:hidden">
                   <button
                     type="button"
                     onClick={() => setMobileFiltersOpen((prev) => !prev)}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-purple-300 bg-[#FAF0D7] px-3 py-1.5 text-xs font-extrabold text-[#4C1D95] active:scale-[0.98]"
+                    className="inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border border-purple-300 bg-[#FAF0D7] px-2.5 py-1.5 text-xs font-extrabold text-[#4C1D95] active:scale-[0.98]"
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5 text-[#9333EA]" />
                     <span>
                       {lang === 'pl' ? 'Filtry' : lang === 'ua' ? 'Фільтри' : 'Фильтры'}
                     </span>
-                    {(selectedCategory ||
-                      selectedCitizenship ||
-                      hideIncompatible ||
-                      hideOffered ||
-                      cityMode !== '__candidate_first__') && (
-                      <span className="rounded-md bg-[#9333EA] px-1.5 py-0.2 font-mono text-[10px] text-white">
+                    {(selectedCategory || selectedCitizenship || hideIncompatible || hideOffered) && (
+                      <span className="rounded-md bg-[#9333EA] px-1 py-0.2 font-mono text-[10px] text-white">
                         •
                       </span>
                     )}
@@ -1334,8 +1386,36 @@ export function VacancyMatchModal({
                     )}
                   </button>
 
-                  <span className="font-mono text-xs font-extrabold text-[#6B21A8] tabular-nums">
-                    {ui.foundLabel}: {rankedEntries.length}
+                  <select
+                    aria-label={lang === 'pl' ? 'Filtr miasta' : lang === 'ua' ? 'Фільтр за містом' : 'Фильтр по городу'}
+                    value={cityMode}
+                    onChange={(e) => setCityMode(e.target.value)}
+                    className={`min-h-[36px] min-w-0 flex-1 rounded-xl border px-2.5 py-1.5 text-xs font-extrabold focus:border-[#9333EA] focus:outline-none ${
+                      cityMode !== '__candidate_first__' && cityMode !== '__sort_city_asc__'
+                        ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                        : 'border-purple-300 bg-[#FAF0D7] text-[#2E1065]'
+                    }`}
+                  >
+                    <option value="__candidate_first__" className="bg-white text-[#2E1065]">
+                      📍 {lang === 'pl' ? 'Wszystkie miasta' : lang === 'ua' ? 'Усі міста' : 'Все города'} ({activeVacancies.length})
+                    </option>
+                    <option value="__sort_city_asc__" className="bg-white text-[#2E1065]">
+                      🔤 {ui.citySortAsc}
+                    </option>
+                    {activeCityOptions.map((c) => {
+                      const cInfo = getCountryByCode(getCityCountryCode(c));
+                      const star = candidateCityIdSet.has(c.id) ? '★ ' : '';
+                      return (
+                        <option key={c.id} value={c.id} className="bg-white text-[#2E1065]">
+                          {star}
+                          {cInfo.flag} {pickLocalized(c.name, lang)} ({cityCounts[c.id] || 0})
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  <span className="shrink-0 font-mono text-xs font-extrabold text-[#6B21A8] tabular-nums">
+                    {rankedEntries.length}
                   </span>
                 </div>
 
@@ -1429,7 +1509,88 @@ export function VacancyMatchModal({
                 })}
               </div>
 
-              {/* 2. Sanepid priority + 3. City filter/sort + hide incompatible toggle */}
+              {/* 1c. Dedicated City filter row (dropdown + 1-click chips with counts) */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 inline-flex items-center gap-1 text-[11px] font-extrabold text-[#5B3E82]">
+                  <MapPin className="h-3.5 w-3.5 text-[#9333EA]" />
+                  <span>{lang === 'pl' ? 'Miasto:' : lang === 'ua' ? 'Місто:' : 'Город:'}</span>
+                </span>
+
+                <div className="inline-flex items-center gap-1">
+                  <select
+                    aria-label={lang === 'pl' ? 'Wybierz miasto' : lang === 'ua' ? 'Вибрати місто' : 'Выбрать город'}
+                    value={cityMode}
+                    onChange={(e) => setCityMode(e.target.value)}
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-extrabold focus:border-[#9333EA] focus:outline-none ${
+                      cityMode !== '__candidate_first__' && cityMode !== '__sort_city_asc__'
+                        ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                        : 'border-amber-900/20 bg-[#FAF0D7] text-[#2E1065]'
+                    }`}
+                  >
+                    <option value="__candidate_first__" className="bg-white text-[#2E1065]">
+                      📍 {ui.cityCandidateFirst}
+                      {candidate.currentCity ? ` (${candidate.currentCity})` : ''}
+                    </option>
+                    <option value="__sort_city_asc__" className="bg-white text-[#2E1065]">
+                      🔤 {ui.citySortAsc}
+                    </option>
+                    {activeCityOptions.map((c) => {
+                      const cInfo = getCountryByCode(getCityCountryCode(c));
+                      const star = candidateCityIdSet.has(c.id) ? '★ ' : '';
+                      return (
+                        <option key={c.id} value={c.id} className="bg-white text-[#2E1065]">
+                          {star}
+                          {cInfo.flag} {pickLocalized(c.name, lang)} ({cityCounts[c.id] || 0})
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {cityMode !== '__candidate_first__' && (
+                    <button
+                      type="button"
+                      onClick={() => setCityMode('__candidate_first__')}
+                      aria-label={lang === 'pl' ? 'Resetuj miasto' : lang === 'ua' ? 'Скинути місто' : 'Сбросить город'}
+                      className="inline-flex h-6 w-6 items-center justify-center rounded-lg border border-purple-300 bg-white/90 text-[#7E22CE] hover:bg-[#F3E8FF]"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+
+                {quickCityChips.map((c) => {
+                  const active = cityMode === c.id;
+                  const isCandCity = candidateCityIdSet.has(c.id);
+                  const cInfo = getCountryByCode(getCityCountryCode(c));
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setCityMode(active ? '__candidate_first__' : c.id)}
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition-colors whitespace-nowrap ${
+                        active
+                          ? 'border-[#9333EA] bg-[#9333EA] text-white'
+                          : isCandCity
+                            ? 'border-[#9333EA]/70 bg-[#F3E8FF] text-[#6B21A8]'
+                            : 'border-amber-900/20 bg-[#FAF0D7] text-[#3B1F60] hover:border-[#C084FC] hover:bg-[#F3E8FF]'
+                      }`}
+                    >
+                      <span>
+                        {isCandCity ? '★ ' : ''}
+                        {cInfo.flag} {pickLocalized(c.name, lang)}
+                      </span>
+                      <span
+                        className={`rounded px-1 font-mono text-[10px] tabular-nums ${
+                          active ? 'bg-white/20 text-white' : 'bg-purple-100 text-[#6B21A8]'
+                        }`}
+                      >
+                        {cityCounts[c.id] || 0}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* 2. Sanepid priority + sort + hide incompatible toggle */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <div className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7] p-1">
@@ -1522,26 +1683,6 @@ export function VacancyMatchModal({
                     </button>
                   )}
 
-                  <select
-                    value={cityMode}
-                    onChange={(e) => setCityMode(e.target.value)}
-                    className="rounded-xl border border-amber-900/20 bg-[#FAF0D7] px-3 py-2 text-xs font-bold text-[#2E1065] focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
-                  >
-                    <option value="__candidate_first__">
-                      📍 {ui.cityCandidateFirst}
-                      {candidate.currentCity ? ` (${candidate.currentCity})` : ''}
-                    </option>
-                    <option value="__sort_city_asc__">🔤 {ui.citySortAsc}</option>
-                    {activeCityOptions.map((c) => {
-                      const cInfo = getCountryByCode(getCityCountryCode(c));
-                      return (
-                        <option key={c.id} value={c.id}>
-                          {cInfo.flag} {pickLocalized(c.name, lang)}
-                        </option>
-                      );
-                    })}
-                  </select>
-
                   <span className="hidden font-mono text-xs font-bold text-[#6B21A8] tabular-nums sm:inline">
                     {ui.foundLabel}: {rankedEntries.length}
                   </span>
@@ -1556,12 +1697,17 @@ export function VacancyMatchModal({
                 <div className="rounded-2xl border border-amber-900/15 bg-[#FAF0D7]/95 px-6 py-10 text-center">
                   <Briefcase className="mx-auto h-9 w-9 text-[#9333EA]/50" />
                   <p className="mt-3 text-sm font-extrabold text-[#2E1065]">{ui.empty}</p>
-                  {(selectedCategory || selectedCitizenship || hideIncompatible || hideOffered) && (
+                  {(selectedCategory ||
+                    selectedCitizenship ||
+                    hideIncompatible ||
+                    hideOffered ||
+                    cityMode !== '__candidate_first__') && (
                     <button
                       type="button"
                       onClick={() => {
                         setSelectedCategory('');
                         setSelectedCitizenship('');
+                        setCityMode('__candidate_first__');
                         setHideIncompatible(false);
                         setHideOffered(false);
                       }}
