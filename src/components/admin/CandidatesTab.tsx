@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertTriangle,
@@ -114,7 +114,7 @@ interface CandidatesTabProps {
   initialMatchCandidateId?: string | null;
   onClearInitialMatch?: () => void;
   onCreateCandidate: (candidate: Candidate) => Promise<void> | void;
-  onUpdateCandidate: (candidate: Candidate) => void;
+  onUpdateCandidate: (candidate: Candidate) => Promise<void> | void;
   onDeleteCandidate: (candidateId: string) => void;
   onSavePayout: (payout: CandidatePayout) => Promise<void> | void;
   onDeletePayout: (payoutId: string) => Promise<void> | void;
@@ -528,6 +528,8 @@ export function CandidatesTab({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [matchingCandidateId, setMatchingCandidateId] = useState<string | null>(null);
   const [draftStatus, setDraftStatus] = useState<CandidateStatus>('new');
+  const [savingStatusId, setSavingStatusId] = useState<string | null>(null);
+  const lastHydratedCandidateIdRef = useRef<string | null>(null);
   const [draftNotes, setDraftNotes] = useState('');
   const [draftReputationTags, setDraftReputationTags] = useState<CandidateReputationTag[]>([]);
   const [draftCitizenship, setDraftCitizenship] = useState<CitizenshipCode | ''>('');
@@ -865,61 +867,78 @@ export function CandidatesTab({
   };
 
   useEffect(() => {
-    if (selectedCandidate) {
-      setDraftStatus(selectedCandidate.status);
-      setDraftNotes(selectedCandidate.recruiterNotes);
-      setDraftReputationTags(selectedCandidate.reputationTags || []);
-      setDraftCitizenship(selectedCandidate.citizenship || '');
-      setDraftCitizenshipOther(selectedCandidate.citizenshipOther || '');
-      setDraftDocumentFlags(getEffectiveDocumentFlags(selectedCandidate));
-      const effectiveStudyLoc = getEffectiveStudentStudyLocation(selectedCandidate);
-      setDraftStudentStudyLocation(effectiveStudyLoc);
-      setDraftIsStudentUnder26(effectiveStudyLoc !== 'none');
-      setDraftExpiryDate(selectedCandidate.documentExpiryDate);
-      setDraftExpiryType(selectedCandidate.documentExpiryType || 'work_visa');
-      setDraftNextCallDate(selectedCandidate.nextCallDate || '');
-      setDraftContactLogs(selectedCandidate.contactLogs || []);
-      setNewLogText('');
-      setConfirmDelete(false);
-      setAgencyCardCopied(false);
-      setShowAgencyCardPreview(false);
-
-      const linkedPayout = payoutsByCandidateId[selectedCandidate.id] || null;
-      const linkedNote = selectedCandidate.vacancyId
-        ? vacancyNotes[selectedCandidate.vacancyId]
-        : undefined;
-      const defaultFactory = linkedNote?.factoryName || '';
-      const linkedCompany = extractCompanyFromNote(linkedNote);
-      const matchedHandoverAgency = linkedCompany
-        ? findMatchingAgency(linkedCompany, agencies)
-        : undefined;
-      if (matchedHandoverAgency?.candidateChecklist?.trim()) {
-        setSelectedHandoverAgencyId(matchedHandoverAgency.id);
-      } else {
-        setSelectedHandoverAgencyId(agenciesWithChecklists[0]?.id || '');
-      }
-
-      const arr = linkedPayout?.arrivalDate || '';
-      const emp = linkedPayout?.employmentDate || '';
-      const termNum = linkedPayout?.paymentTermDays || 0;
-      const termStr = termNum > 0 ? String(termNum) : '';
-      const computedDue =
-        linkedPayout?.dueDate || (termNum > 0 ? addDaysToIsoDate(emp || arr, termNum) : '');
-
-      setDraftPayoutAgency(linkedPayout?.agencyName || linkedCompany || '');
-      setDraftPayoutAmount(linkedPayout && linkedPayout.amount > 0 ? String(linkedPayout.amount) : '');
-      setDraftPayoutCurrency(linkedPayout?.currency || 'PLN');
-      setDraftPayoutWorkStage(linkedPayout?.workStage || 'departed');
-      setDraftPayoutTermDays(termStr);
-      setDraftPayoutDueDate(computedDue);
-      setDraftPayoutIsPaid(Boolean(linkedPayout?.isPaid));
-      setDraftPayoutArrivalDate(arr);
-      setDraftPayoutEmploymentDate(emp);
-      setDraftPayoutPaidDate(linkedPayout?.paidDate || '');
-      setDraftPayoutFactory(linkedPayout?.factoryName || defaultFactory);
-      setDraftPayoutNote(linkedPayout?.note || '');
+    if (!selectedCandidate) {
+      lastHydratedCandidateIdRef.current = null;
+      return;
     }
+
+    // Only hydrate all draft fields when switching to a different candidate.
+    // This prevents background Firestore snapshot updates (e.g. offeredVacancyIds or notes)
+    // from silently wiping out an unsaved status/note edit in the open drawer.
+    if (lastHydratedCandidateIdRef.current === selectedCandidate.id) {
+      return;
+    }
+    lastHydratedCandidateIdRef.current = selectedCandidate.id;
+
+    setDraftStatus(selectedCandidate.status);
+    setDraftNotes(selectedCandidate.recruiterNotes);
+    setDraftReputationTags(selectedCandidate.reputationTags || []);
+    setDraftCitizenship(selectedCandidate.citizenship || '');
+    setDraftCitizenshipOther(selectedCandidate.citizenshipOther || '');
+    setDraftDocumentFlags(getEffectiveDocumentFlags(selectedCandidate));
+    const effectiveStudyLoc = getEffectiveStudentStudyLocation(selectedCandidate);
+    setDraftStudentStudyLocation(effectiveStudyLoc);
+    setDraftIsStudentUnder26(effectiveStudyLoc !== 'none');
+    setDraftExpiryDate(selectedCandidate.documentExpiryDate);
+    setDraftExpiryType(selectedCandidate.documentExpiryType || 'work_visa');
+    setDraftNextCallDate(selectedCandidate.nextCallDate || '');
+    setDraftContactLogs(selectedCandidate.contactLogs || []);
+    setNewLogText('');
+    setConfirmDelete(false);
+    setAgencyCardCopied(false);
+    setShowAgencyCardPreview(false);
+
+    const linkedPayout = payoutsByCandidateId[selectedCandidate.id] || null;
+    const linkedNote = selectedCandidate.vacancyId
+      ? vacancyNotes[selectedCandidate.vacancyId]
+      : undefined;
+    const defaultFactory = linkedNote?.factoryName || '';
+    const linkedCompany = extractCompanyFromNote(linkedNote);
+    const matchedHandoverAgency = linkedCompany
+      ? findMatchingAgency(linkedCompany, agencies)
+      : undefined;
+    if (matchedHandoverAgency?.candidateChecklist?.trim()) {
+      setSelectedHandoverAgencyId(matchedHandoverAgency.id);
+    } else {
+      setSelectedHandoverAgencyId(agenciesWithChecklists[0]?.id || '');
+    }
+
+    const arr = linkedPayout?.arrivalDate || '';
+    const emp = linkedPayout?.employmentDate || '';
+    const termNum = linkedPayout?.paymentTermDays || 0;
+    const termStr = termNum > 0 ? String(termNum) : '';
+    const computedDue =
+      linkedPayout?.dueDate || (termNum > 0 ? addDaysToIsoDate(emp || arr, termNum) : '');
+
+    setDraftPayoutAgency(linkedPayout?.agencyName || linkedCompany || '');
+    setDraftPayoutAmount(linkedPayout && linkedPayout.amount > 0 ? String(linkedPayout.amount) : '');
+    setDraftPayoutCurrency(linkedPayout?.currency || 'PLN');
+    setDraftPayoutWorkStage(linkedPayout?.workStage || 'departed');
+    setDraftPayoutTermDays(termStr);
+    setDraftPayoutDueDate(computedDue);
+    setDraftPayoutIsPaid(Boolean(linkedPayout?.isPaid));
+    setDraftPayoutArrivalDate(arr);
+    setDraftPayoutEmploymentDate(emp);
+    setDraftPayoutPaidDate(linkedPayout?.paidDate || '');
+    setDraftPayoutFactory(linkedPayout?.factoryName || defaultFactory);
+    setDraftPayoutNote(linkedPayout?.note || '');
   }, [selectedCandidate, payoutsByCandidateId, vacancyNotes, agencies, agenciesWithChecklists]);
+
+  // Keep draftStatus aligned when the saved candidate status changes externally (e.g. Kanban/list select)
+  useEffect(() => {
+    if (!selectedCandidate || savingStatusId === selectedCandidate.id) return;
+    setDraftStatus(selectedCandidate.status);
+  }, [selectedCandidate?.id, selectedCandidate?.status, savingStatusId]);
 
   useEffect(() => {
     if (initialMatchCandidateId) {
@@ -1420,30 +1439,80 @@ export function CandidatesTab({
     await onSavePayout(payload);
   };
 
-  const handleSaveSelected = async () => {
-    if (!selectedCandidate) return;
-    onUpdateCandidate({
-      ...selectedCandidate,
-      status: draftStatus,
-      recruiterNotes: draftNotes,
-      reputationTags: draftReputationTags,
-      citizenship: draftCitizenship,
-      citizenshipOther:
-        draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim().slice(0, 80) : '',
-      documentFlags: draftDocumentFlags,
-      documentStatus: derivePrimaryDocumentStatus(draftDocumentFlags),
-      isStudentUnder26: draftIsStudentUnder26,
-      studentStudyLocation: draftStudentStudyLocation,
-      documentExpiryDate: draftExpiryDate,
-      documentExpiryType: draftExpiryType,
-      nextCallDate: draftNextCallDate,
-      contactLogs: draftContactLogs,
-    });
-    await persistCandidatePayoutIfFilled(selectedCandidate, draftStatus);
-    onShowToast(ct.savedToast);
+  const formatCandidateError = (err: unknown): string => {
+    const raw = err instanceof Error ? err.message : String(err || '');
+    try {
+      const parsed = JSON.parse(raw) as { error?: string };
+      if (parsed?.error) return parsed.error.slice(0, 120);
+    } catch {
+      // plain text error
+    }
+    return raw.slice(0, 120) || 'unknown error';
   };
 
-  const handleKanbanDrop = (targetStatus: CandidateStatus, e: React.DragEvent) => {
+  const handleQuickStatusChange = async (target: Candidate, nextStatus: CandidateStatus) => {
+    if (savingStatusId === target.id) return;
+    if (target.status === nextStatus && selectedCandidate?.id !== target.id) return;
+    const prevStatus = target.status;
+    if (selectedCandidate?.id === target.id) {
+      setDraftStatus(nextStatus);
+    }
+    setSavingStatusId(target.id);
+    try {
+      await onUpdateCandidate({ ...target, status: nextStatus });
+      onShowToast(`${target.fullName} → ${dict.candidateStatuses[nextStatus]}`);
+    } catch (err) {
+      if (selectedCandidate?.id === target.id) {
+        setDraftStatus(prevStatus);
+      }
+      const msg = formatCandidateError(err);
+      onShowToast(
+        lang === 'pl'
+          ? `Nie udało się zapisać statusu: ${msg}`
+          : lang === 'ua'
+            ? `Не вдалося зберегти статус: ${msg}`
+            : `Не удалось сохранить статус: ${msg}`
+      );
+    } finally {
+      setSavingStatusId((curr) => (curr === target.id ? null : curr));
+    }
+  };
+
+  const handleSaveSelected = async () => {
+    if (!selectedCandidate) return;
+    try {
+      await onUpdateCandidate({
+        ...selectedCandidate,
+        status: draftStatus,
+        recruiterNotes: draftNotes,
+        reputationTags: draftReputationTags,
+        citizenship: draftCitizenship,
+        citizenshipOther:
+          draftCitizenship === 'OTHER' ? draftCitizenshipOther.trim().slice(0, 80) : '',
+        documentFlags: draftDocumentFlags,
+        documentStatus: derivePrimaryDocumentStatus(draftDocumentFlags),
+        isStudentUnder26: draftIsStudentUnder26,
+        studentStudyLocation: draftStudentStudyLocation,
+        documentExpiryDate: draftExpiryDate,
+        documentExpiryType: draftExpiryType,
+        nextCallDate: draftNextCallDate,
+        contactLogs: draftContactLogs,
+      });
+      await persistCandidatePayoutIfFilled(selectedCandidate, draftStatus);
+      onShowToast(ct.savedToast);
+    } catch (err) {
+      const msg = formatCandidateError(err);
+      onShowToast(
+        lang === 'pl'
+          ? `Błąd zapisu: ${msg}`
+          : lang === 'ua'
+            ? `Помилка збереження: ${msg}`
+            : `Ошибка сохранения: ${msg}`
+      );
+    }
+  };
+
+  const handleKanbanDrop = async (targetStatus: CandidateStatus, e: React.DragEvent) => {
     e.preventDefault();
     const candId = e.dataTransfer.getData('text/plain') || draggingId;
     setDraggingId(null);
@@ -1451,8 +1520,7 @@ export function CandidatesTab({
     if (!candId) return;
     const target = candidates.find((c) => c.id === candId);
     if (!target || target.status === targetStatus) return;
-    onUpdateCandidate({ ...target, status: targetStatus });
-    onShowToast(`${target.fullName} → ${dict.candidateStatuses[targetStatus]}`);
+    await handleQuickStatusChange(target, targetStatus);
   };
 
   const renderExpiryBadge = (isoDate: string) => {
@@ -2240,13 +2308,13 @@ export function CandidatesTab({
                           </button>
                           <select
                             aria-label="Status"
+                            disabled={savingStatusId === c.id}
                             value={c.status}
                             onChange={(e) => {
                               const next = e.target.value as CandidateStatus;
-                              onUpdateCandidate({ ...c, status: next });
-                              onShowToast(`${c.fullName} → ${dict.candidateStatuses[next]}`);
+                              void handleQuickStatusChange(c, next);
                             }}
-                            className="w-full rounded-lg border border-purple-200 bg-[#F8F4FF] px-2 py-1 text-[11px] font-semibold text-[#2E1065]"
+                            className="w-full rounded-lg border border-purple-200 bg-[#F8F4FF] px-2 py-1 text-[11px] font-semibold text-[#2E1065] disabled:opacity-60"
                           >
                             {CRM_STATUSES.map((s) => (
                               <option key={s} value={s}>
@@ -2331,13 +2399,26 @@ export function CandidatesTab({
                           {applicantLabel}
                         </span>
                       )}
-                      <span
-                        className={`rounded-md border px-2.5 py-0.5 text-[11px] font-bold ${
+                      <select
+                        aria-label={lang === 'pl' ? 'Status kandydata' : lang === 'ua' ? 'Статус кандидата' : 'Статус кандидата'}
+                        disabled={savingStatusId === c.id}
+                        value={c.status}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          e.stopPropagation();
+                          const next = e.target.value as CandidateStatus;
+                          void handleQuickStatusChange(c, next);
+                        }}
+                        className={`cursor-pointer rounded-md border px-2 py-0.5 text-[11px] font-bold transition-colors focus:border-[#9333EA] focus:outline-none disabled:opacity-60 ${
                           STATUS_STYLES[c.status]
                         }`}
                       >
-                        {dict.candidateStatuses[c.status]}
-                      </span>
+                        {CRM_STATUSES.map((s) => (
+                          <option key={s} value={s} className="bg-white text-[#2E1065]">
+                            {dict.candidateStatuses[s]}
+                          </option>
+                        ))}
+                      </select>
                       {otherDups.length > 0 && (
                         <span className="inline-flex items-center gap-1 rounded-md border border-amber-500/80 bg-amber-100 px-2 py-0.5 text-[11px] font-extrabold text-amber-950">
                           <AlertTriangle className="h-3 w-3 shrink-0" />
@@ -3188,18 +3269,34 @@ export function CandidatesTab({
                   </div>
                 </div>
 
-                {/* CRM Status Selector */}
+                {/* CRM Status Selector — saves immediately to Firestore on click */}
                 <div>
-                  <label className="mb-1.5 block text-xs font-bold text-[#2E1065]">
-                    Status CRM
-                  </label>
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <label className="block text-xs font-bold text-[#2E1065]">
+                      Status CRM
+                    </label>
+                    <span className="text-[11px] font-semibold text-[#7E22CE]">
+                      {savingStatusId === selectedCandidate.id
+                        ? lang === 'pl'
+                          ? 'Zapisywanie...'
+                          : lang === 'ua'
+                            ? 'Збереження...'
+                            : 'Сохраняем...'
+                        : lang === 'pl'
+                          ? 'Zapisuje się od razu'
+                          : lang === 'ua'
+                            ? 'Зберігається одразу'
+                            : 'Сохраняется сразу'}
+                    </span>
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
                     {CRM_STATUSES.map((st) => (
                       <button
                         key={st}
                         type="button"
-                        onClick={() => setDraftStatus(st)}
-                        className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-all ${
+                        disabled={savingStatusId === selectedCandidate.id}
+                        onClick={() => void handleQuickStatusChange(selectedCandidate, st)}
+                        className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition-all disabled:opacity-60 ${
                           draftStatus === st
                             ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-sm'
                             : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'

@@ -78,7 +78,7 @@ interface AdminPanelProps {
   onDecrementVacancySpots?: (vacancyId: string) => void;
   onDeleteVacancy: (vacancyId: string) => void;
   onCreateCandidate: (candidate: Candidate) => Promise<void> | void;
-  onUpdateCandidate: (candidate: Candidate) => void;
+  onUpdateCandidate: (candidate: Candidate) => Promise<void> | void;
   onDeleteCandidate: (candidateId: string) => void;
   onSaveAgency: (agency: PartnerAgency) => Promise<void> | void;
   onDeleteAgency: (agencyId: string) => Promise<void> | void;
