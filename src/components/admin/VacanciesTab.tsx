@@ -12,6 +12,7 @@ import {
   Eye,
   FileSpreadsheet,
   Languages,
+  Layers,
   Link2,
   Loader2,
   Lock,
@@ -76,6 +77,7 @@ import {
   VacancyBulkImportModal,
 } from './VacancyBulkImportModal';
 import { VacancyHandoverModal } from './VacancyHandoverModal';
+import { VacancyPickBundleModal } from './VacancyPickBundleModal';
 import { parseVacancyFromMessageText } from '../../utils/vacancyTableImporter';
 
 interface VacanciesTabProps {
@@ -128,6 +130,7 @@ const ALL_TAGS: VacancyTag[] = [
 ];
 const ALL_DRIVER_CATS: DriverCategory[] = ['B', 'C', 'C+E', 'D', 'UDT'];
 const AGE_LIMIT_PRESETS = [45, 50, 55, 60];
+const CRM_PICK_STORAGE_KEY = 'helpwork_crm_picked_vacancies_v1';
 
 function emptyLocalized(): LocalizedText {
   return { ru: '', ua: '', pl: '' };
@@ -185,6 +188,8 @@ export function VacanciesTab({
   const [countryFilter, setCountryFilter] = useState<'' | CountryCode>('');
   const [cityFilter, setCityFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [audienceFilter, setAudienceFilter] = useState<'' | 'forWomen' | 'forMen' | 'forCouples'>('');
+  const [onlyPickedFilter, setOnlyPickedFilter] = useState(false);
   const [citizenshipFilter, setCitizenshipFilter] = useState<'' | CitizenshipCode | 'UNSPECIFIED'>('');
   const [statusFilter, setStatusFilter] = useState<'all' | VacancyStatus>('all');
   const [factoryFilter, setFactoryFilter] = useState('');
@@ -215,11 +220,44 @@ export function VacanciesTab({
   const [inlineNoteDraft, setInlineNoteDraft] = useState('');
   const [inlineMaxAgeDraft, setInlineMaxAgeDraft] = useState('');
 
-  // Personal vacancy collection builder state (share 1 link with 2–5 picked jobs)
-  const [pickedVacancyIds, setPickedVacancyIds] = useState<string[]>([]);
-  const [pickedForName, setPickedForName] = useState('');
+  // Cumulative vacancy collection builder state (persisted in localStorage so filter changes never wipe picks)
+  const [pickedVacancyIds, setPickedVacancyIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem(CRM_PICK_STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed?.ids)) {
+        return parsed.ids.filter((x: unknown): x is string => typeof x === 'string').slice(0, 15);
+      }
+      return [];
+    } catch {
+      return [];
+    }
+  });
+  const [pickedForName, setPickedForName] = useState(() => {
+    try {
+      const raw = window.localStorage.getItem(CRM_PICK_STORAGE_KEY);
+      if (!raw) return '';
+      const parsed = JSON.parse(raw);
+      return typeof parsed?.name === 'string' ? parsed.name.slice(0, 40) : '';
+    } catch {
+      return '';
+    }
+  });
+  const [pickModalOpen, setPickModalOpen] = useState(false);
   const [copiedPickLink, setCopiedPickLink] = useState(false);
   const [copiedPickMsg, setCopiedPickMsg] = useState(false);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        CRM_PICK_STORAGE_KEY,
+        JSON.stringify({ ids: pickedVacancyIds, name: pickedForName })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [pickedVacancyIds, pickedForName]);
 
   // Editor modal state
   const [editorOpen, setEditorOpen] = useState(false);
@@ -488,20 +526,43 @@ export function VacanciesTab({
   const togglePickVacancy = (vacancyId: string) => {
     setPickedVacancyIds((prev) => {
       if (prev.includes(vacancyId)) {
-        return prev.filter((id) => id !== vacancyId);
+        const next = prev.filter((id) => id !== vacancyId);
+        if (next.length === 0) {
+          setOnlyPickedFilter(false);
+        }
+        return next;
       }
-      if (prev.length >= 10) {
+      if (prev.length >= 15) {
         onShowToast(
           lang === 'pl'
-            ? 'Maksymalnie 10 ofert w jednej spersonalizowanej liście'
+            ? 'Maksymalnie 15 ofert w jednym podbiorze'
             : lang === 'ua'
-              ? 'Максимум 10 вакансій в одній персональній підбірці'
-              : 'Максимум 10 вакансий в одной персональной подборке'
+              ? 'Максимум 15 вакансій в одному підборі'
+              : 'Максимум 15 вакансий в одном подборе'
         );
         return prev;
       }
       return [...prev, vacancyId];
     });
+  };
+
+  const movePickVacancy = (vacancyId: string, dir: 'up' | 'down') => {
+    setPickedVacancyIds((prev) => {
+      const idx = prev.indexOf(vacancyId);
+      if (idx < 0) return prev;
+      const targetIdx = dir === 'up' ? idx - 1 : idx + 1;
+      if (targetIdx < 0 || targetIdx >= prev.length) return prev;
+      const next = [...prev];
+      const [item] = next.splice(idx, 1);
+      next.splice(targetIdx, 0, item);
+      return next;
+    });
+  };
+
+  const clearAllPickedVacancies = () => {
+    setPickedVacancyIds([]);
+    setPickedForName('');
+    setOnlyPickedFilter(false);
   };
 
   const buildPersonalPickUrl = () => {
@@ -655,14 +716,41 @@ export function VacanciesTab({
     return { map, totalInScope, unspecifiedCount };
   }, [vacancies, cities, statusFilter, countryFilter]);
 
+  const audienceCountMap = useMemo(() => {
+    let totalInScope = 0;
+    let forWomen = 0;
+    let forMen = 0;
+    let forCouples = 0;
+    vacancies.forEach((v) => {
+      if (statusFilter !== 'all' && v.status !== statusFilter) return;
+      if (countryFilter) {
+        const city = cityById.get(v.cityId);
+        if (getCityCountryCode(city) !== countryFilter) return;
+      }
+      totalInScope += 1;
+      if (v.tags.includes('forWomen') || v.tags.includes('forCouples')) forWomen += 1;
+      if (v.tags.includes('forMen') || v.tags.includes('forCouples')) forMen += 1;
+      if (v.tags.includes('forCouples')) forCouples += 1;
+    });
+    return { totalInScope, forWomen, forMen, forCouples };
+  }, [vacancies, cityById, statusFilter, countryFilter]);
+
   const filteredVacancies = useMemo(() => {
     const q = search.trim().toLowerCase();
     const numericQuery = q.replace(/^[#№\s]+/, '');
     const isPureNumber = /^\d+$/.test(numericQuery);
 
     const matched = vacancies.filter((v) => {
+      if (onlyPickedFilter && !pickedVacancyIdSet.has(v.id)) return false;
       if (statusFilter !== 'all' && v.status !== statusFilter) return false;
       if (categoryFilter && v.categoryId !== categoryFilter) return false;
+      if (audienceFilter === 'forWomen') {
+        if (!v.tags.includes('forWomen') && !v.tags.includes('forCouples')) return false;
+      } else if (audienceFilter === 'forMen') {
+        if (!v.tags.includes('forMen') && !v.tags.includes('forCouples')) return false;
+      } else if (audienceFilter === 'forCouples') {
+        if (!v.tags.includes('forCouples')) return false;
+      }
       if (citizenshipFilter) {
         const acc = v.acceptedCitizenships || [];
         if (citizenshipFilter === 'UNSPECIFIED') {
@@ -761,10 +849,13 @@ export function VacanciesTab({
     cityById,
     vacancyNotes,
     activeVacancyNumberMap,
+    pickedVacancyIdSet,
+    onlyPickedFilter,
     search,
     countryFilter,
     cityFilter,
     categoryFilter,
+    audienceFilter,
     citizenshipFilter,
     statusFilter,
     factoryFilter,
@@ -790,6 +881,8 @@ export function VacanciesTab({
     countryFilter,
     cityFilter,
     categoryFilter,
+    audienceFilter,
+    onlyPickedFilter,
     citizenshipFilter,
     statusFilter,
     factoryFilter,
@@ -1572,6 +1665,37 @@ export function VacanciesTab({
 
             <button
               type="button"
+              onClick={() => setPickModalOpen(true)}
+              className={`inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-extrabold shadow-xs transition-colors whitespace-nowrap ${
+                pickedVacancies.length > 0
+                  ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-sm shadow-purple-500/25 hover:bg-[#7E22CE]'
+                  : 'border-purple-400/75 bg-[#F3E8FF] text-[#581C87] hover:border-[#9333EA] hover:bg-[#E9D5FF]'
+              }`}
+              title={
+                lang === 'pl'
+                  ? 'Otwórz zbiorczy podbiór wybranych ofert do wysłania jednym linkiem'
+                  : lang === 'ua'
+                    ? 'Відкрити накопичувальний підбір вакансій для відправки одним посиланням'
+                    : 'Открыть накопительный подбор вакансий для отправки одной ссылкой'
+              }
+            >
+              <Layers className="h-4 w-4 shrink-0" />
+              <span>
+                {lang === 'pl' ? 'Podbiór' : lang === 'ua' ? 'Підбір' : 'Подбор'}
+              </span>
+              <span
+                className={`rounded-md px-1.5 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
+                  pickedVacancies.length > 0
+                    ? 'bg-white/25 text-white'
+                    : 'bg-purple-200/80 text-[#581C87]'
+                }`}
+              >
+                {pickedVacancies.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={openCreate}
               className="inline-flex min-h-[42px] shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-4 py-2 text-sm font-bold text-white shadow-sm shadow-purple-500/25 hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
             >
@@ -1706,12 +1830,14 @@ export function VacanciesTab({
             </span>
           </button>
 
-          {(categoryFilter || citizenshipFilter || cityFilter || countryFilter || factoryFilter || candidateAgeFilter || withAgeLimitOnly || search || sortMode !== 'newest') && (
+          {(categoryFilter || audienceFilter || onlyPickedFilter || citizenshipFilter || cityFilter || countryFilter || factoryFilter || candidateAgeFilter || withAgeLimitOnly || search || sortMode !== 'newest') && (
             <button
               type="button"
               onClick={() => {
                 setSearch('');
                 setCategoryFilter('');
+                setAudienceFilter('');
+                setOnlyPickedFilter(false);
                 setCitizenshipFilter('');
                 setCityFilter('');
                 setCountryFilter('');
@@ -1724,6 +1850,132 @@ export function VacanciesTab({
             >
               <RotateCcw className="h-3.5 w-3.5" />
               <span>{lang === 'pl' ? 'Reset' : lang === 'ua' ? 'Скинути' : 'Сброс'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Audience / Gender Quick-Filter Bar (Women / Men / Couples + Picked view) */}
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-amber-900/15 pt-3">
+          <span className="mr-1 text-xs font-extrabold text-[#4A2B73]">
+            {lang === 'pl'
+              ? '👥 Dla kogo:'
+              : lang === 'ua'
+                ? '👥 Для кого:'
+                : '👥 Для кого:'}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => setAudienceFilter('')}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
+              audienceFilter === ''
+                ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs'
+                : 'border-amber-900/20 bg-[#FAF0D7] text-[#5B3E82] hover:bg-[#F3E8FF]'
+            }`}
+          >
+            <span>{lang === 'pl' ? 'Wszyscy' : lang === 'ua' ? 'Усі' : 'Все'}</span>
+            <span
+              className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                audienceFilter === '' ? 'bg-white/20 text-white' : 'bg-purple-100 text-[#6B21A8]'
+              }`}
+            >
+              {audienceCountMap.totalInScope}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setAudienceFilter(audienceFilter === 'forWomen' ? '' : 'forWomen')
+            }
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors whitespace-nowrap ${
+              audienceFilter === 'forWomen'
+                ? 'border-rose-600 bg-rose-600 text-white shadow-xs'
+                : 'border-rose-300/80 bg-rose-50/95 text-rose-900 hover:bg-rose-100'
+            }`}
+          >
+            <span>
+              👩 {lang === 'pl' ? 'Kobiety' : lang === 'ua' ? 'Жінки' : 'Женщины'}
+            </span>
+            <span
+              className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                audienceFilter === 'forWomen'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-rose-200/75 text-rose-900'
+              }`}
+            >
+              {audienceCountMap.forWomen}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setAudienceFilter(audienceFilter === 'forMen' ? '' : 'forMen')
+            }
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors whitespace-nowrap ${
+              audienceFilter === 'forMen'
+                ? 'border-amber-700 bg-amber-700 text-white shadow-xs'
+                : 'border-amber-400/75 bg-amber-50/95 text-amber-950 hover:bg-amber-100'
+            }`}
+          >
+            <span>
+              👨 {lang === 'pl' ? 'Mężczyźni' : lang === 'ua' ? 'Чоловіки' : 'Мужчины'}
+            </span>
+            <span
+              className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                audienceFilter === 'forMen'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-amber-200/80 text-amber-950'
+              }`}
+            >
+              {audienceCountMap.forMen}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setAudienceFilter(audienceFilter === 'forCouples' ? '' : 'forCouples')
+            }
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors whitespace-nowrap ${
+              audienceFilter === 'forCouples'
+                ? 'border-fuchsia-700 bg-fuchsia-700 text-white shadow-xs'
+                : 'border-fuchsia-300/80 bg-fuchsia-50/95 text-fuchsia-900 hover:bg-fuchsia-100'
+            }`}
+          >
+            <span>
+              👫 {lang === 'pl' ? 'Pary' : lang === 'ua' ? 'Пари' : 'Пары'}
+            </span>
+            <span
+              className={`rounded-md px-1.5 py-0.2 font-mono text-[10px] tabular-nums ${
+                audienceFilter === 'forCouples'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-fuchsia-200/75 text-fuchsia-900'
+              }`}
+            >
+              {audienceCountMap.forCouples}
+            </span>
+          </button>
+
+          {pickedVacancies.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setOnlyPickedFilter((prev) => !prev)}
+              className={`ml-auto inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                onlyPickedFilter
+                  ? 'border-[#7E22CE] bg-[#7E22CE] text-white shadow-xs'
+                  : 'border-purple-400/80 bg-[#F3E8FF] text-[#581C87] hover:bg-[#E9D5FF]'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5 shrink-0" />
+              <span>
+                {lang === 'pl'
+                  ? `Tylko w podbiorze (${pickedVacancies.length})`
+                  : lang === 'ua'
+                    ? `Лише в підборі (${pickedVacancies.length})`
+                    : `Только в подборе (${pickedVacancies.length})`}
+              </span>
             </button>
           )}
         </div>
@@ -1958,51 +2210,68 @@ export function VacanciesTab({
         </div>
       </div>
 
-      {/* Sticky Personal Collection Builder Bar */}
+      {/* Sticky Cumulative Collection Builder Bar */}
       {pickedVacancies.length > 0 && (
         <div className="sticky top-16 z-30 space-y-2.5 rounded-2xl border-2 border-[#9333EA] bg-[#F3E8FF]/95 p-3.5 shadow-lg shadow-purple-900/15 backdrop-blur-md sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-[#9333EA] text-white">
-                <Share2 className="h-3.5 w-3.5" />
+                <Layers className="h-3.5 w-3.5" />
               </span>
               <div className="text-xs sm:text-sm">
                 <span className="font-extrabold text-[#2E1065]">
                   {lang === 'pl'
-                    ? `Spersonalizowana lista dla kandydata: ${pickedVacancies.length}`
+                    ? `Podbiór ofert: ${pickedVacancies.length}`
                     : lang === 'ua'
-                      ? `Персональна підбірка для кандидата: ${pickedVacancies.length}`
-                      : `Персональная подборка для кандидата: ${pickedVacancies.length}`}
+                      ? `Підбір вакансій: ${pickedVacancies.length}`
+                      : `Подбор вакансий: ${pickedVacancies.length}`}
                 </span>
                 <span className="ml-2 hidden text-xs font-medium text-[#5B3E82] md:inline">
                   {lang === 'pl'
-                    ? 'Kandydat zobaczy tylko te oferty pod jednym linkiem'
+                    ? 'Zbiorczy — zmieniaj filtry, wybrane zostaną i wyślesz je 1 wspólnym linkiem'
                     : lang === 'ua'
-                      ? 'Кандидат побачить лише ці варіанти за одним посиланням'
-                      : 'Кандидат увидит только эти варианты по одной ссылке'}
+                      ? 'Накопичувальний — можна змінювати фільтри та скинути всі разом за 1 посиланням'
+                      : 'Накопительный — можно менять фильтры и скинуть все сразу одной ссылкой'}
                 </span>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                setPickedVacancyIds([]);
-                setPickedForName('');
-              }}
-              className="inline-flex items-center gap-1 rounded-lg border border-purple-300 bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#6B21A8] hover:bg-rose-50 hover:text-rose-700"
-            >
-              <X className="h-3 w-3" />
-              <span>{lang === 'pl' ? 'Wyczyść' : lang === 'ua' ? 'Очистити' : 'Сбросить'}</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setPickModalOpen(true)}
+                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-3 py-1 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+              >
+                <Send className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  {lang === 'pl'
+                    ? `Otwórz podbiór (${pickedVacancies.length})`
+                    : lang === 'ua'
+                      ? `Відкрити підбір (${pickedVacancies.length})`
+                      : `Открыть подбор (${pickedVacancies.length})`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={clearAllPickedVacancies}
+                className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-purple-300 bg-white/90 px-2.5 py-1 text-[11px] font-bold text-[#6B21A8] hover:bg-rose-50 hover:text-rose-700"
+              >
+                <X className="h-3 w-3" />
+                <span>{lang === 'pl' ? 'Wyczyść' : lang === 'ua' ? 'Очистити' : 'Сбросить'}</span>
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {pickedVacancies.map((pv) => (
+            {pickedVacancies.map((pv, idx) => (
               <span
                 key={pv.id}
                 className="inline-flex max-w-[260px] items-center gap-1.5 rounded-lg border border-purple-300 bg-white/95 px-2.5 py-1 text-[11px] font-bold text-[#2E1065]"
               >
+                <span className="font-mono text-[10px] font-extrabold text-[#7E22CE]">
+                  {idx + 1}.
+                </span>
                 <span className="truncate">{pickLocalized(pv.title, lang)}</span>
                 <button
                   type="button"
@@ -2024,10 +2293,10 @@ export function VacanciesTab({
               onChange={(e) => setPickedForName(e.target.value)}
               placeholder={
                 lang === 'pl'
-                  ? 'Imię kandydata (opcjonalnie, np. Ołeksandr)'
+                  ? 'Imię (opcjonalnie, np. Olena — lub zostaw puste)'
                   : lang === 'ua'
-                    ? 'Ім’я кандидата (необов’язково, напр. Олександр)'
-                    : 'Имя кандидата (необязательно, напр. Александр)'
+                    ? 'Ім’я (необов’язково, напр. Олена — або порожньо)'
+                    : 'Имя (необязательно, напр. Елена — или оставьте пустым)'
               }
               className="min-h-[38px] flex-1 rounded-xl border border-purple-300 bg-[#FAF0D7] px-3 py-1.5 text-xs font-semibold text-[#2E1065] placeholder:text-[#6B4C8A]/80 focus:border-[#9333EA] focus:bg-[#FFF8E6] focus:outline-none"
             />
@@ -2036,38 +2305,38 @@ export function VacanciesTab({
               <button
                 type="button"
                 onClick={handleCopyPersonalPickLink}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-400/75 bg-white px-3 py-1.5 text-xs font-extrabold text-[#581C87] shadow-2xs hover:bg-[#FAF0D7] whitespace-nowrap"
               >
                 {copiedPickLink ? (
-                  <Check className="h-3.5 w-3.5 shrink-0" />
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[#7E22CE]" />
                 ) : (
-                  <Link2 className="h-3.5 w-3.5 shrink-0" />
+                  <Link2 className="h-3.5 w-3.5 shrink-0 text-[#7E22CE]" />
                 )}
                 <span>
                   {lang === 'pl'
-                    ? 'Kopiuj link listy'
+                    ? '1 wspólny link'
                     : lang === 'ua'
-                      ? 'Скопіювати посилання'
-                      : 'Скопировать ссылку'}
+                      ? '1 спільне посилання'
+                      : '1 общая ссылка'}
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={handleCopyPersonalPickMessage}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-500/70 bg-emerald-50 px-3.5 py-1.5 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100 whitespace-nowrap"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-emerald-500/70 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-900 hover:bg-emerald-100 whitespace-nowrap"
               >
                 {copiedPickMsg ? (
                   <Check className="h-3.5 w-3.5 shrink-0" />
                 ) : (
-                  <Send className="h-3.5 w-3.5 shrink-0" />
+                  <Copy className="h-3.5 w-3.5 shrink-0" />
                 )}
                 <span>
                   {lang === 'pl'
-                    ? 'Kopiuj wiadomość (TG / Viber)'
+                    ? 'Wiadomość + link'
                     : lang === 'ua'
-                      ? 'Повідомлення (TG / Viber)'
-                      : 'Сообщение (TG / Viber)'}
+                      ? 'Текст + посилання'
+                      : 'Текст + ссылка'}
                 </span>
               </button>
             </div>
@@ -2572,6 +2841,37 @@ export function VacanciesTab({
                     )}
                     <span>{vt.copyDirectLink}</span>
                   </button>
+
+                  {v.status === 'active' && (
+                    <button
+                      type="button"
+                      onClick={() => togglePickVacancy(v.id)}
+                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                        isPickedForClient
+                          ? 'border-[#9333EA] bg-[#9333EA] text-white shadow-xs hover:bg-[#7E22CE]'
+                          : 'border-purple-400/75 bg-[#F3E8FF] text-[#581C87] hover:border-[#9333EA] hover:bg-[#E9D5FF]'
+                      }`}
+                    >
+                      {isPickedForClient ? (
+                        <Check className="h-3.5 w-3.5 shrink-0" />
+                      ) : (
+                        <Plus className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>
+                        {isPickedForClient
+                          ? lang === 'pl'
+                            ? `W podbiorze (#${pickedVacancyIds.indexOf(v.id) + 1})`
+                            : lang === 'ua'
+                              ? `У підборі (#${pickedVacancyIds.indexOf(v.id) + 1})`
+                              : `В подборе (#${pickedVacancyIds.indexOf(v.id) + 1})`
+                          : lang === 'pl'
+                            ? 'W podbiór'
+                            : lang === 'ua'
+                              ? 'У підбір'
+                              : 'В подбор'}
+                      </span>
+                    </button>
+                  )}
 
                   {v.status === 'active' && (
                     <button
@@ -3794,6 +4094,22 @@ export function VacanciesTab({
         onClose={() => setHandoverVacancy(null)}
         onSaveVacancyNote={onSaveVacancyNote}
         onSaveAgency={onSaveAgency}
+        onShowToast={onShowToast}
+      />
+
+      {/* Cumulative Candidate-Free Vacancy Pick & Share Modal */}
+      <VacancyPickBundleModal
+        isOpen={pickModalOpen}
+        pickedVacancies={pickedVacancies}
+        cities={cities}
+        activeVacancyNumberMap={activeVacancyNumberMap}
+        lang={lang}
+        recipientName={pickedForName}
+        onRecipientNameChange={setPickedForName}
+        onRemoveVacancy={togglePickVacancy}
+        onMoveVacancy={movePickVacancy}
+        onClearAll={clearAllPickedVacancies}
+        onClose={() => setPickModalOpen(false)}
         onShowToast={onShowToast}
       />
 

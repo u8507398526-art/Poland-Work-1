@@ -347,7 +347,7 @@ export default function App() {
             .map((s) => s.trim())
             .filter(Boolean)
         )
-      ).slice(0, 10);
+      ).slice(0, 15);
     } catch {
       return [];
     }
