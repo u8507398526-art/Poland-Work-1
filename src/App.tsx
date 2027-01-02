@@ -41,6 +41,7 @@ import { CurrencyRates, SalaryCalculatorAndFaq } from './components/SalaryCalcul
 import { FloatingContactWidget } from './components/FloatingContactWidget';
 import { AnimatedCounter } from './components/AnimatedCounter';
 import {
+  HandwrittenFilterPointer,
   HandwrittenStartArrow,
   HeroPaperPlaneRoute,
   ScrollPaperPlaneTrack,
@@ -2075,10 +2076,10 @@ export default function App() {
                     <span className="font-hand inline-flex items-center gap-1 text-xl font-bold text-[#4C1D95]">
                       <CheckCircle2 className="h-4 w-4 text-[#2EC4B6]" />
                       {lang === 'pl'
-                        ? 'zakwaterowanie już w cenie'
+                        ? 'oficjalna umowa'
                         : lang === 'ua'
-                          ? 'житло вже включено'
-                          : 'жильё уже включено'}
+                          ? 'офіційний договір'
+                          : 'официальный договор'}
                     </span>
                     <span className="font-hand text-xl font-bold text-[#C84312]">
                       {lang === 'pl'
@@ -2355,6 +2356,13 @@ export default function App() {
 
               {/* Mobile-First Sticky Search + Collapsible "Фильтры" Button + Quick Chips */}
               <div className="sticky top-[56px] z-20 -mx-4 mt-4 border-y border-[#4C1D95]/12 bg-[#FFFBF2]/95 px-4 py-2.5 backdrop-blur-md md:hidden">
+                {!mobileFiltersOpen && (
+                  <HandwrittenFilterPointer
+                    lang={lang}
+                    variant="mobile"
+                    onClick={() => setMobileFiltersOpen(true)}
+                  />
+                )}
                 <div className="flex items-center gap-2">
                   <div className="relative min-w-0 flex-1">
                     <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#563C7A]" />
@@ -2384,18 +2392,27 @@ export default function App() {
                     className={`inline-flex min-h-[46px] shrink-0 items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition-colors whitespace-nowrap ${
                       mobileFiltersOpen || activeFilterCount > 0
                         ? 'border-[#4C1D95] bg-[#4C1D95] text-white shadow-xs'
-                        : 'border-[#4C1D95]/25 bg-white text-[#4C1D95]'
+                        : 'border-[#FF6B35]/60 bg-white text-[#4C1D95] shadow-xs shadow-[#FF6B35]/15'
                     }`}
                   >
                     <SlidersHorizontal className="h-4 w-4 shrink-0" />
                     <span>
                       {lang === 'pl' ? 'Filtry' : lang === 'ua' ? 'Фільтри' : 'Фильтры'}
                     </span>
-                    {activeFilterCount > 0 && (
+                    {activeFilterCount > 0 ? (
                       <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#FF6B35] px-1.5 font-mono text-[11px] font-black text-white tabular-nums">
                         {activeFilterCount}
                       </span>
-                    )}
+                    ) : null}
+                    <ChevronDown
+                      className={`h-4 w-4 shrink-0 transition-transform duration-200 ${
+                        mobileFiltersOpen
+                          ? 'rotate-180'
+                          : activeFilterCount > 0
+                            ? 'text-white/90'
+                            : 'text-[#FF6B35]'
+                      }`}
+                    />
                   </button>
                 </div>
 
@@ -2459,6 +2476,7 @@ export default function App() {
                   mobileFiltersOpen ? 'block' : 'hidden md:block'
                 }`}
               >
+                <HandwrittenFilterPointer lang={lang} variant="desktop" />
                 {/* European Country Selector Strip */}
                 <div className="flex flex-wrap items-center gap-2 border-b border-amber-900/15 pb-3.5">
                   <span className="text-xs font-extrabold text-[#4A2B73]">

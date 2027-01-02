@@ -222,3 +222,94 @@ export const HandwrittenStartArrow = React.memo(function HandwrittenStartArrow({
     </div>
   );
 });
+
+const FILTER_HINT_MOBILE: Record<Language, string> = {
+  ru: 'нажми, чтобы выставить фильтры',
+  ua: 'натисни, щоб виставити фільтри',
+  pl: 'kliknij, aby ustawić filtry',
+};
+
+const FILTER_HINT_DESKTOP: Record<Language, string> = {
+  ru: 'выстави фильтры под себя — страна, город, возраст, условия',
+  ua: 'вистав фільтри під себе — країна, місто, вік, умови',
+  pl: 'ustaw filtry pod siebie — kraj, miasto, wiek, warunki',
+};
+
+/**
+ * Curved hand-drawn coral arrow cue pointing directly to the Filter button (mobile)
+ * or down into the filter controls (desktop) so candidates immediately spot how to filter.
+ */
+export const HandwrittenFilterPointer = React.memo(function HandwrittenFilterPointer({
+  lang,
+  variant,
+  onClick,
+}: {
+  lang: Language;
+  variant: 'mobile' | 'desktop';
+  onClick?: () => void;
+}) {
+  if (variant === 'mobile') {
+    return (
+      <div className="mb-1 flex items-end justify-end pr-2">
+        <button
+          type="button"
+          onClick={onClick}
+          className="group inline-flex items-end gap-1.5 text-right focus-visible:outline-2 focus-visible:outline-[#4C1D95]"
+        >
+          <span className="font-hand text-[19px] leading-none font-bold text-[#C84312]">
+            {FILTER_HINT_MOBILE[lang]}
+          </span>
+          <svg
+            viewBox="0 0 38 30"
+            fill="none"
+            className="h-6 w-8 shrink-0 text-[#FF6B35] transition-transform duration-200 group-hover:translate-y-0.5"
+            aria-hidden="true"
+          >
+            <path
+              d="M3 6 C 18 5, 28 11, 29 24"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+            />
+            <path
+              d="M22 19 L 29 26 L 35 18"
+              stroke="currentColor"
+              strokeWidth="2.4"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="hidden md:flex items-center gap-2 border-b border-[#4C1D95]/10 pb-2.5">
+      <svg
+        viewBox="0 0 36 28"
+        fill="none"
+        className="h-6 w-8 shrink-0 text-[#FF6B35]"
+        aria-hidden="true"
+      >
+        <path
+          d="M4 5 C 12 4, 17 11, 18 23"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+        />
+        <path
+          d="M11 18 L 18 25 L 25 18"
+          stroke="currentColor"
+          strokeWidth="2.4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+      <span className="font-hand text-2xl leading-none font-bold text-[#C84312]">
+        {FILTER_HINT_DESKTOP[lang]}
+      </span>
+    </div>
+  );
+});
+

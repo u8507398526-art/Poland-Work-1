@@ -109,12 +109,12 @@ function getHandwrittenRecruiterNote(vacancy: Vacancy, lang: Language): string {
         ? 'без досвіду — можна!'
         : 'без опыта — можно!';
   }
-  if (vacancy.tags.includes('housing')) {
+  if (vacancy.tags.includes('urgent')) {
     return lang === 'pl'
-      ? 'zakwaterowanie już w cenie!'
+      ? 'szybki wyjazd!'
       : lang === 'ua'
-        ? 'житло вже включено!'
-        : 'жильё уже включено!';
+        ? 'швидкий виїзд!'
+        : 'быстрый выезд!';
   }
   return lang === 'pl'
     ? 'odpowiedź w 2 godziny'
