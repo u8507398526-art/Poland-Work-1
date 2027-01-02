@@ -24,6 +24,7 @@ interface SalaryCalculatorAndFaqProps {
   currencyRates?: CurrencyRates;
   onClearPreset?: () => void;
   onOpenApplication: (vacancy?: Vacancy | null) => void;
+  onInteract?: () => void;
 }
 
 const HOUR_PRESETS = [168, 200, 220, 240, 260];
@@ -84,6 +85,7 @@ export function SalaryCalculatorAndFaq({
   currencyRates = DEFAULT_RATES,
   onClearPreset,
   onOpenApplication,
+  onInteract,
 }: SalaryCalculatorAndFaqProps) {
   const dict = translations[lang];
   const calc = dict.calculator;
@@ -128,6 +130,8 @@ export function SalaryCalculatorAndFaq({
       {/* Boarding Pass Net Salary Calculator */}
       <motion.section
         id="calculator"
+        onChangeCapture={() => onInteract?.()}
+        onPointerDownCapture={() => onInteract?.()}
         initial={prefersReducedMotion ? false : { opacity: 0, y: 18 }}
         whileInView={{ opacity: 1, y: 0 }}
         viewport={{ once: true, amount: 0.08 }}

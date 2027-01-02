@@ -15,6 +15,8 @@ import {
   Copy,
   FileCheck2,
   Heart,
+  Layers,
+  LayoutGrid,
   Lock,
   Luggage,
   MessageCircle,
@@ -47,6 +49,11 @@ import {
   ScrollPaperPlaneTrack,
 } from './components/PaperPlaneRoute';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import { TravelMarqueeTape } from './components/TravelMarqueeTape';
+import { EuropeVacancyMap } from './components/EuropeVacancyMap';
+import { PassportStampBook, type PassportStampsState } from './components/PassportStampBook';
+import { VacancySwipeDeck } from './components/VacancySwipeDeck';
+import { TrustPolaroidsSection } from './components/TrustPolaroidsSection';
 
 const AdminPanel = lazy(() =>
   import('./components/admin/AdminPanel').then((mod) => ({ default: mod.AdminPanel }))
@@ -283,6 +290,42 @@ export default function App() {
   const [checklistTab, setChecklistTab] = useState<'docs' | 'arrival_memo'>('docs');
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [contactsWidgetOpen, setContactsWidgetOpen] = useState(false);
+  const [vacancyViewMode, setVacancyViewMode] = useState<'grid' | 'swipe'>('grid');
+  const [passportStamps, setPassportStamps] = useState<PassportStampsState>(() => {
+    try {
+      const raw = localStorage.getItem('helpwork_passport_stamps_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PassportStampsState>;
+        return {
+          routeChosen: Boolean(parsed.routeChosen),
+          savedFavorite: Boolean(parsed.savedFavorite),
+          salaryCalculated: Boolean(parsed.salaryCalculated),
+          readyToDepart: Boolean(parsed.readyToDepart),
+        };
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return {
+      routeChosen: false,
+      savedFavorite: false,
+      salaryCalculated: false,
+      readyToDepart: false,
+    };
+  });
+
+  const earnPassportStamp = useCallback((key: keyof PassportStampsState) => {
+    setPassportStamps((prev) => {
+      if (prev[key]) return prev;
+      const next = { ...prev, [key]: true };
+      try {
+        localStorage.setItem('helpwork_passport_stamps_v1', JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   // Public modals state
   const [detailVacancy, setDetailVacancy] = useState<Vacancy | null>(null);
@@ -1117,6 +1160,9 @@ export default function App() {
 
   const handleSelectCountry = (code: '' | CountryCode) => {
     setSelectedCountry(code);
+    if (code) {
+      earnPassportStamp('routeChosen');
+    }
     if (code && selectedCityId) {
       const currentCity = db.cities.find((c) => c.id === selectedCityId);
       if (getCityCountryCode(currentCity) !== code) {
@@ -1124,6 +1170,35 @@ export default function App() {
       }
     }
   };
+
+  useEffect(() => {
+    if (
+      selectedCountry ||
+      selectedCityId ||
+      selectedCategoryId ||
+      selectedAudience ||
+      selectedCitizenship ||
+      selectedAge ||
+      selectedTags.length > 0
+    ) {
+      earnPassportStamp('routeChosen');
+    }
+  }, [
+    selectedCountry,
+    selectedCityId,
+    selectedCategoryId,
+    selectedAudience,
+    selectedCitizenship,
+    selectedAge,
+    selectedTags,
+    earnPassportStamp,
+  ]);
+
+  useEffect(() => {
+    if (favoriteVacancyIds.length > 0) {
+      earnPassportStamp('savedFavorite');
+    }
+  }, [favoriteVacancyIds.length, earnPassportStamp]);
 
   const countryScopedActiveVacancies = useMemo(() => {
     if (!selectedCountry) return activeVacancies;
@@ -2204,6 +2279,14 @@ export default function App() {
               </div>
             </motion.section>
 
+            {/* Airport Baggage-Tag Marquee Ribbon of Live Cities & Rates */}
+            <TravelMarqueeTape
+              vacancies={activeVacancies}
+              cities={db.cities}
+              lang={lang}
+              onSelectVacancy={openDetailVacancy}
+            />
+
             {/* Handwritten Caveat arrow pointing straight to the vacancies */}
             <HandwrittenStartArrow lang={lang} />
 
@@ -2327,6 +2410,46 @@ export default function App() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {/* List vs Swipe Card Deck Toggle */}
+                  <div
+                    role="group"
+                    aria-label={
+                      lang === 'pl' ? 'Widok ofert' : lang === 'ua' ? 'Вигляд вакансій' : 'Вид вакансий'
+                    }
+                    className="inline-flex rounded-xl border border-[#4C1D95]/20 bg-white p-0.5 shadow-2xs"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setVacancyViewMode('grid')}
+                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-extrabold transition-colors ${
+                        vacancyViewMode === 'grid'
+                          ? 'bg-[#4C1D95] text-white shadow-xs'
+                          : 'text-[#563C7A] hover:text-[#2E1065]'
+                      }`}
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                      <span>{lang === 'pl' ? 'Lista' : lang === 'ua' ? 'Список' : 'Список'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setVacancyViewMode('swipe')}
+                      className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-extrabold transition-colors ${
+                        vacancyViewMode === 'swipe'
+                          ? 'bg-[#FF6B35] text-white shadow-xs'
+                          : 'text-[#563C7A] hover:text-[#2E1065]'
+                      }`}
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'Karty (swipe)'
+                          : lang === 'ua'
+                            ? 'Свайп-картки'
+                            : 'Свайп-карточки'}
+                      </span>
+                    </button>
+                  </div>
+
                   <button
                     type="button"
                     onClick={() => setQuizModalOpen(true)}
@@ -2353,6 +2476,31 @@ export default function App() {
                   )}
                 </div>
               </div>
+
+              {/* Collectible Passport Stamps Progress Bar */}
+              <PassportStampBook
+                stamps={passportStamps}
+                lang={lang}
+                onJumpToFilters={() => {
+                  setMobileFiltersOpen(true);
+                  document.getElementById('vacancies')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                onJumpToVacancies={() => {
+                  document.getElementById('vacancies')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                onJumpToCalculator={() => {
+                  document.getElementById('calculator')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                onOpenQuiz={() => setQuizModalOpen(true)}
+              />
+
+              {/* Interactive Stylized Europe Map with Live Country Vacancy Pins */}
+              <EuropeVacancyMap
+                countryCounts={countryActiveCounts}
+                selectedCountry={selectedCountry}
+                onSelectCountry={handleSelectCountry}
+                lang={lang}
+              />
 
               {/* Mobile-First Sticky Search + Collapsible "Фильтры" Button + Quick Chips */}
               <div className="sticky top-[56px] z-20 -mx-4 mt-4 border-y border-[#4C1D95]/12 bg-[#FFFBF2]/95 px-4 py-2.5 backdrop-blur-md md:hidden">
@@ -3145,7 +3293,21 @@ export default function App() {
                     </div>
                   </div>
                 );
-              })() : (
+              })() : vacancyViewMode === 'swipe' ? (
+                <div className="mt-7">
+                  <VacancySwipeDeck
+                    vacancies={filteredVacancies}
+                    cities={db.cities}
+                    categories={db.categories}
+                    lang={lang}
+                    favoriteIds={favoriteVacancyIdSet}
+                    activeNumberMap={activeVacancyNumberMap}
+                    onToggleFavorite={toggleFavoriteVacancy}
+                    onOpenDetail={openDetailVacancy}
+                    onApply={handleApplyFromCard}
+                  />
+                </div>
+              ) : (
                 <>
                   {(() => {
                     const gridKey = `${selectedCountry}|${selectedCityId}|${selectedCategoryId}|${selectedAudience}|${selectedCitizenship}|${parsedSelectedAge ?? ''}|${selectedTags.join(',')}|${sortBy}|${searchQuery.trim().toLowerCase()}`;
@@ -3630,6 +3792,9 @@ export default function App() {
               </div>
             </motion.section>
 
+            {/* Trust Polaroids Travel Journal Section */}
+            <TrustPolaroidsSection lang={lang} />
+
             {/* Net Salary Calculator & FAQ Accordion */}
             <SalaryCalculatorAndFaq
               lang={lang}
@@ -3637,6 +3802,7 @@ export default function App() {
               currencyRates={currencyRates}
               onClearPreset={() => setCalculatorPreset(null)}
               onOpenApplication={(v) => openApplication(v ?? null)}
+              onInteract={() => earnPassportStamp('salaryCalculated')}
             />
 
             {/* Bottom General Resume CTA Banner */}
@@ -3902,7 +4068,10 @@ export default function App() {
         lang={lang}
         onClose={() => setQuizModalOpen(false)}
         onOpenVacancyDetail={(v) => openDetailVacancy(v)}
-        onApplyWithPrefill={(v, prefill) => openApplication(v, prefill)}
+        onApplyWithPrefill={(v, prefill) => {
+          earnPassportStamp('readyToDepart');
+          openApplication(v, prefill);
+        }}
       />
 
       <VacancyCompareModal
@@ -4010,7 +4179,11 @@ export default function App() {
           openDetailVacancy(v);
         }}
         onOpenRodo={() => setRodoModalOpen(true)}
-        onSubmitCandidate={handleCandidateSubmit}
+        contacts={db.contacts}
+        onSubmitCandidate={async (payload) => {
+          await handleCandidateSubmit(payload);
+          earnPassportStamp('readyToDepart');
+        }}
       />
 
       <RodoPrivacyModal

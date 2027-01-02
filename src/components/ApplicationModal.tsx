@@ -16,6 +16,7 @@ import {
   Heart,
   MapPin,
   MessageCircle,
+  Plane,
   RotateCcw,
   Send,
   Sparkles,
@@ -25,6 +26,7 @@ import {
 import type { QuizPrefill } from './QuickJobQuizModal';
 import { pickLocalized, translations } from '../i18n/translations';
 import {
+  AgencyContacts,
   ApplicantType,
   Candidate,
   CandidateDocumentFlag,
@@ -155,6 +157,7 @@ interface ApplicationModalProps {
   reserveFilterPrefill?: ReserveFilterPrefill | null;
   defaultLeadSource?: string;
   defaultReferredBy?: string;
+  contacts?: AgencyContacts;
   onSubmitCandidate: (
     candidate: Omit<
       Candidate,
@@ -369,6 +372,7 @@ export function ApplicationModal({
   reserveFilterPrefill,
   defaultLeadSource,
   defaultReferredBy,
+  contacts,
   onSubmitCandidate,
 }: ApplicationModalProps) {
   const dict = translations[lang];
@@ -1258,22 +1262,197 @@ export function ApplicationModal({
                 initial={{ opacity: 0, scale: 0.94 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.3, ease: [0.16, 1, 0.3, 1] }}
-                className="flex flex-col items-center overflow-y-auto px-6 py-8 text-center sm:px-8"
+                className="flex flex-col items-center overflow-y-auto px-4 py-6 text-center sm:px-7 sm:py-7"
               >
-                <motion.div
-                  initial={{ scale: 0.5, rotate: -12 }}
-                  animate={{ scale: 1, rotate: 0 }}
-                  transition={{ type: 'spring', stiffness: 260, damping: 18 }}
-                  className="flex h-16 w-16 items-center justify-center rounded-3xl bg-gradient-to-br from-[#9333EA] to-[#C084FC] text-white shadow-lg shadow-purple-500/30"
-                >
-                  <CheckCircle2 className="h-8 w-8" />
-                </motion.div>
-                <h3 className="mt-4 text-2xl font-extrabold text-[#2E1065]">
-                  {dict.form.successTitle}
-                </h3>
-                <p className="mt-2 max-w-md text-sm leading-relaxed text-[#5B3E82]">
-                  {dict.form.successSubtitle}
-                </p>
+                {/* Departure Boarding Pass Ticket ("Билет на выезд") */}
+                {(() => {
+                  const now = new Date();
+                  const dateFormatted = new Intl.DateTimeFormat(
+                    lang === 'pl' ? 'pl-PL' : lang === 'ua' ? 'uk-UA' : 'ru-RU',
+                    { day: '2-digit', month: 'short', year: 'numeric' }
+                  ).format(now);
+                  const ticketNumber = `HW-${String(now.getMonth() + 1).padStart(2, '0')}${String(
+                    now.getDate()
+                  ).padStart(2, '0')}-${String((submittedApplicantName.length * 37 + now.getMinutes() * 13) % 900 + 100)}`;
+                  const destinationLabel = vacancy
+                    ? `${vacancyNumber !== undefined ? `№${vacancyNumber} · ` : ''}${pickLocalized(vacancy.title, lang)}`
+                    : lang === 'pl'
+                      ? 'Indywidualny dobór pracy w UE'
+                      : lang === 'ua'
+                        ? 'Індивідуальний підбір роботи в ЄС'
+                        : 'Индивидуальный подбор работы в ЕС';
+
+                  const waDigits = sanitizePhoneDigits(contacts?.whatsapp || '+380975089011');
+                  const tgHref = contacts?.telegram || 'https://t.me/+380975089011';
+                  const viberDigits = sanitizePhoneDigits(contacts?.viber || '+48451641095');
+                  const ticketHello = encodeURIComponent(
+                    lang === 'pl'
+                      ? `Dzień dobry! Właśnie wysłałem(am) ankietę (${ticketNumber}), imię: ${submittedApplicantName || 'Kandydat'}.`
+                      : lang === 'ua'
+                        ? `Доброго дня! Щойно надіслав(ла) анкету (${ticketNumber}), ім'я: ${submittedApplicantName || 'Кандидат'}.`
+                        : `Здравствуйте! Только что отправил(а) анкету (${ticketNumber}), имя: ${submittedApplicantName || 'Кандидат'}.`
+                  );
+
+                  return (
+                    <div className="relative w-full overflow-hidden rounded-3xl border-2 border-[#4C1D95]/22 bg-[#FFFBF2] text-left shadow-xl shadow-[#4C1D95]/15">
+                      {/* Airline Purple Top Strip */}
+                      <div className="flex items-center justify-between gap-2 bg-[#4C1D95] px-4 py-3 text-white sm:px-5">
+                        <div className="flex items-center gap-2">
+                          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#FF6B35] text-white shadow-xs">
+                            <Plane className="h-4 w-4" />
+                          </span>
+                          <div>
+                            <div className="text-[10px] font-black tracking-[0.14em] text-[#FFC837] uppercase">
+                              HELP WORK · BOARDING PASS
+                            </div>
+                            <div className="text-xs font-extrabold text-white/95">
+                              {lang === 'pl'
+                                ? 'Bilet na wyjazd do pracy'
+                                : lang === 'ua'
+                                  ? 'Квиток на виїзд на роботу'
+                                  : 'Билет на выезд на работу'}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="rounded-lg bg-white/15 px-2.5 py-1 font-mono text-[11px] font-black tracking-wider text-[#FFC837] tabular-nums">
+                          {ticketNumber}
+                        </span>
+                      </div>
+
+                      {/* Ticket Main Body */}
+                      <div className="passport-paper-grain relative px-4 py-4 sm:px-5 sm:py-5">
+                        {/* Animated Ink Stamp "ПРИНЯТО В РАБОТУ" */}
+                        <motion.div
+                          initial={{ opacity: 0, scale: 1.6, rotate: -18 }}
+                          animate={{ opacity: 1, scale: 1, rotate: -7 }}
+                          transition={{ type: 'spring', stiffness: 360, damping: 18, delay: 0.12 }}
+                          className="passport-stamp pointer-events-none absolute top-3 right-3 z-10 border-[#0F6B62] bg-[#2EC4B6]/15 text-[#0F6B62] sm:top-4 sm:right-5"
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>
+                            {lang === 'pl'
+                              ? 'PRZYJĘTO DO REALIZACJI'
+                              : lang === 'ua'
+                                ? 'ПРИЙНЯТО В РОБОТУ'
+                                : 'ПРИНЯТО В РАБОТУ'}
+                          </span>
+                        </motion.div>
+
+                        <h3 className="pr-32 text-xl font-black tracking-tight text-[#2E1065] sm:text-2xl">
+                          {dict.form.successTitle}
+                        </h3>
+                        <p className="mt-1 text-xs leading-relaxed font-semibold text-[#563C7A] sm:text-sm">
+                          {dict.form.successSubtitle}
+                        </p>
+
+                        {/* Passenger / Destination / Date grid */}
+                        <div className="mt-4 grid grid-cols-1 gap-3 rounded-2xl border border-[#4C1D95]/15 bg-white/95 p-3.5 sm:grid-cols-3">
+                          <div>
+                            <div className="text-[10px] font-black tracking-wider text-[#563C7A] uppercase">
+                              {lang === 'pl' ? 'Kandydat' : lang === 'ua' ? 'Кандидат' : 'Кандидат'}
+                            </div>
+                            <div className="mt-0.5 truncate text-sm font-black text-[#2E1065]">
+                              {submittedApplicantName ||
+                                (lang === 'pl' ? 'Kandydat' : lang === 'ua' ? 'Кандидат' : 'Кандидат')}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-black tracking-wider text-[#563C7A] uppercase">
+                              {lang === 'pl' ? 'Kierunek / oferta' : lang === 'ua' ? 'Напрямок / вакансія' : 'Направление / вакансия'}
+                            </div>
+                            <div className="mt-0.5 line-clamp-2 text-xs font-extrabold text-[#4C1D95]">
+                              {destinationLabel}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] font-black tracking-wider text-[#563C7A] uppercase">
+                              {lang === 'pl' ? 'Data zgłoszenia' : lang === 'ua' ? 'Дата заявки' : 'Дата заявки'}
+                            </div>
+                            <div className="mt-0.5 font-mono text-xs font-extrabold text-[#C84312] tabular-nums">
+                              {dateFormatted}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Horizontal Perforated Tear Line with Side Semicircle Notches */}
+                      <div className="relative flex items-center">
+                        <span
+                          aria-hidden="true"
+                          className="h-5 w-2.5 rounded-r-full border-y border-r border-[#4C1D95]/20 bg-[#FAF0D7]"
+                        />
+                        <div className="h-0 flex-1 border-t-2 border-dashed border-[#4C1D95]/25" />
+                        <span
+                          aria-hidden="true"
+                          className="h-5 w-2.5 rounded-l-full border-y border-l border-[#4C1D95]/20 bg-[#FAF0D7]"
+                        />
+                      </div>
+
+                      {/* Tear-Off Stub: Handwritten Note + Instant Messenger Jump + Barcode */}
+                      <div className="flex flex-col justify-between gap-3 bg-[#F5F0FF]/80 px-4 py-3.5 sm:flex-row sm:items-center sm:px-5">
+                        <div>
+                          <div className="font-hand text-xl leading-none font-bold text-[#C84312]">
+                            {lang === 'pl'
+                              ? 'odpowiemy w ciągu 2 godzin ✍️'
+                              : lang === 'ua'
+                                ? 'відповімо протягом 2 годин ✍️'
+                                : 'ответим в течение 2 часов ✍️'}
+                          </div>
+                          <p className="mt-1 text-[11px] font-bold text-[#563C7A]">
+                            {lang === 'pl'
+                              ? 'Chcesz szybciej? Napisz do nas od razu:'
+                              : lang === 'ua'
+                                ? 'Хочете швидше? Напишіть нам одразу:'
+                                : 'Хотите ещё быстрее? Напишите нам прямо сейчас:'}
+                          </p>
+                          <div className="mt-2 flex flex-wrap gap-2">
+                            <a
+                              href={`https://wa.me/${waDigits}?text=${ticketHello}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn-sticker inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-emerald-700"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              <span>WhatsApp</span>
+                            </a>
+                            <a
+                              href={tgHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn-sticker inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-sky-600 px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-sky-700"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              <span>Telegram</span>
+                            </a>
+                            <a
+                              href={`viber://chat?number=%2B${viberDigits}`}
+                              className="btn-sticker inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#4C1D95] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:bg-[#3B1578]"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              <span>Viber</span>
+                            </a>
+                          </div>
+                        </div>
+
+                        {/* Decorative Boarding Pass Barcode */}
+                        <div className="hidden shrink-0 flex-col items-end sm:flex" aria-hidden="true">
+                          <div className="flex h-10 items-end gap-[2px]">
+                            {[3, 1, 2, 4, 1, 2, 1, 3, 2, 1, 4, 2, 1, 3, 1, 2, 3, 1].map((w, i) => (
+                              <span
+                                key={i}
+                                className="h-full rounded-[1px] bg-[#2E1065]/75"
+                                style={{ width: `${w}px` }}
+                              />
+                            ))}
+                          </div>
+                          <span className="mt-1 font-mono text-[9px] font-bold tracking-[0.2em] text-[#563C7A]">
+                            {ticketNumber}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
 
                 {/* Instant Top Matching Active Vacancies (Public fields only) */}
                 {instantMatches.length > 0 && (

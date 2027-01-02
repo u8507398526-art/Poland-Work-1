@@ -434,6 +434,91 @@ a[role="button"]:active,
   background: #4C1D95;
 }
 
+/* Airport Baggage-Tag Marquee Tape */
+@keyframes travelMarquee {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.travel-marquee-track {
+  animation: travelMarquee 36s linear infinite;
+  will-change: transform;
+}
+
+.travel-marquee-track:hover,
+.travel-marquee-track:focus-within {
+  animation-play-state: paused;
+}
+
+/* Interactive Europe Map active pin pulse */
+@keyframes mapPinPulse {
+  0%,
+  100% {
+    opacity: 0.28;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.1;
+    transform: scale(1.22);
+  }
+}
+
+.map-pin-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mapPinPulse 2.4s ease-in-out infinite;
+}
+
+/* Living Sunrise Watercolor Background Washes (GPU-composited transform only) */
+@keyframes passportWashDriftA {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(38px, 24px, 0) scale(1.08);
+  }
+}
+
+@keyframes passportWashDriftB {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-32px, 30px, 0) scale(1.06);
+  }
+}
+
+@keyframes passportWashDriftC {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(26px, -28px, 0) scale(1.09);
+  }
+}
+
+.passport-wash-a {
+  animation: passportWashDriftA 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.passport-wash-b {
+  animation: passportWashDriftB 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.passport-wash-c {
+  animation: passportWashDriftC 20s ease-in-out infinite;
+  will-change: transform;
+}
+
 /* Accessibility: honor prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -450,7 +535,12 @@ a[role="button"]:active,
   .vacancy-card-surface:focus-within::before,
   .paper-plane-flyer,
   .paper-plane-bob,
-  .quiz-confetti-piece {
+  .quiz-confetti-piece,
+  .travel-marquee-track,
+  .map-pin-pulse,
+  .passport-wash-a,
+  .passport-wash-b,
+  .passport-wash-c {
     animation: none !important;
   }
   button:not(:disabled):active,
@@ -463,3 +553,4 @@ a[role="button"]:active,
     transform: none;
   }
 }
+
