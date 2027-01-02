@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import React, { useMemo, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -7,6 +7,7 @@ import {
   Calendar,
   Check,
   MapPin,
+  Plane,
   RotateCcw,
   Sparkles,
   X,
@@ -292,6 +293,9 @@ export function QuickJobQuizModal({
   onApplyWithPrefill,
 }: QuickJobQuizModalProps) {
   const t = COPY[lang];
+  const prefersReducedMotion = Boolean(useReducedMotion());
+  const [showConfetti, setShowConfetti] = useState(false);
+
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [applicantType, setApplicantType] = useState<ApplicantType>('man');
   const [needsHousing, setNeedsHousing] = useState(true);
@@ -757,7 +761,68 @@ export function QuickJobQuizModal({
               )}
 
               {step === 5 && (
-                <div className="space-y-3">
+                <div className="relative space-y-3">
+                  {/* Celebration Banner + Lightweight Paper-Plane & Star Confetti */}
+                  {matchedVacancies.length > 0 && (
+                    <div className="relative overflow-hidden rounded-2xl border-2 border-[#2EC4B6]/50 bg-gradient-to-r from-[#2EC4B6]/15 via-[#FFFBF2] to-[#FFC837]/20 px-4 py-3.5 text-center">
+                      {showConfetti && !prefersReducedMotion && (
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 overflow-hidden"
+                        >
+                          {[
+                            { x: '-110px', y: '-65px', r: '-45deg', delay: '0ms', type: 'plane', color: '#4C1D95', left: '46%' },
+                            { x: '115px', y: '-70px', r: '40deg', delay: '40ms', type: 'plane', color: '#FF6B35', left: '54%' },
+                            { x: '-65px', y: '-85px', r: '-120deg', delay: '20ms', type: 'star', color: '#FFC837', left: '42%' },
+                            { x: '70px', y: '-80px', r: '140deg', delay: '60ms', type: 'star', color: '#2EC4B6', left: '58%' },
+                            { x: '-145px', y: '-35px', r: '-80deg', delay: '90ms', type: 'star', color: '#FF6B35', left: '38%' },
+                            { x: '145px', y: '-40px', r: '95deg', delay: '80ms', type: 'star', color: '#FFC837', left: '62%' },
+                            { x: '-25px', y: '-95px', r: '-25deg', delay: '50ms', type: 'plane', color: '#2EC4B6', left: '49%' },
+                            { x: '28px', y: '-92px', r: '25deg', delay: '110ms', type: 'star', color: '#4C1D95', left: '51%' },
+                            { x: '-90px', y: '-48px', r: '-160deg', delay: '130ms', type: 'star', color: '#2EC4B6', left: '44%' },
+                            { x: '95px', y: '-52px', r: '160deg', delay: '120ms', type: 'plane', color: '#FF6B35', left: '56%' },
+                          ].map((p, i) => (
+                            <span
+                              key={i}
+                              className="quiz-confetti-piece absolute bottom-2 inline-flex items-center justify-center"
+                              style={
+                                {
+                                  left: p.left,
+                                  color: p.color,
+                                  animationDelay: p.delay,
+                                  '--cx': p.x,
+                                  '--cy': p.y,
+                                  '--cr': p.r,
+                                } as React.CSSProperties
+                              }
+                            >
+                              {p.type === 'plane' ? (
+                                <Plane className="h-4 w-4" />
+                              ) : (
+                                <span className="text-sm font-black">★</span>
+                              )}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <p className="font-hand text-2xl font-bold text-[#4C1D95]">
+                        {lang === 'pl'
+                          ? '✈️ Twoje oferty są gotowe!'
+                          : lang === 'ua'
+                            ? '✈️ Ваші вакансії готові!'
+                            : '✈️ Ваши вакансии готовы!'}
+                      </p>
+                      <p className="mt-0.5 text-xs font-bold text-[#563C7A]">
+                        {lang === 'pl'
+                          ? `Wybraliśmy ${matchedVacancies.length} najlepiej dopasowane propozycje`
+                          : lang === 'ua'
+                            ? `Підібрали ${matchedVacancies.length} найкращих варіантів під ваші відповіді`
+                            : `Подобрали ${matchedVacancies.length} лучших вариантов под ваши ответы`}
+                      </p>
+                    </div>
+                  )}
+
                   {/* Live City Filter Strip right on the results screen */}
                   {availableCities.length > 1 && (
                     <div className="flex flex-wrap items-center gap-1.5 rounded-2xl border border-amber-900/15 bg-[#EFE1B8]/65 p-2.5">
@@ -949,8 +1014,14 @@ export function QuickJobQuizModal({
               {step === 4 && (
                 <button
                   type="button"
-                  onClick={() => setStep(5)}
-                  className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:from-[#7E22CE] hover:to-[#9333EA]"
+                  onClick={() => {
+                    setStep(5);
+                    if (!prefersReducedMotion) {
+                      setShowConfetti(true);
+                      window.setTimeout(() => setShowConfetti(false), 2300);
+                    }
+                  }}
+                  className="btn-sticker inline-flex min-h-[46px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#E8521D] to-[#FF6B35] px-5 py-2 text-xs font-extrabold text-white shadow-md hover:brightness-105"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>{t.showResults}</span>

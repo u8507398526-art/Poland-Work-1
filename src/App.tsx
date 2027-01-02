@@ -8,6 +8,7 @@ import {
   Building2,
   Camera,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Clock,
@@ -22,6 +23,7 @@ import {
   Scale,
   Search,
   Send,
+  SlidersHorizontal,
   Sparkles,
   UserPlus,
   X,
@@ -38,6 +40,12 @@ import { AdminLoginModal } from './components/AdminLoginModal';
 import { CurrencyRates, SalaryCalculatorAndFaq } from './components/SalaryCalculatorAndFaq';
 import { FloatingContactWidget } from './components/FloatingContactWidget';
 import { AnimatedCounter } from './components/AnimatedCounter';
+import {
+  HandwrittenStartArrow,
+  HeroPaperPlaneRoute,
+  ScrollPaperPlaneTrack,
+} from './components/PaperPlaneRoute';
+import { MobileBottomNav } from './components/MobileBottomNav';
 
 const AdminPanel = lazy(() =>
   import('./components/admin/AdminPanel').then((mod) => ({ default: mod.AdminPanel }))
@@ -272,6 +280,8 @@ export default function App() {
   const [selectedTags, setSelectedTags] = useState<VacancyTag[]>([]);
   const [visibleLimit, setVisibleLimit] = useState(12);
   const [checklistTab, setChecklistTab] = useState<'docs' | 'arrival_memo'>('docs');
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [contactsWidgetOpen, setContactsWidgetOpen] = useState(false);
 
   // Public modals state
   const [detailVacancy, setDetailVacancy] = useState<Vacancy | null>(null);
@@ -1358,20 +1368,21 @@ export default function App() {
     selectedTags,
   ]);
 
-  const hasActiveFilters =
-    Boolean(searchQuery.trim()) ||
-    Boolean(selectedCountry) ||
-    Boolean(selectedCityId) ||
-    Boolean(selectedCategoryId) ||
-    Boolean(selectedAudience) ||
-    Boolean(selectedCitizenship) ||
-    parsedSelectedAge !== null ||
-    onlyDayShifts ||
-    onlyWarm ||
-    noPolishRequired ||
-    onlyFavorites ||
-    sortBy !== 'newest' ||
-    selectedTags.length > 0;
+  const activeFilterCount =
+    (selectedCountry ? 1 : 0) +
+    (selectedCityId ? 1 : 0) +
+    (selectedCategoryId ? 1 : 0) +
+    (selectedAudience ? 1 : 0) +
+    (selectedCitizenship ? 1 : 0) +
+    (parsedSelectedAge !== null ? 1 : 0) +
+    (onlyDayShifts ? 1 : 0) +
+    (onlyWarm ? 1 : 0) +
+    (noPolishRequired ? 1 : 0) +
+    (onlyFavorites ? 1 : 0) +
+    (sortBy !== 'newest' ? 1 : 0) +
+    selectedTags.length;
+
+  const hasActiveFilters = Boolean(searchQuery.trim()) || activeFilterCount > 0;
 
   const toggleQuickTag = (tag: VacancyTag) => {
     setSelectedTags((prev) =>
@@ -1933,41 +1944,44 @@ export default function App() {
           animate={{ opacity: 1 }}
           transition={{ duration: 0.2 }}
         >
+          {/* Scroll-driven paper plane gliding down the right margin on desktop */}
+          <ScrollPaperPlaneTrack />
+
           {/* Sticky Top Bar (compact, 3 clean zones — fits 390px mobile with zero horizontal overflow) */}
-          <header className="sticky top-0 z-30 border-b border-purple-400/35 bg-[#F7EDD8]/84 backdrop-blur-md">
+          <header className="sticky top-0 z-30 border-b border-[#4C1D95]/15 bg-[#FFFBF2]/92 backdrop-blur-md">
             <div className="mx-auto flex max-w-[1240px] items-center justify-between gap-2 px-3 py-2.5 sm:gap-4 sm:px-6 sm:py-3 lg:gap-8 lg:px-8">
               {/* Zone 1: Single-line Brand Wordmark */}
               <a
                 href="#"
-                className="brand-mark text-lg font-extrabold tracking-tight text-[#2E1065] whitespace-nowrap shrink-0 sm:text-2xl"
+                className="brand-mark text-lg font-black tracking-tight text-[#2E1065] whitespace-nowrap shrink-0 sm:text-2xl"
               >
-                Help <span className="text-[#9333EA]">Work</span>
+                Help <span className="text-[#4C1D95]">Work</span>
               </a>
 
               {/* Zone 2: Clean nav links + language switcher */}
               <div className="flex min-w-0 items-center gap-2 sm:gap-5 lg:gap-7">
-                <nav className="hidden lg:flex items-center gap-6 text-sm font-semibold text-[#5B3E82]">
+                <nav className="hidden lg:flex items-center gap-6 text-sm font-bold text-[#563C7A]">
                   <a
                     href="#vacancies"
-                    className="transition-colors hover:text-[#2E1065] whitespace-nowrap shrink-0"
+                    className="transition-colors hover:text-[#4C1D95] whitespace-nowrap shrink-0"
                   >
                     {dict.nav.vacancies}
                   </a>
                   <a
                     href="#how-it-works"
-                    className="transition-colors hover:text-[#2E1065] whitespace-nowrap shrink-0"
+                    className="transition-colors hover:text-[#4C1D95] whitespace-nowrap shrink-0"
                   >
                     {dict.nav.howItWorks}
                   </a>
                   <a
                     href="#calculator"
-                    className="transition-colors hover:text-[#2E1065] whitespace-nowrap shrink-0"
+                    className="transition-colors hover:text-[#4C1D95] whitespace-nowrap shrink-0"
                   >
                     {dict.nav.calculator}
                   </a>
                   <a
                     href="#faq"
-                    className="transition-colors hover:text-[#2E1065] whitespace-nowrap shrink-0"
+                    className="transition-colors hover:text-[#4C1D95] whitespace-nowrap shrink-0"
                   >
                     {dict.nav.faq}
                   </a>
@@ -1977,7 +1991,7 @@ export default function App() {
                 <div
                   role="group"
                   aria-label="Language"
-                  className="inline-flex rounded-xl border border-amber-900/20 bg-[#FAF0D7]/90 p-0.5"
+                  className="inline-flex rounded-xl border border-[#4C1D95]/15 bg-white/90 p-0.5 shadow-2xs"
                 >
                   {(['ua', 'pl', 'ru'] as Language[]).map((code) => (
                     <button
@@ -1986,8 +2000,8 @@ export default function App() {
                       onClick={() => setLang(code)}
                       className={`rounded-lg px-2 py-1 text-[11px] font-extrabold uppercase transition-all whitespace-nowrap sm:px-2.5 sm:text-xs ${
                         lang === code
-                          ? 'bg-[#9333EA] text-white shadow-xs'
-                          : 'text-[#6B4C8A] hover:text-[#2E1065]'
+                          ? 'bg-[#4C1D95] text-white shadow-xs'
+                          : 'text-[#563C7A] hover:text-[#2E1065]'
                       }`}
                     >
                       {code}
@@ -2002,16 +2016,16 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setIsAdminView(true)}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-purple-400/70 bg-[#F3E8FF] px-2.5 py-1.5 text-[11px] font-extrabold text-[#4C1D95] transition-colors hover:bg-[#E9D5FF] sm:min-h-[40px] sm:gap-1.5 sm:px-3 sm:py-2 sm:text-xs whitespace-nowrap shrink-0"
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-xl border border-[#4C1D95]/25 bg-[#F5F0FF] px-2.5 py-1.5 text-[11px] font-extrabold text-[#4C1D95] transition-colors hover:bg-[#EDE9FE] sm:min-h-[42px] sm:gap-1.5 sm:px-3 sm:py-2 sm:text-xs whitespace-nowrap shrink-0"
                   >
-                    <Lock className="h-3.5 w-3.5 text-[#9333EA]" />
+                    <Lock className="h-3.5 w-3.5 text-[#4C1D95]" />
                     <span>CRM</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => openApplication(null)}
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-2.5 py-1.5 text-xs font-bold text-white shadow-sm shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] sm:min-h-[40px] sm:gap-2 sm:px-4 sm:py-2 sm:text-sm whitespace-nowrap shrink-0"
+                  className="btn-sticker inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#E8521D] to-[#FF6B35] px-3 py-1.5 text-xs font-extrabold text-white shadow-sm shadow-[#FF6B35]/30 hover:brightness-105 sm:min-h-[42px] sm:gap-2 sm:px-4 sm:py-2 sm:text-sm whitespace-nowrap shrink-0"
                 >
                   <UserPlus className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                   <span className="hidden sm:inline">{dict.nav.leaveResume}</span>
@@ -2021,33 +2035,65 @@ export default function App() {
             </div>
           </header>
 
-          {/* Hero Section */}
-          <main className="mx-auto max-w-[1240px] px-4 pt-8 pb-16 sm:px-6 sm:pt-12 lg:px-8">
+          {/* Hero Section — Living Traveler's Passport */}
+          <main className="mx-auto max-w-[1240px] px-4 pt-6 pb-16 sm:px-6 sm:pt-10 lg:px-8">
             <section className="grid grid-cols-1 items-center gap-8 lg:grid-cols-12">
-              {/* Editorial Value Proposition */}
+              {/* Editorial Value Proposition + Paper Airplane Route */}
               <div className="flex flex-col justify-between lg:col-span-6">
                 <div className="paper-ink-shadow">
-                  <p className="text-xs font-extrabold tracking-wide text-[#7E22CE] sm:text-sm">
+                  <HeroPaperPlaneRoute lang={lang} />
+
+                  <p className="text-xs font-extrabold tracking-wide text-[#4C1D95] sm:text-sm">
                     {dict.hero.kicker}
                   </p>
-                  <h1
-                    className="mt-3 font-extrabold tracking-tight text-[#2E1065] leading-[1.12]"
+                  <motion.h1
+                    initial={{ opacity: 0, y: 14 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: 'spring', stiffness: 260, damping: 24 }}
+                    className="mt-2.5 font-black tracking-tight text-[#2E1065] leading-[1.12]"
                     style={{
-                      fontSize: 'clamp(1.9rem, 3.4vw, 3rem)',
+                      fontSize: 'clamp(1.95rem, 3.5vw, 3.05rem)',
                       textWrap: 'balance',
                     }}
                   >
                     {dict.hero.title}
-                  </h1>
-                  <p className="mt-4 max-w-xl text-base leading-relaxed font-semibold text-[#2E1065]/90">
+                  </motion.h1>
+                  <p className="mt-3.5 max-w-xl text-base leading-relaxed font-semibold text-[#2E1065]/85">
                     {dict.hero.subtitle}
                   </p>
+
+                  {/* Handwritten Caveat recruiter margin notes */}
+                  <div className="mt-3.5 flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span className="font-hand inline-flex items-center gap-1 text-xl font-bold text-[#0F6B62]">
+                      <CheckCircle2 className="h-4 w-4 text-[#2EC4B6]" />
+                      {lang === 'pl'
+                        ? 'bez doświadczenia — można!'
+                        : lang === 'ua'
+                          ? 'без досвіду — можна!'
+                          : 'без опыта — можно!'}
+                    </span>
+                    <span className="font-hand inline-flex items-center gap-1 text-xl font-bold text-[#4C1D95]">
+                      <CheckCircle2 className="h-4 w-4 text-[#2EC4B6]" />
+                      {lang === 'pl'
+                        ? 'zakwaterowanie już w cenie'
+                        : lang === 'ua'
+                          ? 'житло вже включено'
+                          : 'жильё уже включено'}
+                    </span>
+                    <span className="font-hand text-xl font-bold text-[#C84312]">
+                      {lang === 'pl'
+                        ? 'odpowiedź w 2 godz. ✍️'
+                        : lang === 'ua'
+                          ? 'відповідь за 2 год. ✍️'
+                          : 'ответ за 2 часа ✍️'}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="mt-7 flex flex-wrap items-center gap-3">
+                <div className="mt-6 flex flex-wrap items-center gap-3">
                   <a
                     href="#vacancies"
-                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-6 py-3 text-sm font-bold text-white shadow-lg shadow-purple-500/25 transition-all hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-purple-500/35 whitespace-nowrap"
+                    className="btn-sticker inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#E8521D] to-[#FF6B35] px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-[#FF6B35]/30 hover:brightness-105 whitespace-nowrap"
                   >
                     <span>{dict.hero.primaryCta}</span>
                     <ArrowDown className="h-4 w-4" />
@@ -2056,9 +2102,9 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setQuizModalOpen(true)}
-                    className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border-2 border-[#9333EA]/60 bg-[#F3E8FF]/95 px-5 py-3 text-sm font-extrabold text-[#581C87] shadow-sm transition-all hover:border-[#9333EA] hover:bg-[#E9D5FF] whitespace-nowrap"
+                    className="btn-sticker inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl bg-[#4C1D95] px-5 py-3 text-sm font-extrabold text-white shadow-md shadow-[#4C1D95]/25 hover:bg-[#3B1578] whitespace-nowrap"
                   >
-                    <Sparkles className="h-4 w-4 text-[#9333EA]" />
+                    <Sparkles className="h-4 w-4 text-[#FFC837]" />
                     <span>
                       {lang === 'pl'
                         ? 'Dopasuj pracę w 30 sek.'
@@ -2071,20 +2117,20 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => openApplication(null)}
-                    className="glass-panel inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-6 py-3 text-sm font-bold text-[#2E1065] transition-colors hover:border-[#C084FC] whitespace-nowrap"
+                    className="btn-sticker glass-panel inline-flex min-h-[48px] items-center justify-center gap-2 rounded-2xl px-5 py-3 text-sm font-extrabold text-[#2E1065] hover:border-[#4C1D95] whitespace-nowrap"
                   >
                     <span>{dict.hero.secondaryCta}</span>
-                    <ArrowUpRight className="h-4 w-4 text-[#9333EA]" />
+                    <ArrowUpRight className="h-4 w-4 text-[#FF6B35]" />
                   </button>
                 </div>
               </div>
 
-              {/* Editorial Visual Panel — exact 16:9 frame so all banner text and flags stay crisp & uncropped */}
+              {/* Editorial Visual Panel — exact 16:9 frame inside passport cover */}
               <div className="lg:col-span-6">
                 <div className="glass-panel hero-neon-frame relative overflow-hidden rounded-3xl p-2">
                   {heroImgFailed ? (
-                    <div className="flex aspect-[16/9] w-full flex-col items-center justify-center rounded-2xl bg-gradient-to-br from-[#E9D5FF] via-[#F3E8FF] to-[#DDD6FE] p-6 text-center">
-                      <Building2 className="h-12 w-12 text-[#7E22CE]" />
+                    <div className="flex aspect-[16/9] w-full flex-col items-center justify-center rounded-2xl bg-gradient-to-br from-[#F5F0FF] via-[#FFFBF2] to-[#E6FFFA] p-6 text-center">
+                      <Building2 className="h-12 w-12 text-[#4C1D95]" />
                       <p className="mt-3 text-sm font-bold text-[#2E1065]">{dict.brandTagline}</p>
                     </div>
                   ) : (
@@ -2112,51 +2158,56 @@ export default function App() {
             <motion.section
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.42, delay: 0.12, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.42, delay: 0.1, ease: [0.22, 1, 0.36, 1] }}
               className="mt-8 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4"
             >
-              <div className="glass-panel rounded-2xl px-5 py-4">
-                <div className="font-mono text-2xl font-extrabold text-[#9333EA] tabular-nums">
+              <div className="glass-panel rounded-2xl px-4 py-4 sm:px-5">
+                <div className="font-mono text-2xl font-extrabold text-[#C84312] tabular-nums sm:text-3xl">
                   {!vacanciesLoaded && activeVacancies.length === 0 ? (
                     '…'
                   ) : (
                     <AnimatedCounter value={activeVacancies.length} />
                   )}
                 </div>
-                <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
+                <div className="mt-1 text-xs font-bold text-[#563C7A]">
                   {dict.hero.statActive}
                 </div>
               </div>
-              <div className="glass-panel rounded-2xl px-5 py-4">
-                <div className="font-mono text-2xl font-extrabold text-[#9333EA] tabular-nums">
+              <div className="glass-panel rounded-2xl px-4 py-4 sm:px-5">
+                <div className="font-mono text-2xl font-extrabold text-[#4C1D95] tabular-nums sm:text-3xl">
                   <AnimatedCounter
                     value={db.cities.filter((c) => c.id !== 'poland-wide').length}
                   />
                 </div>
-                <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
+                <div className="mt-1 text-xs font-bold text-[#563C7A]">
                   {dict.hero.statCities}
                 </div>
               </div>
-              <div className="glass-panel rounded-2xl px-5 py-4">
-                <div className="text-xl font-extrabold text-[#2E1065]">
-                  {dict.hero.statOfficialValue}
+              <div className="glass-panel rounded-2xl px-4 py-4 sm:px-5">
+                <div className="flex items-center gap-1.5 text-lg font-black text-[#2E1065] sm:text-xl">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-[#2EC4B6]" />
+                  <span>{dict.hero.statOfficialValue}</span>
                 </div>
-                <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
+                <div className="mt-1 text-xs font-bold text-[#563C7A]">
                   {dict.hero.statOfficial}
                 </div>
               </div>
-              <div className="glass-panel rounded-2xl px-5 py-4">
-                <div className="text-xl font-extrabold text-[#2E1065]">
-                  {dict.hero.statSupportValue}
+              <div className="glass-panel rounded-2xl px-4 py-4 sm:px-5">
+                <div className="flex items-center gap-1.5 text-lg font-black text-[#2E1065] sm:text-xl">
+                  <CheckCircle2 className="h-5 w-5 shrink-0 text-[#2EC4B6]" />
+                  <span>{dict.hero.statSupportValue}</span>
                 </div>
-                <div className="mt-1 text-xs font-semibold text-[#5B3E82]">
+                <div className="mt-1 text-xs font-bold text-[#563C7A]">
                   {dict.hero.statSupport}
                 </div>
               </div>
             </motion.section>
 
+            {/* Handwritten Caveat arrow pointing straight to the vacancies */}
+            <HandwrittenStartArrow lang={lang} />
+
             {/* Vacancies Showcase & Filter Console */}
-            <section id="vacancies" className="mt-14 scroll-mt-20">
+            <section id="vacancies" className="mt-6 scroll-mt-20">
               {isPersonalPickActive ? (
                 <div className="rounded-3xl border-2 border-[#9333EA] bg-gradient-to-br from-[#F3E8FF]/95 via-[#FAF0D7]/95 to-[#F3E8FF]/95 p-5 shadow-xl shadow-purple-900/15 sm:p-6">
                   <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
@@ -2246,26 +2297,41 @@ export default function App() {
                 <>
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div className="paper-ink-shadow">
-                  <h2 className="text-2xl font-extrabold tracking-tight text-[#2E1065] sm:text-3xl">
+                  <h2 className="text-2xl font-black tracking-tight text-[#2E1065] sm:text-3xl">
                     {dict.filters.sectionTitle}
                   </h2>
-                  <p className="mt-1 text-sm font-semibold text-[#3B1F60]">
-                    {dict.filters.foundCount}:{' '}
-                    <strong className="font-mono text-[#7E22CE] tabular-nums">
-                      {!vacanciesLoaded && activeVacancies.length === 0
-                        ? '…'
-                        : filteredVacancies.length}
-                    </strong>
-                  </p>
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm font-bold text-[#563C7A]">
+                    <span>
+                      {dict.filters.foundCount}:{' '}
+                      <strong className="font-mono text-[#C84312] tabular-nums">
+                        {!vacanciesLoaded && activeVacancies.length === 0
+                          ? '…'
+                          : filteredVacancies.length}
+                      </strong>
+                    </span>
+                    <span aria-hidden="true" className="text-[#4C1D95]/30">
+                      ·
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#0F6B62]">
+                      <CheckCircle2 className="h-3.5 w-3.5 text-[#2EC4B6]" />
+                      <span>
+                        {lang === 'pl'
+                          ? 'zaktualizowano dzisiaj'
+                          : lang === 'ua'
+                            ? 'оновлено сьогодні'
+                            : 'обновлено сегодня'}
+                      </span>
+                    </span>
+                  </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setQuizModalOpen(true)}
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-400/70 bg-[#F3E8FF] px-3.5 py-1.5 text-xs font-extrabold text-[#6B21A8] transition-colors hover:bg-[#E9D5FF]"
+                    className="btn-sticker inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#4C1D95]/25 bg-[#F5F0FF] px-3.5 py-1.5 text-xs font-extrabold text-[#4C1D95] transition-colors hover:bg-[#EDE9FE]"
                   >
-                    <Sparkles className="h-3.5 w-3.5 text-[#9333EA]" />
+                    <Sparkles className="h-3.5 w-3.5 text-[#FF6B35]" />
                     <span>
                       {lang === 'pl'
                         ? 'Test dopasowania (30 s)'
@@ -2278,7 +2344,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={resetFilters}
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-purple-400/45 bg-[#F5E7C1]/95 px-3.5 py-1.5 text-xs font-bold text-[#6B21A8] transition-colors hover:bg-[#EDE0FF]"
+                      className="btn-sticker inline-flex min-h-[42px] items-center gap-1.5 rounded-xl border border-[#FF6B35]/35 bg-[#FF6B35]/10 px-3.5 py-1.5 text-xs font-extrabold text-[#C84312] transition-colors hover:bg-[#FF6B35]/20"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                       <span>{dict.filters.resetFilters}</span>
@@ -2287,8 +2353,112 @@ export default function App() {
                 </div>
               </div>
 
-              {/* Warm Parchment Filter Panel */}
-              <div className="filter-panel-surface mt-5 space-y-4 rounded-3xl p-4 sm:p-5">
+              {/* Mobile-First Sticky Search + Collapsible "Фильтры" Button + Quick Chips */}
+              <div className="sticky top-[56px] z-20 -mx-4 mt-4 border-y border-[#4C1D95]/12 bg-[#FFFBF2]/95 px-4 py-2.5 backdrop-blur-md md:hidden">
+                <div className="flex items-center gap-2">
+                  <div className="relative min-w-0 flex-1">
+                    <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[#563C7A]" />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={dict.filters.searchPlaceholder}
+                      className="min-h-[46px] w-full rounded-xl border border-[#4C1D95]/20 bg-white py-2 pr-8 pl-9 text-sm font-semibold text-[#2E1065] placeholder:text-[#563C7A]/75 focus:border-[#4C1D95] focus:outline-none"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Clear search"
+                        className="absolute top-1/2 right-2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-lg text-[#563C7A]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setMobileFiltersOpen((prev) => !prev)}
+                    aria-expanded={mobileFiltersOpen}
+                    className={`inline-flex min-h-[46px] shrink-0 items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                      mobileFiltersOpen || activeFilterCount > 0
+                        ? 'border-[#4C1D95] bg-[#4C1D95] text-white shadow-xs'
+                        : 'border-[#4C1D95]/25 bg-white text-[#4C1D95]'
+                    }`}
+                  >
+                    <SlidersHorizontal className="h-4 w-4 shrink-0" />
+                    <span>
+                      {lang === 'pl' ? 'Filtry' : lang === 'ua' ? 'Фільтри' : 'Фильтры'}
+                    </span>
+                    {activeFilterCount > 0 && (
+                      <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#FF6B35] px-1.5 font-mono text-[11px] font-black text-white tabular-nums">
+                        {activeFilterCount}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                {/* Horizontally scrollable 1-tap quick chips */}
+                <div className="no-scrollbar mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  {(['housing', 'noExperience', 'urgent'] as VacancyTag[]).map((tag) => {
+                    const active = selectedTags.includes(tag);
+                    return (
+                      <button
+                        key={tag}
+                        type="button"
+                        onClick={() => toggleQuickTag(tag)}
+                        className={`inline-flex min-h-[36px] shrink-0 items-center rounded-xl border px-3 py-1 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                          active
+                            ? tag === 'housing'
+                              ? 'border-[#0F6B62] bg-[#2EC4B6] text-[#083B36]'
+                              : 'border-[#2E1065] bg-[#FFC837] text-[#2E1065]'
+                            : 'border-[#4C1D95]/15 bg-white text-[#2E1065]'
+                        }`}
+                      >
+                        {dict.tags[tag]}
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setNoPolishRequired((prev) => !prev)}
+                    className={`inline-flex min-h-[36px] shrink-0 items-center rounded-xl border px-3 py-1 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                      noPolishRequired
+                        ? 'border-[#4C1D95] bg-[#4C1D95] text-white'
+                        : 'border-[#4C1D95]/15 bg-white text-[#2E1065]'
+                    }`}
+                  >
+                    {lang === 'pl'
+                      ? 'Bez j. polskiego'
+                      : lang === 'ua'
+                        ? 'Без польської'
+                        : 'Без польского'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOnlyFavorites((prev) => !prev)}
+                    className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 rounded-xl border px-3 py-1 text-xs font-extrabold transition-colors whitespace-nowrap ${
+                      onlyFavorites
+                        ? 'border-rose-600 bg-rose-600 text-white'
+                        : 'border-[#4C1D95]/15 bg-white text-[#2E1065]'
+                    }`}
+                  >
+                    <Heart className={`h-3.5 w-3.5 ${onlyFavorites ? 'fill-white' : 'text-rose-500'}`} />
+                    <span>
+                      {lang === 'pl' ? 'Ulubione' : lang === 'ua' ? 'Обране' : 'Избранное'}
+                      {favoriteVacancies.length > 0 ? ` (${favoriteVacancies.length})` : ''}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Passport Folio Filter Panel (collapsible on mobile, always expanded on md+ desktop) */}
+              <div
+                className={`filter-panel-surface mt-4 space-y-4 rounded-3xl p-4 sm:p-5 ${
+                  mobileFiltersOpen ? 'block' : 'hidden md:block'
+                }`}
+              >
                 {/* European Country Selector Strip */}
                 <div className="flex flex-wrap items-center gap-2 border-b border-amber-900/15 pb-3.5">
                   <span className="text-xs font-extrabold text-[#4A2B73]">
@@ -3093,30 +3263,58 @@ export default function App() {
               )}
             </section>
 
-            {/* How It Works — 4-Step Editorial Hiring Plan with Direct Agency Contacts */}
-            <section
+            {/* How It Works — 4-Step Travel Journal Onboarding Plan */}
+            <motion.section
               id="how-it-works"
-              className="mt-20 scroll-mt-20 border-t border-purple-400/35 pt-14"
+              initial={{ opacity: 0, y: 18 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, amount: 0.08 }}
+              transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+              className="mt-20 scroll-mt-20 border-t border-dashed border-[#4C1D95]/20 pt-14"
             >
-              <h2 className="paper-ink-shadow text-2xl font-extrabold tracking-tight text-[#2E1065] sm:text-3xl">
-                {dict.howItWorks.title}
-              </h2>
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <h2 className="paper-ink-shadow text-2xl font-black tracking-tight text-[#2E1065] sm:text-3xl">
+                  {dict.howItWorks.title}
+                </h2>
+                <span className="font-hand text-xl font-bold text-[#0F6B62] sm:text-2xl">
+                  {lang === 'pl'
+                    ? 'wszystko oficjalnie i bez ukrytych opłat ✓'
+                    : lang === 'ua'
+                      ? 'усе офіційно та без прихованих оплат ✓'
+                      : 'всё официально и без скрытых оплат ✓'}
+                </span>
+              </div>
 
               <div className="mt-8 grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="glass-panel space-y-2 rounded-2xl p-5">
-                  <h3 className="text-base font-extrabold text-[#2E1065]">
+                <div className="glass-panel space-y-2.5 rounded-2xl p-5">
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#4C1D95] font-mono text-xs font-extrabold text-white">
+                    01
+                  </span>
+                  <h3 className="text-base font-black text-[#2E1065]">
                     {dict.howItWorks.step1Title}
                   </h3>
-                  <p className="text-sm leading-relaxed font-medium text-[#3B1F60]">
+                  <p className="text-sm leading-relaxed font-semibold text-[#563C7A]">
                     {dict.howItWorks.step1Desc}
                   </p>
                 </div>
 
-                <div className="glass-panel space-y-2 rounded-2xl p-5">
-                  <h3 className="text-base font-extrabold text-[#2E1065]">
+                <div className="glass-panel space-y-2.5 rounded-2xl p-5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#FF6B35] font-mono text-xs font-extrabold text-white">
+                      02
+                    </span>
+                    <span className="font-hand text-lg font-bold text-[#C84312]">
+                      {lang === 'pl'
+                        ? 'odpowiedź w 2 godz.'
+                        : lang === 'ua'
+                          ? 'відповідь за 2 год.'
+                          : 'ответ за 2 часа'}
+                    </span>
+                  </div>
+                  <h3 className="text-base font-black text-[#2E1065]">
                     {dict.howItWorks.step2Title}
                   </h3>
-                  <p className="text-sm leading-relaxed font-medium text-[#3B1F60]">
+                  <p className="text-sm leading-relaxed font-semibold text-[#563C7A]">
                     {dict.howItWorks.step2Desc}
                   </p>
 
@@ -3127,7 +3325,7 @@ export default function App() {
                         href={viberHref}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg border border-amber-900/20 bg-[#FAF0D7]/95 px-2.5 py-1 text-[11px] font-bold text-[#2E1065] transition-colors hover:border-[#C084FC] hover:bg-[#F3E8FF]"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#4C1D95]/20 bg-white px-2.5 py-1 text-[11px] font-bold text-[#2E1065] transition-colors hover:border-[#4C1D95] hover:bg-[#F5F0FF]"
                       >
                         <MessageCircle className="h-3 w-3 text-[#9333EA]" />
                         <span className="font-mono tabular-nums">{db.contacts.phone}</span>
@@ -3182,20 +3380,26 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="glass-panel space-y-2 rounded-2xl p-5">
-                  <h3 className="text-base font-extrabold text-[#2E1065]">
+                <div className="glass-panel space-y-2.5 rounded-2xl p-5">
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFC837] font-mono text-xs font-extrabold text-[#2E1065]">
+                    03
+                  </span>
+                  <h3 className="text-base font-black text-[#2E1065]">
                     {dict.howItWorks.step3Title}
                   </h3>
-                  <p className="text-sm leading-relaxed font-medium text-[#3B1F60]">
+                  <p className="text-sm leading-relaxed font-semibold text-[#563C7A]">
                     {dict.howItWorks.step3Desc}
                   </p>
                 </div>
 
-                <div className="glass-panel space-y-2 rounded-2xl p-5">
-                  <h3 className="text-base font-extrabold text-[#2E1065]">
+                <div className="glass-panel space-y-2.5 rounded-2xl p-5">
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#2EC4B6] font-mono text-xs font-extrabold text-[#083B36]">
+                    04
+                  </span>
+                  <h3 className="text-base font-black text-[#2E1065]">
                     {dict.howItWorks.step4Title}
                   </h3>
-                  <p className="text-sm leading-relaxed font-medium text-[#3B1F60]">
+                  <p className="text-sm leading-relaxed font-semibold text-[#563C7A]">
                     {dict.howItWorks.step4Desc}
                   </p>
                 </div>
@@ -3406,7 +3610,7 @@ export default function App() {
                   </>
                 )}
               </div>
-            </section>
+            </motion.section>
 
             {/* Net Salary Calculator & FAQ Accordion */}
             <SalaryCalculatorAndFaq
@@ -3418,11 +3622,18 @@ export default function App() {
             />
 
             {/* Bottom General Resume CTA Banner */}
-            <section className="neon-card mt-20 overflow-hidden rounded-3xl bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#7E22CE] p-8 text-white sm:p-10">
+            <section className="neon-card mt-20 overflow-hidden rounded-3xl bg-gradient-to-br from-[#2E1065] via-[#4C1D95] to-[#3B1578] p-8 text-white sm:p-10">
               <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
                 <div className="max-w-2xl">
+                  <span className="font-hand text-2xl font-bold text-[#FFC837]">
+                    {lang === 'pl'
+                      ? 'zostaw ankietę — dobierzemy najlepsze oferty ✈️'
+                      : lang === 'ua'
+                        ? 'залиште анкету — підберемо найкращі варіанти ✈️'
+                        : 'оставьте анкету — подберём лучшие варианты ✈️'}
+                  </span>
                   <h2
-                    className="text-2xl font-extrabold tracking-tight sm:text-3xl"
+                    className="mt-1 text-2xl font-black tracking-tight sm:text-3xl"
                     style={{ textWrap: 'balance' }}
                   >
                     {dict.ctaBanner.title}
@@ -3435,9 +3646,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => openApplication(null)}
-                  className="inline-flex min-h-[48px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-[#FAF0D7] px-6 py-3 text-sm font-extrabold text-[#2E1065] shadow-md transition-transform hover:scale-[1.02] hover:bg-[#F3E8FF] whitespace-nowrap"
+                  className="btn-sticker inline-flex min-h-[50px] shrink-0 items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#E8521D] to-[#FF6B35] px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-black/25 hover:brightness-105 whitespace-nowrap"
                 >
-                  <UserPlus className="h-4 w-4 text-[#9333EA]" />
+                  <UserPlus className="h-4 w-4 text-white" />
                   <span>{dict.ctaBanner.button}</span>
                 </button>
               </div>
@@ -3445,14 +3656,14 @@ export default function App() {
           </main>
 
           {/* Footer with Help Work branding, Direct Contacts & Admin CRM Login */}
-          <footer className="border-t border-purple-400/35 bg-[#F7EDD8]/84 backdrop-blur-md">
+          <footer className="border-t border-[#4C1D95]/15 bg-[#FFF7E6]/90 pb-24 backdrop-blur-md md:pb-0">
             <div className="mx-auto flex max-w-[1240px] flex-col justify-between gap-6 px-4 py-9 sm:px-6 lg:flex-row lg:items-center lg:px-8">
               <div>
-                <div className="brand-mark text-xl font-extrabold tracking-tight text-[#2E1065]">
-                  Help <span className="text-[#9333EA]">Work</span>
+                <div className="brand-mark text-xl font-black tracking-tight text-[#2E1065]">
+                  Help <span className="text-[#4C1D95]">Work</span>
                 </div>
-                <p className="mt-1 text-xs font-semibold text-[#3B1F60]">{dict.footer.rights}</p>
-                <p className="mt-0.5 text-xs font-medium text-[#5B3E82]">{dict.footer.location}</p>
+                <p className="mt-1 text-xs font-bold text-[#2E1065]/80">{dict.footer.rights}</p>
+                <p className="mt-0.5 text-xs font-semibold text-[#563C7A]">{dict.footer.location}</p>
               </div>
 
               {/* Direct Contacts Column */}
@@ -3560,7 +3771,7 @@ export default function App() {
                 initial={{ opacity: 0, y: 20 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: 16 }}
-                className="fixed bottom-4 left-4 z-40 flex max-w-[calc(100vw-6rem)] flex-wrap items-center gap-2 rounded-2xl border-2 border-rose-300/90 bg-[#FAF0D7]/95 px-3.5 py-2.5 shadow-xl shadow-purple-900/20 backdrop-blur-md sm:bottom-6 sm:left-6 sm:max-w-xl"
+                className="fixed bottom-[76px] left-3 z-40 flex max-w-[calc(100vw-1.5rem)] flex-wrap items-center gap-2 rounded-2xl border-2 border-rose-300/90 bg-[#FFFDF7]/95 px-3.5 py-2.5 shadow-xl shadow-[#4C1D95]/20 backdrop-blur-md md:bottom-6 md:left-6 md:max-w-xl"
               >
                 <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#2E1065]">
                   <Heart className="h-4 w-4 shrink-0 fill-rose-500 text-rose-600" />
@@ -3578,9 +3789,9 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => setCompareSource('favorites')}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-purple-400/80 bg-[#F3E8FF] px-3 py-1.5 text-xs font-extrabold text-[#6B21A8] transition-colors hover:bg-[#E9D5FF] whitespace-nowrap"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[#4C1D95]/30 bg-[#F5F0FF] px-3 py-1.5 text-xs font-extrabold text-[#4C1D95] transition-colors hover:bg-[#EDE9FE] whitespace-nowrap"
                   >
-                    <Scale className="h-3.5 w-3.5 shrink-0 text-[#9333EA]" />
+                    <Scale className="h-3.5 w-3.5 shrink-0 text-[#4C1D95]" />
                     <span>
                       {lang === 'pl' ? 'Porównaj' : lang === 'ua' ? 'Порівняти' : 'Сравнить'}
                     </span>
@@ -3590,7 +3801,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={openFavoritesApplication}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs transition-all hover:from-[#7E22CE] hover:to-[#9333EA] whitespace-nowrap"
+                  className="btn-sticker inline-flex min-h-[36px] items-center gap-1 rounded-xl bg-gradient-to-r from-[#E8521D] to-[#FF6B35] px-3 py-1.5 text-xs font-extrabold text-white shadow-xs hover:brightness-105 whitespace-nowrap"
                 >
                   <span>
                     {lang === 'pl'
@@ -3606,7 +3817,7 @@ export default function App() {
                   type="button"
                   onClick={clearFavorites}
                   aria-label="Clear favorites"
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-900/20 bg-[#EFE1B8]/80 text-[#5B3E82] hover:bg-rose-100 hover:text-rose-800"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#4C1D95]/15 bg-[#FFF7E6] text-[#563C7A] hover:bg-rose-100 hover:text-rose-800"
                 >
                   <X className="h-3.5 w-3.5" />
                 </button>
@@ -3614,11 +3825,28 @@ export default function App() {
             )}
           </AnimatePresence>
 
-          {/* Compact Floating Direct Contact Widget */}
+          {/* Compact Floating Direct Contact Widget (desktop FAB + controlled by mobile bottom nav) */}
           <FloatingContactWidget
             contacts={db.contacts}
             lang={lang}
             onOpenApplication={() => openApplication(null)}
+            controlledOpen={contactsWidgetOpen}
+            onControlledOpenChange={setContactsWidgetOpen}
+          />
+
+          {/* Mobile Bottom Navigation Bar (Vacancies / Quiz / Form / Calculator / Contact) */}
+          <MobileBottomNav
+            lang={lang}
+            contactsOpen={contactsWidgetOpen}
+            onOpenQuiz={() => {
+              setContactsWidgetOpen(false);
+              setQuizModalOpen(true);
+            }}
+            onOpenApplication={() => {
+              setContactsWidgetOpen(false);
+              openApplication(null);
+            }}
+            onToggleContacts={() => setContactsWidgetOpen((prev) => !prev)}
           />
         </motion.div>
       )}

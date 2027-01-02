@@ -1,13 +1,15 @@
 import React from 'react';
-import { motion } from 'motion/react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   ArrowUpRight,
   Calculator,
   Calendar,
+  CheckCircle2,
+  Clock,
   Eye,
+  FileCheck2,
   Heart,
   MapPin,
-  MessageCircle,
 } from 'lucide-react';
 import { pickLocalized, translations } from '../i18n/translations';
 import { getCityCountryCode, getCountryByCode } from '../services/storageService';
@@ -37,14 +39,89 @@ interface FloatingVacancyCardProps {
   onShareCopied: () => void;
 }
 
-const TAG_STYLES: Record<VacancyTag, string> = {
-  urgent: 'bg-fuchsia-100/90 text-fuchsia-900 border-fuchsia-300/80',
-  housing: 'bg-purple-100/90 text-purple-900 border-purple-300/75',
-  noExperience: 'bg-violet-100/90 text-violet-900 border-violet-300/75',
-  forMen: 'bg-amber-100/90 text-amber-950 border-amber-400/75',
-  forWomen: 'bg-rose-100/90 text-rose-900 border-rose-300/80',
-  forCouples: 'bg-pink-100/85 text-pink-900 border-pink-300/75',
+const STICKER_STYLES: Record<VacancyTag, { cls: string; rot: string }> = {
+  urgent: {
+    cls: 'bg-[#FFC837] text-[#2E1065]',
+    rot: '-rotate-2',
+  },
+  housing: {
+    cls: 'bg-[#2EC4B6] text-[#083B36]',
+    rot: 'rotate-1',
+  },
+  noExperience: {
+    cls: 'bg-[#FFE07D] text-[#2E1065]',
+    rot: '-rotate-1',
+  },
+  forMen: {
+    cls: 'bg-[#EDE9FE] text-[#4C1D95]',
+    rot: 'rotate-1',
+  },
+  forWomen: {
+    cls: 'bg-[#FFE4E6] text-[#881337]',
+    rot: '-rotate-1',
+  },
+  forCouples: {
+    cls: 'bg-[#FCE7F3] text-[#831843]',
+    rot: 'rotate-2',
+  },
 };
+
+const STAMP_ROTATIONS = [-3.5, 2.5, -2, 3.2, -2.8, 1.8];
+const STAMP_INK_PALETTE = [
+  'text-[#4C1D95] bg-[#4C1D95]/[0.06]',
+  'text-[#C84312] bg-[#FF6B35]/[0.08]',
+  'text-[#0F6B62] bg-[#2EC4B6]/[0.1]',
+];
+
+function getWorkHoursLabel(workHours: Vacancy['workHours'], lang: Language): string {
+  if (workHours === '8h') {
+    return lang === 'pl' ? '8 godz./dzień' : lang === 'ua' ? '8 год/зміна' : '8 ч/смена';
+  }
+  if (workHours === '10_12h') {
+    return lang === 'pl' ? '10–12 godz./dzień' : lang === 'ua' ? '10–12 год/зміна' : '10–12 ч/смена';
+  }
+  if (workHours === 'flexible') {
+    return lang === 'pl' ? 'Elastyczny grafik' : lang === 'ua' ? 'Гнучкий графік' : 'Гибкий график';
+  }
+  return lang === 'pl' ? '8–12 godz./dzień' : lang === 'ua' ? '8–12 год/зміна' : '8–12 ч/смена';
+}
+
+function getContractSummary(vacancy: Vacancy, countryCode: string, lang: Language): string {
+  const full = `${vacancy.shortDescription.ru} ${vacancy.fullDescription.ru}`.toLowerCase();
+  if (/umowa o prac|умова о прац/.test(full)) {
+    return 'Umowa o pracę';
+  }
+  if (/umowa zleceni|умова злецен/.test(full) || countryCode === 'PL') {
+    return 'Umowa zlecenie';
+  }
+  return lang === 'pl'
+    ? 'Oficjalna umowa'
+    : lang === 'ua'
+      ? 'Офіційний договір'
+      : 'Официальный договор';
+}
+
+function getHandwrittenRecruiterNote(vacancy: Vacancy, lang: Language): string {
+  if (vacancy.tags.includes('noExperience')) {
+    return lang === 'pl'
+      ? 'bez doświadczenia — można!'
+      : lang === 'ua'
+        ? 'без досвіду — можна!'
+        : 'без опыта — можно!';
+  }
+  if (vacancy.tags.includes('housing')) {
+    return lang === 'pl'
+      ? 'zakwaterowanie już w cenie!'
+      : lang === 'ua'
+        ? 'житло вже включено!'
+        : 'жильё уже включено!';
+  }
+  return lang === 'pl'
+    ? 'odpowiedź w 2 godziny'
+    : lang === 'ua'
+      ? 'відповідь за 2 години'
+      : 'ответ за 2 часа';
+}
 
 export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
   vacancy,
@@ -63,14 +140,19 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
   onShareCopied,
 }: FloatingVacancyCardProps) {
   const dict = translations[lang];
+  const prefersReducedMotion = useReducedMotion();
 
   const title = pickLocalized(vacancy.title, lang);
   const cityName = city ? pickLocalized(city.name, lang) : '';
-  const country = getCountryByCode(getCityCountryCode(city));
+  const countryCode = getCityCountryCode(city);
+  const country = getCountryByCode(countryCode);
   const countryName = pickLocalized(country.name, lang);
   const categoryName = category ? pickLocalized(category.name, lang) : '';
   const salary = pickLocalized(vacancy.salary, lang);
   const shortDesc = pickLocalized(vacancy.shortDescription, lang);
+
+  const stampRotation = STAMP_ROTATIONS[index % STAMP_ROTATIONS.length];
+  const stampInk = STAMP_INK_PALETTE[index % STAMP_INK_PALETTE.length];
 
   const isUntranslatedRussian =
     lang !== 'ru' &&
@@ -95,6 +177,7 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
     .join(' · ');
   const isLowSpots =
     typeof vacancy.spotsLeft === 'number' && vacancy.spotsLeft > 0 && vacancy.spotsLeft <= 3;
+
   const acceptedCitizenshipsCompact = formatAcceptedCitizenshipsCompact(
     vacancy.acceptedCitizenships,
     vacancy.acceptedCitizenshipOther,
@@ -105,6 +188,11 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
     vacancy.acceptedCitizenshipOther,
     lang
   );
+
+  const contractLabel = getContractSummary(vacancy, countryCode, lang);
+  const hoursLabel = getWorkHoursLabel(vacancy.workHours, lang);
+  const hasHousing = vacancy.tags.includes('housing');
+  const recruiterNote = getHandwrittenRecruiterNote(vacancy, lang);
 
   const handleCardClick = (e: React.MouseEvent<HTMLElement>) => {
     const target = e.target as HTMLElement | null;
@@ -131,41 +219,66 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
 
   return (
     <motion.div
-      initial={{ opacity: 0, y: 18 }}
+      initial={prefersReducedMotion ? false : { opacity: 0, y: 16 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 0.06 }}
       transition={{
-        duration: 0.38,
-        delay: Math.min((index % 6) * 0.045, 0.22),
+        duration: 0.36,
+        delay: prefersReducedMotion ? 0 : Math.min((index % 6) * 0.04, 0.2),
         ease: [0.22, 1, 0.36, 1],
       }}
       className="vacancy-levitate cv-auto h-full"
     >
       <article
         onClick={handleCardClick}
-        className="vacancy-card-surface group relative flex h-full cursor-pointer flex-col justify-between rounded-2xl p-5 text-left sm:p-6"
+        className="vacancy-card-surface group relative flex h-full cursor-pointer flex-col justify-between overflow-hidden rounded-2xl p-5 pl-6 text-left sm:p-6 sm:pl-7"
       >
+        {/* Subtle perforated baggage-tag edge along left margin */}
+        <span
+          aria-hidden="true"
+          className="passport-perforation pointer-events-none absolute top-3 bottom-3 left-1.5 w-2 opacity-75"
+        />
+
+        {/* Cut baggage-tag corner accent (top-right fold) */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 right-0 h-5 w-5 rounded-bl-lg border-b border-l border-[#4C1D95]/15 bg-[#FFFBF2]"
+        />
+
         <div>
-          {/* Clean top location, category & active vacancy number */}
-          <div className="flex items-start justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-bold text-[#4A2B73]">
-              <span className="inline-flex items-center gap-1 text-[#7E22CE]">
-                <MapPin className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  {country.flag} {cityName ? `${cityName}, ${countryName}` : countryName}
-                </span>
-              </span>
-              {categoryName && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{categoryName}</span>
-                </>
-              )}
-            </div>
-            <div className="relative z-10 flex shrink-0 items-center gap-1.5">
+          {/* Top Passport Row: Animated Country Stamp + Vacancy Number & Favorite */}
+          <div className="flex items-start justify-between gap-2 pr-2">
+            <motion.div
+              initial={
+                prefersReducedMotion
+                  ? { opacity: 1, scale: 1, rotate: stampRotation }
+                  : { opacity: 0, scale: 1.42, y: -8, rotate: stampRotation - 7 }
+              }
+              whileInView={{ opacity: 1, scale: 1, y: 0, rotate: stampRotation }}
+              viewport={{ once: true, amount: 0.15 }}
+              transition={
+                prefersReducedMotion
+                  ? { duration: 0 }
+                  : {
+                      type: 'spring',
+                      stiffness: 420,
+                      damping: 19,
+                      delay: Math.min((index % 4) * 0.05 + 0.08, 0.25),
+                    }
+              }
+              className={`passport-stamp shrink-0 ${stampInk}`}
+            >
+              <span aria-hidden="true">{country.flag}</span>
+              <span>{countryName}</span>
+            </motion.div>
+
+            <div
+              data-card-action="true"
+              className="relative z-10 flex shrink-0 items-center gap-1.5"
+            >
               {vacancyNumber !== undefined && (
-                <span className="rounded-lg border border-purple-300/80 bg-[#F3E8FF]/95 px-2.5 py-0.5 font-mono text-xs font-extrabold text-[#6B21A8] tabular-nums">
-                  № {vacancyNumber}
+                <span className="font-mono text-xs font-extrabold text-[#563C7A] tabular-nums">
+                  №{vacancyNumber}
                 </span>
               )}
               {onToggleFavorite && (
@@ -201,10 +314,10 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
                           ? 'В обране'
                           : 'В избранное'
                   }
-                  className={`flex h-8 w-8 items-center justify-center rounded-lg border transition-all ${
+                  className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-all ${
                     isFavorite
                       ? 'border-rose-300 bg-rose-50 text-rose-600 shadow-xs'
-                      : 'border-amber-900/20 bg-[#FAF0D7]/90 text-[#6B4C8A] hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600'
+                      : 'border-[#4C1D95]/15 bg-white/90 text-[#563C7A] hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600'
                   }`}
                 >
                   <Heart className={`h-4 w-4 ${isFavorite ? 'fill-rose-500 text-rose-600' : ''}`} />
@@ -213,77 +326,127 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
             </div>
           </div>
 
-          {/* Vacancy Title — clean accessible button without fragile ::after overlay */}
-          <h3 className="mt-2.5 font-sans text-[18px] leading-snug font-extrabold tracking-tight text-[#2E1065] transition-colors group-hover:text-[#7E22CE]">
+          {/* City & Category quiet unboxed metadata */}
+          <div className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-bold text-[#563C7A]">
+            {cityName && (
+              <span className="inline-flex items-center gap-1 text-[#4C1D95]">
+                <MapPin className="h-3.5 w-3.5 shrink-0 text-[#FF6B35]" />
+                <span>{cityName}</span>
+              </span>
+            )}
+            {cityName && categoryName && <span aria-hidden="true">·</span>}
+            {categoryName && <span>{categoryName}</span>}
+          </div>
+
+          {/* Vacancy Title */}
+          <h3 className="mt-1.5 font-sans text-[19px] leading-snug font-black tracking-tight text-[#2E1065] transition-colors group-hover:text-[#4C1D95]">
             <button
               type="button"
               data-no-press-scale="true"
               onClick={handleOpenDetailClick}
-              className="w-full cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#9333EA]"
+              className="w-full cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#4C1D95]"
             >
               {title}
             </button>
           </h3>
 
           {isUntranslatedRussian && (
-            <span className="mt-1.5 inline-flex items-center rounded-md border border-amber-500/50 bg-amber-100/85 px-2 py-0.5 text-[11px] font-bold text-amber-950">
+            <span className="mt-1.5 inline-flex items-center rounded-md bg-[#FFC837]/30 px-2 py-0.5 text-[11px] font-extrabold text-[#2E1065]">
               {lang === 'pl' ? 'Opis w języku rosyjskim' : 'Текст російською'}
             </span>
           )}
 
-          {/* Salary highlight */}
-          <div className="mt-2.5 font-mono text-base font-bold text-[#7E22CE] tabular-nums">
-            {salary}
+          {/* Prominent Coral Net Salary Highlight — immediately visible without opening Details */}
+          <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 rounded-xl border border-[#FF6B35]/25 bg-[#FF6B35]/[0.08] px-3 py-2">
+            <span className="font-mono text-lg font-extrabold tracking-tight text-[#C84312] tabular-nums sm:text-[19px]">
+              {salary}
+            </span>
+            <span className="font-hand text-base font-bold text-[#4C1D95] leading-none">
+              {recruiterNote}
+            </span>
           </div>
 
-          {/* Nearest arrival date & remaining spots */}
-          {arrivalSummary && (
-            <div
-              className={`mt-2.5 inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-extrabold ${
-                isLowSpots
-                  ? 'border-rose-300/90 bg-rose-50/95 text-rose-900'
-                  : 'border-amber-500/45 bg-amber-100/90 text-amber-950'
-              }`}
-            >
-              <Calendar className="h-3.5 w-3.5 shrink-0" />
-              <span>{arrivalSummary}</span>
-            </div>
-          )}
-
-          {/* Condition tags */}
-          {vacancy.tags.length > 0 && (
-            <div className="mt-3.5 flex flex-wrap gap-1.5">
-              {vacancy.tags.map((tag) => (
-                <span
-                  key={tag}
-                  className={`inline-flex items-center rounded-lg border px-2.5 py-1 text-xs font-bold whitespace-nowrap ${TAG_STYLES[tag]}`}
-                >
-                  {dict.tags[tag]}
-                </span>
-              ))}
-            </div>
-          )}
-
-          {/* Accepted citizenships badge */}
-          {acceptedCitizenshipsCompact && (
-            <div
-              title={acceptedCitizenshipsFull}
-              className="mt-3 inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-xl border border-purple-300/75 bg-[#F3E8FF]/85 px-2.5 py-1 text-xs font-extrabold text-[#4C1D95]"
-            >
-              <span className="text-[#7E22CE]">
-                {lang === 'pl' ? '🛂 Obywatelstwo:' : lang === 'ua' ? '🛂 Приймають:' : '🛂 Принимают:'}
+          {/* Essential At-a-Glance Passport Rows: Contract + Hours + Housing + Arrival/Spots */}
+          <div className="mt-3 space-y-1.5 text-xs font-bold text-[#2E1065]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#4A2B73]">
+              <span className="inline-flex items-center gap-1">
+                <FileCheck2 className="h-3.5 w-3.5 shrink-0 text-[#0F6B62]" />
+                <span>{contractLabel}</span>
               </span>
-              <span className="truncate">{acceptedCitizenshipsCompact}</span>
+              <span aria-hidden="true" className="text-[#4C1D95]/35">
+                ·
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <Clock className="h-3.5 w-3.5 shrink-0 text-[#4C1D95]" />
+                <span>{hoursLabel}</span>
+              </span>
+              {hasHousing && (
+                <>
+                  <span aria-hidden="true" className="text-[#4C1D95]/35">
+                    ·
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[#0F6B62]">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#2EC4B6]" />
+                    <span>{dict.tags.housing}</span>
+                  </span>
+                </>
+              )}
+            </div>
+
+            {arrivalSummary && (
+              <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                <span
+                  className={
+                    isLowSpots
+                      ? 'sticker-badge -rotate-1 bg-[#FFC837] text-[#2E1065]'
+                      : 'inline-flex items-center gap-1 text-xs font-extrabold text-[#4C1D95]'
+                  }
+                >
+                  <Calendar className="h-3.5 w-3.5 shrink-0" />
+                  <span>{arrivalSummary}</span>
+                </span>
+              </div>
+            )}
+
+            {acceptedCitizenshipsCompact && (
+              <div
+                title={acceptedCitizenshipsFull}
+                className="flex items-center gap-1.5 text-xs font-bold text-[#2E1065]"
+              >
+                <span className="shrink-0 text-[#563C7A]">
+                  {lang === 'pl' ? 'Obywatelstwo:' : lang === 'ua' ? 'Приймають:' : 'Принимают:'}
+                </span>
+                <span className="truncate font-extrabold text-[#4C1D95]">
+                  {acceptedCitizenshipsCompact}
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Tilted Sticker Badges (Housing, No Experience, Urgent, Audience) */}
+          {vacancy.tags.length > 0 && (
+            <div className="mt-3.5 flex flex-wrap gap-2">
+              {vacancy.tags.map((tag) => {
+                const st = STICKER_STYLES[tag];
+                return (
+                  <span
+                    key={tag}
+                    className={`sticker-badge ${st.cls} ${st.rot}`}
+                  >
+                    {dict.tags[tag]}
+                  </span>
+                );
+              })}
             </div>
           )}
 
           {/* Age match indicator when public age filter is active */}
           {ageFilterActive && (
             <div
-              className={`mt-2.5 inline-flex max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-bold ${
+              className={`mt-3 inline-flex max-w-full items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-extrabold ${
                 resolvedMaxAge !== null
-                  ? 'border-emerald-300/85 bg-emerald-50/90 text-emerald-900'
-                  : 'border-amber-300/80 bg-amber-50/90 text-amber-900'
+                  ? 'border-[#2EC4B6]/60 bg-[#2EC4B6]/15 text-[#0F6B62]'
+                  : 'border-[#FFC837]/80 bg-[#FFC837]/25 text-[#2E1065]'
               }`}
             >
               {resolvedMaxAge !== null ? (
@@ -309,28 +472,22 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
             </div>
           )}
 
-          {/* Short Description — crisp high-contrast ink */}
-          <p className="mt-4 line-clamp-3 font-sans text-[14.5px] leading-relaxed font-medium text-[#3B1F60]">
+          {/* Short Description */}
+          <p className="mt-3.5 line-clamp-2 font-sans text-[14px] leading-relaxed font-semibold text-[#2E1065]/85">
             {shortDesc}
-          </p>
-
-          {/* Availability inquiry reminder */}
-          <p className="mt-3.5 inline-flex items-start gap-1.5 text-xs font-bold text-[#7E22CE]">
-            <MessageCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            <span>{dict.vacancy.checkAvailabilityShort}</span>
           </p>
         </div>
 
-        {/* Footer actions — clear Details + Apply buttons plus Calculator & Share */}
+        {/* Footer actions — 48px tactile sticker buttons (Details + Coral Apply + Calc + Share) */}
         <div
           data-card-action="true"
-          className="relative z-10 mt-5 flex flex-col gap-2 border-t border-amber-900/15 pt-4"
+          className="relative z-10 mt-5 flex flex-col gap-2 border-t border-dashed border-[#4C1D95]/20 pt-4"
         >
           <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               onClick={handleOpenDetailClick}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-purple-400/55 bg-[#F3E8FF]/95 px-2.5 py-2 text-[13px] font-bold text-[#581C87] transition-colors duration-150 hover:border-[#9333EA] hover:bg-[#E9D5FF] hover:text-[#2E1065] sm:px-3 sm:text-sm whitespace-nowrap"
+              className="btn-sticker inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border-2 border-[#4C1D95]/25 bg-white px-2.5 py-2 text-[13px] font-extrabold text-[#4C1D95] shadow-xs hover:border-[#4C1D95] hover:bg-[#F5F0FF] sm:px-3 sm:text-sm whitespace-nowrap"
             >
               <Eye className="h-4 w-4 shrink-0" />
               <span>{dict.vacancy.details}</span>
@@ -339,7 +496,7 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
             <button
               type="button"
               onClick={handleApplyClick}
-              className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#A855F7] px-2.5 py-2 text-[13px] font-semibold text-white shadow-sm shadow-purple-500/25 transition-all duration-150 hover:from-[#7E22CE] hover:to-[#9333EA] hover:shadow-md hover:shadow-purple-500/35 active:scale-[0.98] sm:px-3 sm:text-sm whitespace-nowrap"
+              className="btn-sticker inline-flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#E8521D] to-[#FF6B35] px-2.5 py-2 text-[13px] font-extrabold text-white shadow-md shadow-[#FF6B35]/30 hover:brightness-105 sm:px-3 sm:text-sm whitespace-nowrap"
             >
               <span>{dict.vacancy.apply}</span>
               <ArrowUpRight className="h-4 w-4 shrink-0" />
@@ -352,9 +509,9 @@ export const FloatingVacancyCard = React.memo(function FloatingVacancyCard({
               onClick={handleCalculateClick}
               title={dict.vacancy.calculate}
               aria-label={dict.vacancy.calculate}
-              className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-purple-400/45 bg-[#FAF0D7]/90 px-3 py-2 text-xs font-bold text-[#581C87] transition-colors duration-150 hover:border-[#9333EA] hover:bg-[#F3E8FF] hover:text-[#2E1065] whitespace-nowrap"
+              className="btn-sticker inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#4C1D95]/20 bg-[#FFF7E6] px-3 py-2 text-xs font-extrabold text-[#4C1D95] hover:border-[#4C1D95] hover:bg-[#F5F0FF] whitespace-nowrap"
             >
-              <Calculator className="h-4 w-4 shrink-0" />
+              <Calculator className="h-4 w-4 shrink-0 text-[#FF6B35]" />
               <span>{dict.vacancy.calculate}</span>
             </button>
 

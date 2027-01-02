@@ -1,30 +1,25 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: "Manrope", system-ui, -apple-system, sans-serif;
-  --font-display: "Shantell Sans", "Manrope", cursive, sans-serif;
+  --font-sans: "Nunito", system-ui, -apple-system, sans-serif;
+  --font-display: "Nunito", system-ui, -apple-system, sans-serif;
+  --font-hand: "Caveat", cursive;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
 }
 
 :root {
-  --bg-paper: #F3E5C8;
-  --surface-parchment: linear-gradient(
-    155deg,
-    rgba(246, 232, 191, 0.96) 0%,
-    rgba(238, 220, 169, 0.95) 100%
-  );
-  --surface-parchment-strong: linear-gradient(
-    155deg,
-    rgba(249, 238, 204, 0.98) 0%,
-    rgba(241, 225, 178, 0.97) 100%
-  );
-  --border-lilac: rgba(147, 51, 234, 0.36);
+  --bg-paper: #FFFBF2;
+  --surface-passport: #FFFDF7;
+  --surface-passport-warm: #FFF7E6;
+  --brand-purple: #4C1D95;
+  --brand-purple-hover: #3B1578;
+  --accent-coral: #FF6B35;
+  --accent-coral-ink: #C84312;
+  --accent-yellow: #FFC837;
+  --accent-mint: #2EC4B6;
+  --accent-mint-ink: #0F6B62;
   --text-plum: #2E1065;
-  --text-plum-muted: #4A2B73;
-  --accent-violet: #9333EA;
-  --accent-orchid: #A855F7;
-  --accent-lilac: #C084FC;
-  --accent-soft: #E9D5FF;
+  --text-plum-muted: #563C7A;
 }
 
 html {
@@ -34,93 +29,152 @@ html {
   background-color: var(--bg-paper);
 }
 
-/* Crisp Manrope headings for instant legibility; Shantell Sans stays on the brand mark */
 h1,
-h2 {
+h2,
+h3 {
   font-family: var(--font-sans);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.015em;
 }
 
-.font-display {
-  font-family: var(--font-display);
-  font-variation-settings: "BNCE" 94, "INFM" 100;
-}
-
-/* Soft parchment halo so dark headings sitting directly on crumpled paper stay super legible */
-.paper-ink-shadow {
-  text-shadow:
-    0 1px 0 rgba(255, 251, 240, 0.85),
-    0 2px 10px rgba(255, 250, 236, 0.6);
+.font-hand {
+  font-family: var(--font-hand);
 }
 
 .brand-mark {
-  font-family: var(--font-display);
-  font-variation-settings: "BNCE" 100, "INFM" 100;
-  display: inline-block;
-  transform: rotate(-1.5deg);
+  font-family: var(--font-sans);
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  letter-spacing: -0.025em;
   transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .brand-mark:hover {
-  transform: rotate(1deg) scale(1.03);
+  transform: translateY(-1px);
 }
 
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
 
-@keyframes heroBreathGlow {
-  0%,
-  100% {
-    opacity: 0.45;
-    box-shadow:
-      0 0 18px 0 rgba(168, 85, 247, 0.28),
-      0 0 38px -8px rgba(192, 132, 252, 0.22);
-  }
-  50% {
-    opacity: 0.92;
-    box-shadow:
-      0 0 28px 2px rgba(168, 85, 247, 0.48),
-      0 0 56px -6px rgba(217, 70, 239, 0.34);
-  }
+/* Local subtle paper fiber texture — ONLY for cards, stickers, and ticket stubs */
+.passport-paper-grain {
+  background-image:
+    radial-gradient(rgba(76, 29, 149, 0.03) 0.75px, transparent 0.75px),
+    radial-gradient(rgba(255, 107, 53, 0.025) 0.75px, transparent 0.75px);
+  background-size: 18px 18px, 24px 24px;
+  background-position: 0 0, 9px 9px;
 }
 
-@keyframes gentleOnlinePulse {
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 0.9;
-  }
-  50% {
-    transform: scale(1.25);
-    opacity: 1;
-  }
+/* Handwritten marker highlight underline */
+.marker-underline {
+  position: relative;
+  display: inline-block;
+  z-index: 1;
 }
 
-.online-pulse-dot {
-  animation: gentleOnlinePulse 2.6s ease-in-out infinite;
+.marker-underline::after {
+  content: "";
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  bottom: 2px;
+  height: 0.36em;
+  background: rgba(255, 200, 55, 0.58);
+  border-radius: 999px;
+  transform: rotate(-0.8deg);
+  z-index: -1;
 }
 
-/* Tactile springy press feel across buttons using individual scale property (never conflicts with transform) */
+/* Subtle header/section readability halo on cream */
+.paper-ink-shadow {
+  text-shadow: 0 1px 0 rgba(255, 251, 242, 0.9);
+}
+
+/* Tactile sticker-peel button feedback */
 button:not(:disabled),
-a[role="button"] {
-  transition-property: color, background-color, border-color, box-shadow, opacity, scale;
-  transition-duration: 160ms;
+a[role="button"],
+.btn-sticker {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform, scale;
+  transition-duration: 180ms;
   transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .btn-sticker:not(:disabled):hover {
+    transform: translate3d(0, -2px, 0);
+  }
+}
+
 button:not(:disabled):not([data-no-press-scale="true"]):active,
-a[role="button"]:active {
-  scale: 0.972;
+a[role="button"]:active,
+.btn-sticker:not(:disabled):active {
+  scale: 0.974;
 }
 
 /* Skip layout/paint for off-screen cards in long lists */
 .cv-auto {
   content-visibility: auto;
-  contain-intrinsic-size: auto 340px;
+  contain-intrinsic-size: auto 380px;
 }
 
-/* Calm breathing lilac-violet aura exclusively on the single public Hero showcase card */
+/* Clean warm-cream passport panel surfaces (used across public site & CRM) */
+.glass-panel {
+  background-color: #FFFDF7;
+  background-image: linear-gradient(160deg, #FFFDF9 0%, #FFF8EA 100%);
+  border: 1.5px solid rgba(76, 29, 149, 0.16);
+  box-shadow:
+    0 2px 0 rgba(76, 29, 149, 0.06),
+    0 10px 26px -14px rgba(46, 16, 101, 0.14);
+}
+
+.glass-panel-strong {
+  background-color: #FFFDF8;
+  background-image: linear-gradient(160deg, #FFFFFF 0%, #FFF7E8 100%);
+  border: 1.5px solid rgba(76, 29, 149, 0.24);
+  box-shadow:
+    0 4px 0 rgba(76, 29, 149, 0.08),
+    0 20px 44px -16px rgba(46, 16, 101, 0.24);
+}
+
+.neon-card {
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    0 18px 40px -14px rgba(46, 16, 101, 0.34),
+    0 4px 12px -4px rgba(76, 29, 149, 0.24);
+}
+
+/* Filter passport folio surface */
+.filter-panel-surface {
+  background-color: #FFFDF7;
+  background-image:
+    radial-gradient(rgba(76, 29, 149, 0.025) 0.75px, transparent 0.75px),
+    linear-gradient(165deg, #FFFFFF 0%, #FFF6E3 100%);
+  background-size: 20px 20px, 100% 100%;
+  border: 1.5px solid rgba(76, 29, 149, 0.18);
+  box-shadow:
+    0 3px 0 rgba(76, 29, 149, 0.07),
+    0 14px 30px -16px rgba(46, 16, 101, 0.14);
+}
+
+/* Hero Passport Photo Frame — gentle breathing aura */
+@keyframes heroBreathGlow {
+  0%,
+  100% {
+    opacity: 0.55;
+    box-shadow:
+      0 0 0 1px rgba(76, 29, 149, 0.14),
+      0 14px 32px -12px rgba(76, 29, 149, 0.2);
+  }
+  50% {
+    opacity: 0.95;
+    box-shadow:
+      0 0 0 2px rgba(255, 107, 53, 0.32),
+      0 20px 40px -12px rgba(76, 29, 149, 0.26);
+  }
+}
+
 .hero-neon-frame {
   position: relative;
 }
@@ -130,61 +184,13 @@ a[role="button"]:active {
   position: absolute;
   inset: -1px;
   border-radius: inherit;
-  border: 2px solid rgba(192, 132, 252, 0.72);
-  background: linear-gradient(
-    135deg,
-    rgba(232, 121, 249, 0.14) 0%,
-    rgba(168, 85, 247, 0.04) 45%,
-    rgba(253, 224, 71, 0.12) 100%
-  );
+  border: 2px solid rgba(76, 29, 149, 0.28);
   pointer-events: none;
   z-index: 2;
   animation: heroBreathGlow 6.2s ease-in-out infinite;
 }
 
-/* Muted warm parchment-yellow panels with crisp violet-lilac rim (zero idle GPU animation; fast CRM) */
-.glass-panel {
-  background: var(--surface-parchment);
-  border: 1.5px solid rgba(147, 51, 234, 0.32);
-  box-shadow:
-    0 4px 0 -2px rgba(88, 28, 135, 0.14),
-    0 10px 24px -12px rgba(46, 16, 101, 0.2),
-    0 0 14px -4px rgba(192, 132, 252, 0.36),
-    inset 0 1px 0 rgba(255, 248, 226, 0.72);
-}
-
-.glass-panel-strong {
-  background: var(--surface-parchment-strong);
-  border: 1.5px solid rgba(147, 51, 234, 0.44);
-  box-shadow:
-    0 6px 0 -2px rgba(88, 28, 135, 0.18),
-    0 18px 40px -14px rgba(46, 16, 101, 0.26),
-    0 0 20px -4px rgba(192, 132, 252, 0.42),
-    inset 0 1px 0 rgba(255, 248, 228, 0.78);
-}
-
-.neon-card {
-  border: 1.5px solid rgba(192, 132, 252, 0.52);
-  box-shadow:
-    0 16px 36px -12px rgba(46, 16, 101, 0.42),
-    0 0 20px -4px rgba(217, 70, 239, 0.38);
-}
-
-/* Warm dimmed parchment-yellow filter console (no glaring white) */
-.filter-panel-surface {
-  background: linear-gradient(
-    155deg,
-    rgba(239, 220, 172, 0.96) 0%,
-    rgba(231, 208, 152, 0.95) 100%
-  );
-  border: 1.5px solid rgba(147, 51, 234, 0.35);
-  box-shadow:
-    0 4px 0 -2px rgba(88, 28, 135, 0.16),
-    0 12px 26px -12px rgba(46, 16, 101, 0.22),
-    0 0 16px -4px rgba(192, 132, 252, 0.38),
-    inset 0 1px 0 rgba(255, 248, 225, 0.65);
-}
-
+/* Passport Vacancy Card — cut baggage-tag corner, edge perforation, local grain, hover border */
 @property --vacancy-beam-angle {
   syntax: "<angle>";
   initial-value: 0deg;
@@ -197,26 +203,31 @@ a[role="button"]:active {
   }
 }
 
-/* Warm aged-yellow parchment vacancy card surface — crisp running luminous border on hover/focus */
 .vacancy-card-surface {
   position: relative;
-  background: linear-gradient(
-    155deg,
-    rgba(247, 234, 194, 0.96) 0%,
-    rgba(239, 221, 170, 0.95) 100%
-  );
-  border: 1.5px solid rgba(147, 51, 234, 0.32);
+  background-color: #FFFDF7;
+  background-image:
+    radial-gradient(rgba(76, 29, 149, 0.03) 0.75px, transparent 0.75px),
+    linear-gradient(160deg, #FFFFFF 0%, #FFF7E8 100%);
+  background-size: 16px 16px, 100% 100%;
+  border: 1.5px solid rgba(76, 29, 149, 0.18);
   box-shadow:
-    0 4px 0 -2px rgba(88, 28, 135, 0.14),
-    0 10px 24px -12px rgba(46, 16, 101, 0.18),
-    inset 0 1px 0 rgba(255, 248, 226, 0.72);
+    0 3px 0 rgba(76, 29, 149, 0.08),
+    0 12px 26px -14px rgba(46, 16, 101, 0.14);
   transition:
     box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1),
     border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
-    background 220ms cubic-bezier(0.22, 1, 0.36, 1);
+    background-color 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* Running luminous violet -> fuchsia -> warm gold border beam (activates ONLY on hover/focus) */
+/* Perforated baggage-tag edge stripe along left rim */
+.passport-perforation {
+  background-image: radial-gradient(circle, rgba(76, 29, 149, 0.22) 1.5px, transparent 1.7px);
+  background-size: 8px 10px;
+  background-repeat: repeat-y;
+}
+
+/* Running luminous coral -> purple -> yellow border beam on desktop hover / keyboard focus */
 .vacancy-card-surface::before {
   content: "";
   position: absolute;
@@ -225,13 +236,13 @@ a[role="button"]:active {
   padding: 2.5px;
   background: conic-gradient(
     from var(--vacancy-beam-angle),
-    rgba(168, 85, 247, 0.18) 0deg,
-    rgba(168, 85, 247, 0.25) 180deg,
-    #9333ea 235deg,
-    #e879f9 275deg,
-    #facc15 310deg,
-    #c084fc 345deg,
-    rgba(168, 85, 247, 0.18) 360deg
+    rgba(76, 29, 149, 0.14) 0deg,
+    rgba(76, 29, 149, 0.2) 180deg,
+    #4C1D95 230deg,
+    #FF6B35 275deg,
+    #FFC837 315deg,
+    #2EC4B6 345deg,
+    rgba(76, 29, 149, 0.14) 360deg
   );
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
@@ -249,22 +260,15 @@ a[role="button"]:active {
 
 @media (hover: hover) and (pointer: fine) {
   .vacancy-card-surface:hover {
-    border-color: rgba(168, 85, 247, 0.55);
-    background: linear-gradient(
-      155deg,
-      rgba(251, 241, 207, 0.98) 0%,
-      rgba(244, 228, 181, 0.97) 100%
-    );
+    border-color: rgba(76, 29, 149, 0.42);
     box-shadow:
-      0 8px 0 -3px rgba(147, 51, 234, 0.22),
-      0 20px 36px -12px rgba(88, 28, 135, 0.28),
-      0 0 26px -4px rgba(192, 132, 252, 0.58),
-      inset 0 1px 0 rgba(255, 250, 235, 0.88);
+      0 6px 0 -2px rgba(76, 29, 149, 0.14),
+      0 20px 36px -14px rgba(46, 16, 101, 0.22);
   }
 
   .vacancy-card-surface:hover::before {
     opacity: 1;
-    animation: vacancyBorderSpin 2.6s linear infinite;
+    animation: vacancyBorderSpin 3s linear infinite;
   }
 
   .vacancy-levitate:hover {
@@ -273,20 +277,17 @@ a[role="button"]:active {
 }
 
 .vacancy-card-surface:focus-within {
-  border-color: rgba(168, 85, 247, 0.55);
+  border-color: rgba(76, 29, 149, 0.48);
   box-shadow:
-    0 8px 0 -3px rgba(147, 51, 234, 0.22),
-    0 20px 36px -12px rgba(88, 28, 135, 0.28),
-    0 0 26px -4px rgba(192, 132, 252, 0.58),
-    inset 0 1px 0 rgba(255, 250, 235, 0.88);
+    0 6px 0 -2px rgba(76, 29, 149, 0.14),
+    0 18px 34px -14px rgba(46, 16, 101, 0.2);
 }
 
 .vacancy-card-surface:focus-within::before {
   opacity: 1;
-  animation: vacancyBorderSpin 2.6s linear infinite;
+  animation: vacancyBorderSpin 3s linear infinite;
 }
 
-/* Calm hover/focus elevation for vacancy cards (compositor-only, zero JS) */
 .vacancy-levitate {
   transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -295,39 +296,166 @@ a[role="button"]:active {
   transform: translate3d(0, -4px, 0);
 }
 
-/* Custom subtle lavender-plum scrollbar */
+/* Passport Country Ink Stamp */
+.passport-stamp {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border: 2px dashed currentColor;
+  border-radius: 0.65rem;
+  padding: 0.18rem 0.55rem;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.65);
+}
+
+/* Sticker Badges with white outline, shadow, and gentle tilt */
+.sticker-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 0.65rem;
+  padding: 0.22rem 0.6rem;
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: nowrap;
+  border: 2px solid #FFFFFF;
+  box-shadow:
+    0 2px 6px -1px rgba(46, 16, 101, 0.18),
+    0 0 0 1px rgba(46, 16, 101, 0.08);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 180ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .sticker-badge:hover {
+    transform: translate3d(0, -2px, 0) rotate(0deg) !important;
+    box-shadow:
+      0 5px 10px -2px rgba(46, 16, 101, 0.22),
+      0 0 0 1px rgba(46, 16, 101, 0.1);
+  }
+}
+
+/* Paper Airplane Hero Arc Animation (pure CSS offset-path with fallback bobbing) */
+@keyframes paperPlaneArc {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+
+@keyframes paperPlaneBob {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0) rotate(3deg);
+  }
+}
+
+.paper-plane-flyer {
+  offset-rotate: auto 10deg;
+  animation: paperPlaneArc 9.5s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.paper-plane-bob {
+  animation: paperPlaneBob 2.4s ease-in-out infinite;
+}
+
+/* Quiz Celebration Confetti Burst (pure CSS transform + opacity) */
+@keyframes confettiPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.5) rotate(0deg);
+  }
+  18% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--cx, 0px), var(--cy, -90px), 0) scale(1.05) rotate(var(--cr, 180deg));
+  }
+}
+
+.quiz-confetti-piece {
+  animation: confettiPop 1.85s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Boarding Pass Semicircle Cutout Notches */
+.ticket-notch-top,
+.ticket-notch-bottom {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-radius: 9999px;
+  background-color: var(--bg-paper);
+  border: 1.5px solid rgba(76, 29, 149, 0.16);
+  z-index: 4;
+}
+
+/* Scrollbar hiding for mobile horizontal quick chips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle Help Work scrollbar */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #EFE2C6;
+  background: #FFF3D8;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #A855F7;
+  background: rgba(76, 29, 149, 0.45);
   border-radius: 999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #7E22CE;
+  background: #4C1D95;
 }
 
-/* Reduced motion compliance */
+/* Accessibility: honor prefers-reduced-motion */
 @media (prefers-reduced-motion: reduce) {
-  .vacancy-levitate {
+  html {
+    scroll-behavior: auto;
+  }
+  .vacancy-levitate,
+  .btn-sticker,
+  .sticker-badge {
     transition: none !important;
     transform: none !important;
   }
   .hero-neon-frame::before,
   .vacancy-card-surface:hover::before,
   .vacancy-card-surface:focus-within::before,
-  .online-pulse-dot {
+  .paper-plane-flyer,
+  .paper-plane-bob,
+  .quiz-confetti-piece {
     animation: none !important;
   }
   button:not(:disabled):active,
-  a[role="button"]:active {
+  a[role="button"]:active,
+  .btn-sticker:not(:disabled):active {
     scale: 1 !important;
   }
   .brand-mark,
